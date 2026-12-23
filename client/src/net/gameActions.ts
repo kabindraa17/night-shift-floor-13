@@ -11,4 +11,8 @@ export interface GameActions {
   taskCancel: () => void;
   sabotageTrigger: (kind: SabotageKind, roomId?: string) => void;
   sabotageRepair: (active: boolean) => void;
+  report: () => void;
+  emergency: () => void;
+  vote: (targetId: string) => void;
+  sendChat: (text: string, quick?: boolean) => void;
 }

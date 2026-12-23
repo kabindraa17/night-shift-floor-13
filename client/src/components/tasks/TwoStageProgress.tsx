@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { sound } from '../../audio/SoundEngine';
 
 interface TwoStageProgressProps {
   variant: string;
@@ -71,6 +72,7 @@ export function TwoStageProgress({
               key={key}
               type="button"
               onClick={() => {
+                sound.play('task_click');
                 if (key === 'CLR') {
                   setEnteredPin('');
                 } else if (key === 'OK') {
@@ -135,7 +137,10 @@ export function TwoStageProgress({
       {!started && (
         <button
           type="button"
-          onClick={() => setStarted(true)}
+          onClick={() => {
+            sound.play('task_click');
+            setStarted(true);
+          }}
           className="w-full rounded-xl border border-cyan-400/60 bg-cyan-500/20 py-3 font-mono text-xs font-black tracking-widest text-cyan-100 uppercase transition hover:bg-cyan-500/30"
         >
           {stepIndex === 0 ? 'BEGIN STAGE 1' : 'BEGIN STAGE 2'}

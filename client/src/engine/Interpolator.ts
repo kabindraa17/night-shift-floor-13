@@ -83,11 +83,15 @@ export class SnapshotInterpolator {
     aimAngle: number,
     dtSec: number,
     arena: ArenaBlueprint,
-    extraWalls?: readonly WallSegment[]
+    extraWalls?: readonly WallSegment[],
+    noClip = false
   ): void {
     if (!this.localPredicted) return;
-    const walls =
-      extraWalls && extraWalls.length > 0 ? [...arena.walls, ...extraWalls] : arena.walls;
+    const walls = noClip
+      ? []
+      : extraWalls && extraWalls.length > 0
+        ? [...arena.walls, ...extraWalls]
+        : arena.walls;
     const next = stepCircleMovement(
       this.localPredicted.x,
       this.localPredicted.y,

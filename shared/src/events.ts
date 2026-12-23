@@ -1,9 +1,11 @@
 import type {
   CctvPrivateState,
   CctvSource,
+  ChatMessage,
   FxEvent,
   HostSettings,
   JoinSuccessPayload,
+  MeetingView,
   PlayerInputPacket,
   PlayerPrivateState,
   PrivateRolePacket,
@@ -47,6 +49,10 @@ export interface ClientToServerEvents {
   'task:cancel': (ack?: (res: ActionAck) => void) => void;
   'sabotage:trigger': (payload: { kind: SabotageKind; roomId?: string }, ack?: (res: ActionAck) => void) => void;
   'sabotage:repair': (payload: { active: boolean }) => void;
+  'meeting:report': (ack?: (res: ActionAck) => void) => void;
+  'meeting:emergency': (ack?: (res: ActionAck) => void) => void;
+  'meeting:vote': (payload: { targetId: string }, ack?: (res: ActionAck) => void) => void;
+  'chat:send': (payload: { text: string; quick?: boolean }, ack?: (res: ActionAck) => void) => void;
 }
 
 export interface ServerToClientEvents {
@@ -56,5 +62,7 @@ export interface ServerToClientEvents {
   'game:privateState': (state: PlayerPrivateState) => void;
   'game:fx': (fx: FxEvent) => void;
   'cctv:privateState': (state: CctvPrivateState) => void;
+  'meeting:state': (view: MeetingView | null) => void;
+  'chat:message': (msg: ChatMessage) => void;
   'room:notice': (payload: { kind: 'info' | 'warn' | 'error'; message: string }) => void;
 }

@@ -21,8 +21,10 @@ import {
   SHIFT_BOTS,
   getMapRecommendation,
   type CctvPrivateState,
+  type ChatMessage,
   type HostSettings,
   type MapId,
+  type MeetingView,
   type PlayerInputPacket,
   type PlayerPrivateState,
   type PrivateRolePacket,
@@ -33,6 +35,7 @@ import { GameCanvas, type HudSnapshotState } from '../engine/GameCanvas';
 import type { SnapshotInterpolator } from '../engine/Interpolator';
 import type { ActiveFx, WorldDynamicState } from '../engine/Renderer';
 import type { GameActions } from '../net/gameActions';
+import { VolumeControl } from './VolumeControl';
 
 interface ElevatorLobbyProps {
   room: RoomSummaryState;
@@ -44,6 +47,8 @@ interface ElevatorLobbyProps {
   rolePacket: PrivateRolePacket | null;
   roleRevealOpen: boolean;
   privateState: PlayerPrivateState | null;
+  meetingView: MeetingView | null;
+  chatLog: ChatMessage[];
   hudState: HudSnapshotState;
   worldRef: MutableRefObject<WorldDynamicState>;
   fxRef: MutableRefObject<ActiveFx[]>;
@@ -73,6 +78,8 @@ export function ElevatorLobby({
   rolePacket,
   roleRevealOpen,
   privateState,
+  meetingView,
+  chatLog,
   hudState,
   worldRef,
   fxRef,
@@ -168,6 +175,7 @@ export function ElevatorLobby({
         </div>
 
         <div className="flex items-center gap-2">
+          <VolumeControl />
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-bg px-2.5 py-1 font-mono text-xs font-bold text-slate-200">
             <Users className="h-3.5 w-3.5 text-cyan-400" />
             {room.players.length}/12
@@ -204,6 +212,8 @@ export function ElevatorLobby({
             rolePacket={rolePacket}
             roleRevealOpen={roleRevealOpen}
             privateState={privateState}
+            meetingView={meetingView}
+            chatLog={chatLog}
             hudState={hudState}
             worldRef={worldRef}
             fxRef={fxRef}
@@ -217,6 +227,7 @@ export function ElevatorLobby({
             onCloseCctv={onCloseCctv}
             onDismissRoleReveal={onDismissRoleReveal}
             onReturnToLobby={onReturnToLobby}
+            onLeaveRoom={onLeaveRoom}
             onRoomNameChange={setCurrentRoomName}
           />
         </div>

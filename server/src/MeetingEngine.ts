@@ -1,0 +1,448 @@
+import {
+  MEETING_CONSTANTS,
+  ROLE_SPECS,
+  roleCanTakedown,
+  type ActionAck,
+  type ChatMessage,
+  type MeetingKind,
+  type MeetingResult,
+  type MeetingSeat,
+  type MeetingView,
+  type MeetingVoteTally
+} from '@ns13/shared';
+import { chance } from './rng.js';
+import { clearSabotage } from './SabotageEngine.js';
+import type { ManagedRoom, ServerBody, ServerMeeting, ServerPlayer } from './serverTypes.js';
+
+export function startMeeting(
+  room: ManagedRoom,
+  kind: MeetingKind,
+  caller: ServerPlayer,
+  body: ServerBody | null
+): void {
+  room.phase = 'meeting';
+  clearSabotage(room);
+
+  let seatIdx = 0;
+  const spawns = room.arena.spawnPoints;
+
+  for (const p of room.players.values()) {
+    // Exit shaft cleanly before teleporting to spawn ring
+    if (p.inShaftId) {
+      const sh = room.arena.shafts.find(s => s.id === p.inShaftId);
+      if (sh) {
+        p.x = sh.x;
+        p.y = sh.y;
+      }
+      p.inShaftId = null;
+    }
+
+    // Close CCTV without cooldown
+    if (p.watchingCctv) {
+      p.watchingCctv = false;
+      p.cctvSource = null;
+      p.cctvCameraId = null;
+      p.cctvRemainingSec = 0;
+    }
+
+    // Cancel tasks, repair, disguise & movement
+    p.activeTask = null;
+    p.repairActive = false;
+    p.disguisedAsBotId = null;
+    p.disguisedName = null;
+    p.disguiseRemainingSec = 0;
+    p.moveX = 0;
+    p.moveY = 0;
+    p.vx = 0;
+    p.vy = 0;
+
+    if (!p.alive) {
+      p.publiclyDead = true;
+    }
+
+    const pt = spawns[seatIdx % spawns.length];
+    seatIdx += 1;
+    p.x = pt.x;
+    p.y = pt.y;
+    p.lastFootprintX = pt.x;
+    p.lastFootprintY = pt.y;
+    p.privateDirty = true;
+
+    if (p.brain) {
+      p.brain.route = [];
+      p.brain.goal = null;
+      p.brain.reportDelaySec = null;
+      p.brain.meetingChatDone = false;
+      const discMax = Math.max(1.5, room.settings.discussionSec * 0.8);
+      p.brain.meetingChatAtSec = chance(0.5)
+        ? 1 + Math.random() * Math.max(0.5, discMax - 1)
+        : null;
+      const voteMax = Math.max(1.5, room.settings.votingSec * 0.6);
+      p.brain.meetingVoteAtSec = 1 + Math.random() * Math.max(0.5, voteMax - 1);
+    }
+  }
+
+  room.bodies = [];
+  room.footprints = [];
+  room.lastEjectedPlayerId = null;
+  room.stats.meetingsHeld += 1;
+
+  const duration = room.settings.discussionSec;
+  const meeting: ServerMeeting = {
+    id: ++room.nextMeetingId,
+    kind,
+    callerId: caller.id,
+    reportedVictimId: body?.victimId ?? null,
+    reportedVictimName: body?.victimName ?? null,
+    reportedVictimBotId: body?.victimBotId ?? null,
+    stage: 'discussion',
+    stageRemainingSec: duration,
+    stageDurationSec: duration,
+    stageElapsedSec: 0,
+    votes: new Map(),
+    result: null,
+    dirty: true
+  };
+  room.meeting = meeting;
+
+  room.outbox.notices.push({
+    kind: 'warn',
+    message:
+      kind === 'report'
+        ? `🚨 Body reported by ${caller.name}!`
+        : `🔔 Emergency meeting called by ${caller.name}!`
+  });
+}
+
+export function reportBody(room: ManagedRoom, actor: ServerPlayer): ActionAck {
+  if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
+  if (!actor.alive) return { ok: false, error: 'Eliminated players cannot report bodies.' };
+  if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
+  if (actor.inShaftId) return { ok: false, error: 'Exit the service shaft first.' };
+  if (room.sabotage.kind === 'meltdown') {
+    return { ok: false, error: 'Cannot report during a critical Meltdown!' };
+  }
+
+  let bestBody: ServerBody | null = null;
+  let bestDist: number = MEETING_CONSTANTS.REPORT_RANGE;
+  for (const b of room.bodies) {
+    const d = Math.hypot(b.x - actor.x, b.y - actor.y);
+    if (d <= bestDist) {
+      bestDist = d;
+      bestBody = b;
+    }
+  }
+
+  if (!bestBody) {
+    return { ok: false, error: 'No downed Shift-Bot within report range.' };
+  }
+
+  startMeeting(room, 'report', actor, bestBody);
+  return { ok: true };
+}
+
+export function callEmergency(room: ManagedRoom, actor: ServerPlayer): ActionAck {
+  if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
+  if (!actor.alive) return { ok: false, error: 'Eliminated players cannot call meetings.' };
+  if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
+  if (actor.inShaftId) return { ok: false, error: 'Exit the service shaft first.' };
+  if (!room.arena.bellPos) return { ok: false, error: 'No emergency bell on this floor.' };
+
+  const dist = Math.hypot(actor.x - room.arena.bellPos.x, actor.y - room.arena.bellPos.y);
+  if (dist > MEETING_CONSTANTS.EMERGENCY_RANGE) {
+    return { ok: false, error: 'Move closer to the Emergency Meeting Bell.' };
+  }
+  if (actor.emergencyUsesLeft <= 0) {
+    return { ok: false, error: 'No emergency meetings remaining.' };
+  }
+  if (room.emergencyCooldownSec > 0) {
+    return {
+      ok: false,
+      error: `Emergency button recharging (${Math.ceil(room.emergencyCooldownSec)}s).`
+    };
+  }
+  if (room.sabotage.kind !== null) {
+    return { ok: false, error: 'Cannot call a meeting during an active sabotage.' };
+  }
+
+  actor.emergencyUsesLeft -= 1;
+  startMeeting(room, 'emergency', actor, null);
+  return { ok: true };
+}
+
+export function finishVoting(room: ManagedRoom): void {
+  const m = room.meeting;
+  if (!m || m.stage === 'reveal') return;
+
+  const votersByTarget = new Map<string, string[]>();
+  for (const [voterId, targetId] of m.votes.entries()) {
+    const list = votersByTarget.get(targetId) ?? [];
+    list.push(voterId);
+    votersByTarget.set(targetId, list);
+  }
+
+  const tallies: MeetingVoteTally[] = [];
+  for (const [targetId, voterIds] of votersByTarget.entries()) {
+    tallies.push({
+      targetId,
+      count: voterIds.length,
+      voterIds: room.settings.anonymousVoting ? [] : [...voterIds]
+    });
+  }
+  tallies.sort((a, b) => b.count - a.count);
+
+  let result: MeetingResult;
+
+  if (tallies.length === 0) {
+    result = {
+      ejectedId: null,
+      ejectedName: null,
+      ejectedBotId: null,
+      reason: 'no_votes',
+      revealText: 'No one was ejected (skipped).',
+      tallies
+    };
+  } else {
+    const topCount = tallies[0].count;
+    const leaders = tallies.filter(t => t.count === topCount);
+
+    if (leaders.length > 1) {
+      result = {
+        ejectedId: null,
+        ejectedName: null,
+        ejectedBotId: null,
+        reason: 'tie',
+        revealText: 'No one was ejected (tie).',
+        tallies
+      };
+    } else if (leaders[0].targetId === 'skip') {
+      result = {
+        ejectedId: null,
+        ejectedName: null,
+        ejectedBotId: null,
+        reason: 'skipped',
+        revealText: 'No one was ejected (skipped).',
+        tallies
+      };
+    } else {
+      const target = room.players.get(leaders[0].targetId);
+      if (!target || !target.alive) {
+        result = {
+          ejectedId: null,
+          ejectedName: null,
+          ejectedBotId: null,
+          reason: 'skipped',
+          revealText: 'No one was ejected (skipped).',
+          tallies
+        };
+      } else {
+        target.alive = false;
+        target.publiclyDead = true;
+        target.privateDirty = true;
+        room.stats.ejectedNames.push(target.name);
+        room.lastEjectedPlayerId = target.id;
+
+        const spec = ROLE_SPECS[target.role];
+        const revealText = room.settings.confirmEjects
+          ? target.faction === 'antagonist'
+            ? `${target.name} was the ${spec.name}.`
+            : `${target.name} was not an Antagonist (${spec.name}).`
+          : `${target.name} was ejected.`;
+
+        result = {
+          ejectedId: target.id,
+          ejectedName: target.name,
+          ejectedBotId: target.botId,
+          reason: 'ejected',
+          revealText,
+          tallies
+        };
+      }
+    }
+  }
+
+  m.result = result;
+  m.stage = 'reveal';
+  m.stageDurationSec = MEETING_CONSTANTS.REVEAL_SEC;
+  m.stageRemainingSec = MEETING_CONSTANTS.REVEAL_SEC;
+  m.stageElapsedSec = 0;
+  m.dirty = true;
+}
+
+export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: string): ActionAck {
+  if (room.phase !== 'meeting' || !room.meeting) {
+    return { ok: false, error: 'No active meeting.' };
+  }
+  const m = room.meeting;
+  if (m.stage !== 'voting') {
+    return { ok: false, error: 'Voting opens after discussion.' };
+  }
+  if (!actor.alive) {
+    return { ok: false, error: 'Eliminated players cannot vote.' };
+  }
+  if (m.votes.has(actor.id)) {
+    return { ok: false, error: 'Vote already locked in.' };
+  }
+
+  if (targetId !== 'skip') {
+    const target = room.players.get(targetId);
+    if (!target || !target.alive) {
+      return { ok: false, error: 'Invalid vote target.' };
+    }
+  }
+
+  m.votes.set(actor.id, targetId);
+  m.dirty = true;
+
+  // Check if all living players have voted
+  let allLivingVoted = true;
+  for (const p of room.players.values()) {
+    if (p.alive && !m.votes.has(p.id)) {
+      allLivingVoted = false;
+      break;
+    }
+  }
+  if (allLivingVoted) {
+    finishVoting(room);
+  }
+
+  return { ok: true };
+}
+
+export function endMeeting(room: ManagedRoom): void {
+  room.meeting = null;
+  room.phase = 'playing';
+
+  for (const p of room.players.values()) {
+    if (roleCanTakedown(p.role)) {
+      p.takedownCooldownSec = room.settings.takedownCooldownSec;
+    }
+    if (p.role === 'medic') {
+      p.primaryCharges = 1;
+      p.shieldTargetId = null;
+    }
+    if (p.role === 'scapegoat') {
+      p.primaryCharges = 1;
+    }
+    if (p.brain) {
+      p.brain.goal = null;
+      p.brain.route = [];
+      p.brain.reportDelaySec = null;
+      p.brain.pauseSec = 0.4;
+    }
+    p.privateDirty = true;
+  }
+
+  room.sabotageCooldownSec = MEETING_CONSTANTS.POST_MEETING_SABOTAGE_CD;
+  room.emergencyCooldownSec = MEETING_CONSTANTS.EMERGENCY_COOLDOWN_SEC;
+}
+
+/**
+ * Advances meeting stage timers. Returns `true` when the meeting concludes and returns to `playing`.
+ */
+export function tickMeeting(room: ManagedRoom, dtSec: number): boolean {
+  const m = room.meeting;
+  if (!m || room.phase !== 'meeting') return false;
+
+  const prevCeil = Math.ceil(m.stageRemainingSec);
+  m.stageRemainingSec = Math.max(0, m.stageRemainingSec - dtSec);
+  m.stageElapsedSec += dtSec;
+
+  if (Math.ceil(m.stageRemainingSec) !== prevCeil) {
+    m.dirty = true;
+  }
+
+  if (m.stageRemainingSec <= 1e-6) {
+    if (m.stage === 'discussion') {
+      m.stage = 'voting';
+      m.stageDurationSec = room.settings.votingSec;
+      m.stageRemainingSec = room.settings.votingSec;
+      m.stageElapsedSec = 0;
+      m.dirty = true;
+    } else if (m.stage === 'voting') {
+      finishVoting(room);
+    } else {
+      endMeeting(room);
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function sendChat(
+  room: ManagedRoom,
+  actor: ServerPlayer,
+  rawText: string,
+  quick = false
+): ActionAck {
+  if (room.phase !== 'playing' && room.phase !== 'meeting') {
+    return { ok: false, error: 'Chat is only available during an active shift.' };
+  }
+
+  const text = rawText.trim().replace(/\s+/g, ' ').slice(0, MEETING_CONSTANTS.CHAT_MAX_LEN);
+  if (text.length === 0) {
+    return { ok: false, error: 'Message cannot be empty.' };
+  }
+
+  if (room.realSec - actor.lastChatAtSec < MEETING_CONSTANTS.CHAT_RATE_SEC - 1e-6) {
+    return { ok: false, error: 'Slow down…' };
+  }
+
+  if (actor.alive && room.phase !== 'meeting') {
+    return { ok: false, error: 'Chat opens during meetings.' };
+  }
+
+  const channel = actor.alive ? 'living' : 'ghost';
+  actor.lastChatAtSec = room.realSec;
+
+  const msg: ChatMessage = {
+    id: `chat_${++room.nextChatId}`,
+    senderId: actor.id,
+    senderName: actor.name,
+    senderBotId: actor.botId,
+    channel,
+    text,
+    quick,
+    atMs: Date.now()
+  };
+
+  room.outbox.chat.push(msg);
+  return { ok: true };
+}
+
+export function buildMeetingView(room: ManagedRoom, viewer: ServerPlayer): MeetingView | null {
+  const m = room.meeting;
+  if (!m) return null;
+
+  const caller = room.players.get(m.callerId);
+  const seats: MeetingSeat[] = [];
+  for (const p of room.players.values()) {
+    seats.push({
+      playerId: p.id,
+      name: p.name,
+      botId: p.botId,
+      alive: !p.publiclyDead,
+      isCaller: p.id === m.callerId,
+      hasVoted: m.votes.has(p.id),
+      connected: p.connected
+    });
+  }
+
+  return {
+    id: m.id,
+    kind: m.kind,
+    callerId: m.callerId,
+    callerName: caller?.name ?? 'Shift Worker',
+    reportedVictimName: m.reportedVictimName,
+    reportedVictimBotId: m.reportedVictimBotId,
+    stage: m.stage,
+    stageRemainingSec: Math.round(m.stageRemainingSec * 10) / 10,
+    stageDurationSec: m.stageDurationSec,
+    seats,
+    myVote: m.votes.get(viewer.id) ?? null,
+    canVote: m.stage === 'voting' && viewer.alive && !m.votes.has(viewer.id),
+    anonymousVoting: room.settings.anonymousVoting,
+    result: m.stage === 'reveal' ? m.result : null
+  };
+}

@@ -1,4 +1,5 @@
 import {
+  MEETING_CONSTANTS,
   POWER_CONSTANTS,
   roleCanTakedown,
   type ArenaBlueprint,
@@ -527,9 +528,9 @@ export class GameRenderer {
     ctx.restore();
 
     // =========================================================================
-    // LAYER 3: Offscreen Darkness Mask (Raycasted against SOLID walls + lockdown doors)
+    // LAYER 3: Offscreen Darkness Mask (Skipped for Ghosts -> full clear vision)
     // =========================================================================
-    if (phase === 'playing' && localPlayer) {
+    if (phase === 'playing' && localPlayer && localPlayer.alive) {
       const watchedCam =
         cctvState.active && cctvState.activeCameraId
           ? arena.cctvCameras.find(c => c.id === cctvState.activeCameraId)
@@ -541,9 +542,7 @@ export class GameRenderer {
           : arena.walls;
 
       const hasNightVision =
-        !localPlayer.alive ||
-        privateState?.faction === 'antagonist' ||
-        privateState?.role === 'rogue_agent';
+        privateState?.faction === 'antagonist' || privateState?.role === 'rogue_agent';
 
       this.lighting.renderDarknessMask(ctx, {
         viewWidth,
@@ -652,6 +651,39 @@ export class GameRenderer {
       }
     }
 
+    // [R] REPORT pill over nearest downed Shift-Bot within REPORT_RANGE (living only)
+    if (
+      phase === 'playing' &&
+      localPlayer &&
+      localPlayer.alive &&
+      !cctvState.active &&
+      !privateState?.inShaftId &&
+      world.sabotage.kind !== 'meltdown'
+    ) {
+      let nearestBody = null;
+      let bestDist: number = MEETING_CONSTANTS.REPORT_RANGE;
+      for (const b of world.bodies) {
+        const d = Math.hypot(b.x - localPlayer.x, b.y - localPlayer.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          nearestBody = b;
+        }
+      }
+      if (nearestBody) {
+        const text = '[R] REPORT';
+        ctx.font = '800 11px ui-monospace, SFMono-Regular, monospace';
+        const w = ctx.measureText(text).width + 20;
+        const px = nearestBody.x;
+        const py = nearestBody.y - 38;
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.94)';
+        ctx.beginPath();
+        ctx.roundRect(px - w / 2, py - 12, w, 24, 8);
+        ctx.fill();
+        ctx.fillStyle = '#FFF1F2';
+        ctx.fillText(text, px, py + 4);
+      }
+    }
+
     // [E] Interaction prompt pill
     if (phase === 'playing' && interaction && interaction.kind !== 'cctv_close') {
       ctx.font = '800 11px ui-monospace, SFMono-Regular, monospace';
@@ -663,9 +695,11 @@ export class GameRenderer {
         ? 'rgba(30, 41, 59, 0.92)'
         : interaction.kind === 'repair'
           ? 'rgba(244, 63, 94, 0.92)'
-          : interaction.kind === 'task'
-            ? 'rgba(250, 204, 21, 0.94)'
-            : 'rgba(6, 182, 212, 0.92)';
+          : interaction.kind === 'emergency'
+            ? 'rgba(245, 158, 11, 0.94)'
+            : interaction.kind === 'task'
+              ? 'rgba(250, 204, 21, 0.94)'
+              : 'rgba(6, 182, 212, 0.92)';
       ctx.beginPath();
       ctx.roundRect(px - w / 2, py - 12, w, 24, 8);
       ctx.fill();

@@ -1,0 +1,332 @@
+export type SfxName =
+  | 'footstep'
+  | 'task_click'
+  | 'task_complete'
+  | 'blackout_drop'
+  | 'power_restore'
+  | 'medic_clang'
+  | 'takedown'
+  | 'stun'
+  | 'alert_beep'
+  | 'glitch'
+  | 'meeting_chime'
+  | 'vote'
+  | 'eject_whoosh'
+  | 'lockdown_slam'
+  | 'chat_ping'
+  | 'victory'
+  | 'defeat';
+
+export type LoopName = 'ac_hum' | 'klaxon';
+
+export interface AudioSettings {
+  volume: number;
+  muted: boolean;
+}
+
+const STORAGE_KEY = 'ns13.audio';
+
+function loadSettings(): AudioSettings {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { volume: 0.65, muted: false };
+    const parsed = JSON.parse(raw) as Partial<AudioSettings>;
+    const volume =
+      typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+        ? Math.max(0, Math.min(1, parsed.volume))
+        : 0.65;
+    const muted = typeof parsed.muted === 'boolean' ? parsed.muted : false;
+    return { volume, muted };
+  } catch {
+    return { volume: 0.65, muted: false };
+  }
+}
+
+function saveSettings(s: AudioSettings): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+interface ActiveLoop {
+  stop: () => void;
+}
+
+class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private settings: AudioSettings = loadSettings();
+  private readonly loops = new Map<LoopName, ActiveLoop>();
+  private readonly listeners = new Set<(s: AudioSettings) => void>();
+
+  unlock(): void {
+    if (!this.ctx) {
+      const Ctor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      this.ctx = new Ctor();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.connect(this.ctx.destination);
+      this.applyGain();
+      this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+  }
+
+  getSettings(): AudioSettings {
+    return { ...this.settings };
+  }
+
+  subscribe(fn: (s: AudioSettings) => void): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  private emitSettings(): void {
+    const snap = this.getSettings();
+    for (const fn of this.listeners) fn(snap);
+  }
+
+  private applyGain(): void {
+    if (!this.masterGain || !this.ctx) return;
+    const target = this.settings.muted ? 0 : this.settings.volume;
+    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
+  }
+
+  setVolume(vol: number): void {
+    this.settings = {
+      ...this.settings,
+      volume: Math.max(0, Math.min(1, vol)),
+      muted: vol > 0 ? false : this.settings.muted
+    };
+    saveSettings(this.settings);
+    this.applyGain();
+    this.emitSettings();
+  }
+
+  setMuted(muted: boolean): void {
+    this.settings = { ...this.settings, muted };
+    saveSettings(this.settings);
+    this.applyGain();
+    this.emitSettings();
+  }
+
+  private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const length = ctx.sampleRate * 1.0;
+    const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buf;
+  }
+
+  private playTone(
+    freq: number,
+    endFreq: number,
+    durationSec: number,
+    type: OscillatorType,
+    gainVal: number,
+    delaySec = 0
+  ): void {
+    if (!this.ctx || !this.masterGain) return;
+    const t0 = this.ctx.currentTime + delaySec;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + durationSec);
+    }
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(gainVal, t0 + Math.min(0.01, durationSec * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + durationSec);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(t0);
+    osc.stop(t0 + durationSec + 0.02);
+  }
+
+  private playNoise(
+    durationSec: number,
+    filterType: BiquadFilterType,
+    freq: number,
+    endFreq: number,
+    gainVal: number,
+    delaySec = 0
+  ): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const t0 = this.ctx.currentTime + delaySec;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freq, t0);
+    if (endFreq !== freq) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t0 + durationSec);
+    }
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gainVal, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + durationSec);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.masterGain);
+    src.start(t0);
+    src.stop(t0 + durationSec + 0.02);
+  }
+
+  play(name: SfxName): void {
+    if (!this.ctx || !this.masterGain) return;
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+
+    switch (name) {
+      case 'footstep':
+        this.playNoise(0.02, 'bandpass', 580 + Math.random() * 140, 420, 0.06);
+        break;
+      case 'task_click':
+        this.playTone(1200, 1050, 0.045, 'sine', 0.12);
+        break;
+      case 'task_complete':
+        this.playTone(587.33, 587.33, 0.12, 'triangle', 0.16, 0);
+        this.playTone(880, 880, 0.22, 'triangle', 0.18, 0.1);
+        break;
+      case 'blackout_drop':
+        this.playTone(400, 60, 0.55, 'sawtooth', 0.22);
+        this.playNoise(0.25, 'lowpass', 500, 90, 0.12, 0.05);
+        break;
+      case 'power_restore':
+        this.playTone(140, 540, 0.42, 'triangle', 0.18);
+        this.playTone(540, 810, 0.24, 'sine', 0.14, 0.22);
+        break;
+      case 'medic_clang':
+        this.playTone(520, 500, 0.26, 'triangle', 0.22);
+        this.playTone(1380, 1320, 0.22, 'sine', 0.18);
+        this.playTone(2230, 2100, 0.18, 'sine', 0.14);
+        break;
+      case 'takedown':
+        this.playNoise(0.18, 'lowpass', 260, 55, 0.34);
+        this.playTone(130, 42, 0.22, 'sawtooth', 0.26);
+        break;
+      case 'stun':
+        this.playTone(980, 220, 0.22, 'square', 0.18);
+        this.playNoise(0.15, 'highpass', 1800, 600, 0.12);
+        break;
+      case 'alert_beep':
+        this.playTone(880, 880, 0.11, 'square', 0.13, 0);
+        this.playTone(880, 880, 0.11, 'square', 0.13, 0.16);
+        break;
+      case 'glitch':
+        this.playNoise(0.28, 'bandpass', 2400, 650, 0.22);
+        this.playTone(320, 90, 0.14, 'sawtooth', 0.12, 0.04);
+        break;
+      case 'meeting_chime':
+        this.playTone(523.25, 523.25, 0.35, 'triangle', 0.2, 0);
+        this.playTone(659.25, 659.25, 0.35, 'triangle', 0.2, 0.12);
+        this.playTone(783.99, 783.99, 0.5, 'triangle', 0.22, 0.24);
+        break;
+      case 'vote':
+        this.playTone(720, 860, 0.06, 'sine', 0.14);
+        break;
+      case 'eject_whoosh':
+        this.playNoise(0.85, 'bandpass', 1200, 180, 0.24);
+        this.playTone(220, 75, 0.7, 'sine', 0.14);
+        break;
+      case 'lockdown_slam':
+        this.playNoise(0.22, 'lowpass', 320, 70, 0.28);
+        this.playTone(180, 52, 0.28, 'triangle', 0.24);
+        this.playTone(840, 780, 0.22, 'sine', 0.1, 0.03);
+        break;
+      case 'chat_ping':
+        this.playTone(920, 1180, 0.07, 'sine', 0.09);
+        break;
+      case 'victory':
+        this.playTone(523.25, 523.25, 0.18, 'triangle', 0.18, 0);
+        this.playTone(659.25, 659.25, 0.18, 'triangle', 0.18, 0.12);
+        this.playTone(783.99, 783.99, 0.2, 'triangle', 0.18, 0.24);
+        this.playTone(1046.5, 1046.5, 0.48, 'triangle', 0.22, 0.36);
+        break;
+      case 'defeat':
+        this.playTone(392, 392, 0.22, 'sawtooth', 0.14, 0);
+        this.playTone(349.23, 349.23, 0.24, 'sawtooth', 0.14, 0.18);
+        this.playTone(311.13, 277.18, 0.55, 'sawtooth', 0.16, 0.38);
+        break;
+    }
+  }
+
+  startLoop(name: LoopName): void {
+    if (!this.ctx || !this.masterGain) return;
+    if (this.loops.has(name)) return;
+
+    if (name === 'ac_hum') {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = 55;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.028;
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start();
+
+      let noiseSrc: AudioBufferSourceNode | null = null;
+      if (this.noiseBuffer) {
+        noiseSrc = this.ctx.createBufferSource();
+        noiseSrc.buffer = this.noiseBuffer;
+        noiseSrc.loop = true;
+        const lpf = this.ctx.createBiquadFilter();
+        lpf.type = 'lowpass';
+        lpf.frequency.value = 190;
+        const ng = this.ctx.createGain();
+        ng.gain.value = 0.015;
+        noiseSrc.connect(lpf);
+        lpf.connect(ng);
+        ng.connect(this.masterGain);
+        noiseSrc.start();
+      }
+
+      this.loops.set(name, {
+        stop: () => {
+          try {
+            osc.stop();
+            osc.disconnect();
+            noiseSrc?.stop();
+            noiseSrc?.disconnect();
+          } catch {
+            // Already stopped
+          }
+        }
+      });
+      return;
+    }
+
+    // klaxon: alternating 660Hz / 880Hz square pulse every 0.45s
+    let high = false;
+    const pulse = () => {
+      high = !high;
+      this.playTone(high ? 880 : 660, high ? 840 : 620, 0.34, 'square', 0.09);
+    };
+    pulse();
+    const timer = window.setInterval(pulse, 450);
+    this.loops.set(name, {
+      stop: () => window.clearInterval(timer)
+    });
+  }
+
+  stopLoop(name: LoopName): void {
+    const active = this.loops.get(name);
+    if (!active) return;
+    active.stop();
+    this.loops.delete(name);
+  }
+}
+
+export const sound = new SoundEngine();

@@ -56,3 +56,29 @@
     );
   box-shadow: inset 6px 0 0 rgba(244, 63, 94, 0.45), inset -6px 0 0 rgba(6, 182, 212, 0.45);
 }
+
+@keyframes ns13-door-left {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+@keyframes ns13-door-right {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+.ns13-elevator-left {
+  animation: ns13-door-left 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ns13-elevator-right {
+  animation: ns13-door-right 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

@@ -8,9 +8,11 @@ import {
 import {
   AlertTriangle,
   ArrowDownToLine,
+  Bell,
   Camera,
   Crosshair,
   Eye,
+  Megaphone,
   Radio,
   Search,
   Shield,
@@ -25,6 +27,8 @@ interface AbilityHudProps {
   arena: ArenaBlueprint;
   privateState: PlayerPrivateState | null;
   cctvState: CctvPrivateState;
+  reportAvailable: boolean;
+  emergencyAvailable: boolean;
   actions: GameActions;
   onToggleSabotageMenu: () => void;
 }
@@ -53,6 +57,8 @@ export function AbilityHud({
   arena,
   privateState,
   cctvState,
+  reportAvailable,
+  emergencyAvailable,
   actions,
   onToggleSabotageMenu
 }: AbilityHudProps) {
@@ -92,6 +98,30 @@ export function AbilityHud({
   }
 
   const buttons: ActionBtnSpec[] = [];
+
+  if (reportAvailable) {
+    buttons.push({
+      keyCap: 'R',
+      label: 'Report',
+      cooldownSec: 0,
+      disabled: cctvState.active,
+      tone: 'danger',
+      Icon: Megaphone,
+      onClick: actions.report
+    });
+  }
+
+  if (emergencyAvailable) {
+    buttons.push({
+      keyCap: 'E',
+      label: 'Meeting',
+      cooldownSec: 0,
+      disabled: cctvState.active,
+      tone: 'amber',
+      Icon: Bell,
+      onClick: actions.emergency
+    });
+  }
 
   // Q ability
   if (roleCanTakedown(privateState.role)) {

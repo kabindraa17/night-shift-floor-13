@@ -21,9 +21,11 @@
 - [x] Verified `pnpm build`, `pnpm typecheck`, zero `any`/`TODO`, Phase 2 regression tests, and 15-suite Phase 3 verification (2,000-run role fuzz, map geometry/doorways, task flow, all role powers, sabotages, win tiers, and 4,800-tick 12-participant bot smoke tests on both maps).
 - _Note:_ Tier-1 Scapegoat ejection, body reporting, 12-seat Meetings, Ghost wall-pass, procedural Web Audio SFX, and the polished EndScreen land in Phase 4.
 
-## Phase 4 — Meetings, Ghost Mode, 5-Tier Win Priority & Web Audio ⏳
-- [ ] 12-seat `MeetingModal`, quick-callout chips, anonymous voting, Elevator Ejection cutscene.
-- [ ] Ghost Mode, 5-tier ordered win checks, `EndScreen`, and procedural Web Audio SFX.
+## Phase 4 — Meetings, Ghost Mode, 5-Tier Win Priority & Web Audio ✅
+- [x] `shared/`: `meetings.ts` constants, `MeetingView`/`MeetingSeat`/`MeetingResult`/`MeetingVoteTally`, `ChatMessage` (`living` & `ghost` channels), `MatchStats` + per-player `alive` role reveal, and `meeting:*` / `chat:*` socket event contracts.
+- [x] `server/`: `MeetingEngine` (body reporting, emergency bell with uses/cooldown/sabotage guards, Discussion → Voting → 6s Reveal lifecycle, early finish when all living vote, Confirm Ejects & Anonymous Voting, Tie/Skip handling, post-meeting cooldown/charge resets, rate-limited chat with living/ghost isolation), Ghost Mode (no-clip wall-pass, ghosts finish remaining real tasks, hidden from living players in playing & meeting), Tier-1 Scapegoat ejection win, and Bot meeting AI (body sight/reporting, discussion callouts, witness-memory voting, ghost tasking).
+- [x] `client/`: 12-seat `MeetingModal` (`2×6` mobile / `4×3` desktop) with `BotAvatar`, live `ChatPanel` + Quick-Callout chips, `EjectionCutscene` (CSS sliding elevator doors + typed reveal + voter avatars/anonymous counts), collapsible `GhostChatPanel`, full-vision Ghost client prediction & no-clip, polished `EndScreen` (personal VICTORY/DEFEAT banner, stats row, faction-grouped role reveal), and zero-asset procedural Web Audio `SoundEngine` + `useGameAudio` + `VolumeControl` (17 synthesized SFX + `ac_hum` & `klaxon` loops).
+- [x] Verified `pnpm build`, `pnpm typecheck`, zero `any`/`TODO`, Phase 2 & Phase 3 regression tests, and 10-suite Phase 4 verification (body reporting, meltdown block, voting/tie/skip/anonymous/confirm-ejects, Scapegoat Tier-1 win, emergency guards, chat routing/isolation/rate-limit, ghost wall-pass/tasks, and 4×12,000-tick bot meeting smoke runs across both maps).
 
 ## Phase 5 — Large Maps, Mobile Touch & Production Deploy ⏳
 - [ ] `floor13` (12 rooms) + `penthouse14` (11 rooms) large maps.

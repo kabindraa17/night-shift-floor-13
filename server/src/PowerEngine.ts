@@ -90,7 +90,12 @@ function getRoomNameAt(room: ManagedRoom, x: number, y: number): string {
   return found ? found.name : room.arena.name;
 }
 
-function downPlayer(room: ManagedRoom, target: ServerPlayer, killerId: string): void {
+export function downPlayer(
+  room: ManagedRoom,
+  target: ServerPlayer,
+  killerId: string,
+  leaveBody = true
+): void {
   target.alive = false;
   target.activeTask = null;
   target.repairActive = false;
@@ -112,16 +117,20 @@ function downPlayer(room: ManagedRoom, target: ServerPlayer, killerId: string): 
     }
   }
 
-  room.bodies.push({
-    id: `body_${target.id}_${room.tick}`,
-    victimId: target.id,
-    victimBotId: target.botId,
-    victimName: target.name,
-    x: Math.round(target.x * 10) / 10,
-    y: Math.round(target.y * 10) / 10,
-    atSec: room.elapsedSec,
-    killerId
-  });
+  room.stats.takedowns += 1;
+
+  if (leaveBody) {
+    room.bodies.push({
+      id: `body_${target.id}_${room.tick}`,
+      victimId: target.id,
+      victimBotId: target.botId,
+      victimName: target.name,
+      x: Math.round(target.x * 10) / 10,
+      y: Math.round(target.y * 10) / 10,
+      atSec: room.elapsedSec,
+      killerId
+    });
+  }
 
   target.privateDirty = true;
 }
@@ -477,6 +486,7 @@ export function useSecondary(room: ManagedRoom, actor: ServerPlayer): ActionAck 
   actor.privateDirty = true;
 
   const flagged = ROLE_SPECS[target.role].scansFlagged;
+  actor.lastAudit = { targetId: target.id, flagged };
   const labelName = target.disguisedName ?? target.name;
   pushIntel(
     room,

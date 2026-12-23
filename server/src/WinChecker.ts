@@ -8,15 +8,24 @@ function buildOutcome(
   reason: string,
   winnerIds: string[]
 ): MatchOutcome {
+  const taskBar = computeTaskBar(room);
   return {
     winner,
     reason,
     winnerIds,
+    stats: {
+      durationSec: Math.round(room.elapsedSec),
+      taskBarPct: Math.round(taskBar.pct * 100) / 100,
+      meetingsHeld: room.stats.meetingsHeld,
+      takedowns: room.stats.takedowns,
+      ejectedNames: [...room.stats.ejectedNames]
+    },
     roleReveal: [...room.players.values()].map(p => ({
       playerId: p.id,
       name: p.name,
       botId: p.botId,
-      role: p.role
+      role: p.role,
+      alive: p.alive
     }))
   };
 }

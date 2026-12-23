@@ -33,6 +33,12 @@ export function TaskListPanel({ arena, privateState, taskBarPct }: TaskListPanel
         )}
       </div>
 
+      {!privateState.alive && (
+        <div className="mt-2 rounded-lg border border-cyan-500/35 bg-cyan-950/40 px-2 py-1 font-mono text-[10px] font-bold text-cyan-200">
+          GHOST — finish your tasks
+        </div>
+      )}
+
       {/* Staff Task Progress Bar */}
       <div className="mt-2.5">
         <div className="mb-1 flex items-center justify-between font-mono text-[10px] font-bold text-slate-400">

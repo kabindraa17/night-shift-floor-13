@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CCTV_CONSTANTS,
   EMPTY_SABOTAGE,
+  MEETING_CONSTANTS,
   type ActionAck,
   type CctvPrivateState,
+  type ChatMessage,
   type HostSettings,
+  type MeetingView,
   type PlayerInputPacket,
   type PlayerPrivateState,
   type PrivateRolePacket,
@@ -12,6 +15,7 @@ import {
   type SabotageKind,
   type ShiftBotId
 } from '@ns13/shared';
+import { sound } from './audio/SoundEngine';
 import { ElevatorLobby } from './components/ElevatorLobby';
 import { LandingScreen } from './components/LandingScreen';
 import type { HudSnapshotState } from './engine/GameCanvas';
@@ -69,6 +73,8 @@ export default function App() {
   const [rolePacket, setRolePacket] = useState<PrivateRolePacket | null>(null);
   const [roleRevealOpen, setRoleRevealOpen] = useState(false);
   const [privateState, setPrivateState] = useState<PlayerPrivateState | null>(null);
+  const [meetingView, setMeetingView] = useState<MeetingView | null>(null);
+  const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
   const [hudState, setHudState] = useState<HudSnapshotState>(INITIAL_HUD);
   const [glitchActive, setGlitchActive] = useState(false);
 
@@ -80,6 +86,17 @@ export default function App() {
   const localPlayerIdRef = useRef<string | null>(null);
   localPlayerIdRef.current = localPlayerId;
 
+  // Unlock procedural Web Audio on first user gesture
+  useEffect(() => {
+    const unlock = () => sound.unlock();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice(prev => (prev === msg ? null : prev)), 2800);
@@ -90,6 +107,8 @@ export default function App() {
     setRolePacket(null);
     setRoleRevealOpen(false);
     setPrivateState(null);
+    setMeetingView(null);
+    setChatLog([]);
     setHudState(INITIAL_HUD);
     setPowerOutage(false);
     setCctvCamerasActive(false);
@@ -137,19 +156,48 @@ export default function App() {
     socket.on('game:privateRole', pkt => {
       setRolePacket(pkt);
       setRoleRevealOpen(true);
+      setChatLog([]);
     });
 
     socket.on('game:privateState', nextPriv => {
       setPrivateState(nextPriv);
     });
 
-    socket.on('game:fx', fx => {
-      if (fx.kind === 'glitch') {
-        setGlitchActive(true);
-        window.setTimeout(() => setGlitchActive(false), 1000);
-      } else {
-        fxRef.current.push({ fx, startedAtMs: performance.now() });
+    socket.on('meeting:state', view => {
+      setMeetingView(view);
+    });
+
+    socket.on('chat:message', msg => {
+      setChatLog(prev => [...prev, msg].slice(-MEETING_CONSTANTS.CHAT_HISTORY));
+      if (msg.senderId !== localPlayerIdRef.current) {
+        sound.play('chat_ping');
       }
+    });
+
+    socket.on('game:fx', fx => {
+      switch (fx.kind) {
+        case 'clang':
+          sound.play('medic_clang');
+          break;
+        case 'takedown':
+          sound.play('takedown');
+          break;
+        case 'stun':
+          sound.play('stun');
+          break;
+        case 'alert_beep':
+          sound.play('alert_beep');
+          break;
+        case 'glitch':
+          sound.play('glitch');
+          setGlitchActive(true);
+          window.setTimeout(() => setGlitchActive(false), 1000);
+          return;
+        case 'sweep':
+          sound.play('task_click');
+          break;
+      }
+      fxRef.current.push({ fx, startedAtMs: performance.now() });
     });
 
     socket.on('game:snapshot', snapshot => {
@@ -249,6 +297,18 @@ export default function App() {
       },
       sabotageRepair: (active: boolean) => {
         socketRef.current?.emit('sabotage:repair', { active });
+      },
+      report: () => {
+        socketRef.current?.emit('meeting:report', notifyErr);
+      },
+      emergency: () => {
+        socketRef.current?.emit('meeting:emergency', notifyErr);
+      },
+      vote: (targetId: string) => {
+        socketRef.current?.emit('meeting:vote', { targetId }, notifyErr);
+      },
+      sendChat: (text: string, quick = false) => {
+        socketRef.current?.emit('chat:send', { text, quick }, notifyErr);
       }
     };
   }, [showNotice]);
@@ -402,6 +462,8 @@ export default function App() {
           rolePacket={rolePacket}
           roleRevealOpen={roleRevealOpen}
           privateState={privateState}
+          meetingView={meetingView}
+          chatLog={chatLog}
           hudState={hudState}
           worldRef={worldRef}
           fxRef={fxRef}

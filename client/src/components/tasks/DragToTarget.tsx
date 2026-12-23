@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check } from 'lucide-react';
+import { sound } from '../../audio/SoundEngine';
 
 interface DragToTargetProps {
   variant: string;
@@ -56,7 +57,10 @@ export function DragToTarget({ variant, onComplete }: DragToTargetProps) {
             onChange={e => {
               const v = Number(e.target.value);
               setSwipeVal(v);
-              if (v >= 96) finish();
+              if (v >= 96) {
+                sound.play('task_click');
+                finish();
+              }
             }}
             className="mt-4 h-3 w-full cursor-pointer accent-cyan-400"
           />
@@ -87,7 +91,10 @@ export function DragToTarget({ variant, onComplete }: DragToTargetProps) {
                   key={w.id}
                   type="button"
                   disabled={isMatched || done}
-                  onClick={() => setSelectedLeft(w.id)}
+                  onClick={() => {
+                    sound.play('task_click');
+                    setSelectedLeft(w.id);
+                  }}
                   className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 font-mono text-xs font-bold transition ${
                     isMatched
                       ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
@@ -111,6 +118,7 @@ export function DragToTarget({ variant, onComplete }: DragToTargetProps) {
                   type="button"
                   disabled={isMatched || done || !selectedLeft}
                   onClick={() => {
+                    sound.play('task_click');
                     if (selectedLeft === w.id) {
                       const next = [...matchedWires, w.id];
                       setMatchedWires(next);
@@ -165,6 +173,7 @@ export function DragToTarget({ variant, onComplete }: DragToTargetProps) {
               type="button"
               disabled={done || !current}
               onClick={() => {
+                sound.play('task_click');
                 if (current && bin === current.bin) {
                   if (sortIdx + 1 >= SORT_ITEMS.length) {
                     finish();
@@ -199,6 +208,7 @@ export function DragToTarget({ variant, onComplete }: DragToTargetProps) {
               type="button"
               disabled={isClear || done}
               onClick={() => {
+                sound.play('task_click');
                 const next = [...cleared, idx];
                 setCleared(next);
                 if (next.length >= pieces.length) finish();

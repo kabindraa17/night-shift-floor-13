@@ -363,16 +363,85 @@ export type MatchWinner =
   | 'whistleblower'
   | 'rogue_agent';
 
+export interface MatchStats {
+  durationSec: number;
+  taskBarPct: number;
+  meetingsHeld: number;
+  takedowns: number;
+  ejectedNames: string[];
+}
+
 export interface MatchOutcome {
   winner: MatchWinner;
   reason: string;
   winnerIds: string[];
+  stats: MatchStats;
   roleReveal: Array<{
     playerId: string;
     name: string;
     botId: ShiftBotId;
     role: RoleId;
+    alive: boolean;
   }>;
+}
+
+export type MeetingKind = 'report' | 'emergency';
+export type MeetingStage = 'discussion' | 'voting' | 'reveal';
+export type VoteTarget = string;
+
+export interface MeetingSeat {
+  playerId: string;
+  name: string;
+  botId: ShiftBotId;
+  alive: boolean;
+  isCaller: boolean;
+  hasVoted: boolean;
+  connected: boolean;
+}
+
+export interface MeetingVoteTally {
+  targetId: string;
+  count: number;
+  voterIds: string[];
+}
+
+export interface MeetingResult {
+  ejectedId: string | null;
+  ejectedName: string | null;
+  ejectedBotId: ShiftBotId | null;
+  reason: 'ejected' | 'tie' | 'skipped' | 'no_votes';
+  revealText: string;
+  tallies: MeetingVoteTally[];
+}
+
+export interface MeetingView {
+  id: number;
+  kind: MeetingKind;
+  callerId: string;
+  callerName: string;
+  reportedVictimName: string | null;
+  reportedVictimBotId: ShiftBotId | null;
+  stage: MeetingStage;
+  stageRemainingSec: number;
+  stageDurationSec: number;
+  seats: MeetingSeat[];
+  myVote: string | null;
+  canVote: boolean;
+  anonymousVoting: boolean;
+  result: MeetingResult | null;
+}
+
+export type ChatChannel = 'living' | 'ghost';
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderBotId: ShiftBotId;
+  channel: ChatChannel;
+  text: string;
+  quick: boolean;
+  atMs: number;
 }
 
 export type CctvSource = 'desk' | 'portable';

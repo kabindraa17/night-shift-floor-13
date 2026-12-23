@@ -4,6 +4,7 @@ export * from './roles.js';
 export * from './tasks.js';
 export * from './powers.js';
 export * from './doors.js';
+export * from './meetings.js';
 export * from './events.js';
 export * from './collision.js';
 export * from './maps/index.js';

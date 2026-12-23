@@ -29,7 +29,9 @@ const rooms = new RoomManager({
   emitCctvState: (socketId, state) => io.to(socketId).emit('cctv:privateState', state),
   emitPrivateRole: (socketId, packet) => io.to(socketId).emit('game:privateRole', packet),
   emitPrivateState: (socketId, state) => io.to(socketId).emit('game:privateState', state),
-  emitFx: (socketId, fx) => io.to(socketId).emit('game:fx', fx)
+  emitFx: (socketId, fx) => io.to(socketId).emit('game:fx', fx),
+  emitMeetingState: (socketId, view) => io.to(socketId).emit('meeting:state', view),
+  emitChat: (socketId, msg) => io.to(socketId).emit('chat:message', msg)
 });
 
 fastify.get('/health', async () => ({
@@ -146,6 +148,22 @@ io.on('connection', socket => {
 
   socket.on('sabotage:repair', payload => {
     rooms.sabotageRepair(socket.id, payload.active);
+  });
+
+  socket.on('meeting:report', ack => {
+    ack?.(rooms.meetingReport(socket.id));
+  });
+
+  socket.on('meeting:emergency', ack => {
+    ack?.(rooms.meetingEmergency(socket.id));
+  });
+
+  socket.on('meeting:vote', (payload, ack) => {
+    ack?.(rooms.meetingVote(socket.id, payload.targetId));
+  });
+
+  socket.on('chat:send', (payload, ack) => {
+    ack?.(rooms.chatSend(socket.id, payload.text, payload.quick));
   });
 
   socket.on('player:input', packet => {

@@ -11,6 +11,7 @@ export interface DrawShiftBotOptions {
   player: RenderedPlayer;
   timeSec: number;
   shieldedForViewer?: boolean;
+  hideNamePill?: boolean;
 }
 
 function drawVisorGlyph(ctx: CanvasRenderingContext2D, glyph: VisorGlyph, cx: number, cy: number): void {
@@ -345,7 +346,7 @@ function drawAccessory(ctx: CanvasRenderingContext2D, accessory: AccessoryKind, 
  * -> 6) Rotating flashlight hand OR glowing blue CCTV tablet -> 7) Overhead name pill.
  */
 export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOptions): void {
-  const { player, timeSec, shieldedForViewer = false } = opts;
+  const { player, timeSec, shieldedForViewer = false, hideNamePill = false } = opts;
   const effectiveBotId: ShiftBotId = player.disguisedAsBotId ?? player.botId;
   const effectiveName = player.disguisedName ?? player.name;
   const profile = SHIFT_BOT_MAP[effectiveBotId];
@@ -460,35 +461,37 @@ export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOp
   ctx.restore();
 
   // Layer 7: Overhead name pill
-  ctx.font = '700 11px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  const label = player.isHost && !player.disguisedName ? `★ ${effectiveName}` : effectiveName;
-  const tw = ctx.measureText(label).width;
-  const isAlly = player.allyForViewer;
-  ctx.fillStyle = isAlly
-    ? 'rgba(244, 63, 94, 0.28)'
-    : player.isLocal
-      ? 'rgba(6, 182, 212, 0.28)'
-      : 'rgba(11, 15, 25, 0.8)';
-  ctx.strokeStyle = isAlly
-    ? '#F43F5E'
-    : player.isLocal
-      ? 'rgba(6, 182, 212, 0.85)'
-      : 'rgba(148, 163, 184, 0.28)';
-  ctx.lineWidth = isAlly ? 1.5 : 1;
-  ctx.beginPath();
-  ctx.roundRect(-tw / 2 - 7, -47, tw + 14, 17, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = isGhost
-    ? '#A5F3FC'
-    : isAlly
-      ? '#FDA4AF'
+  if (!hideNamePill) {
+    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    const label = player.isHost && !player.disguisedName ? `★ ${effectiveName}` : effectiveName;
+    const tw = ctx.measureText(label).width;
+    const isAlly = player.allyForViewer;
+    ctx.fillStyle = isAlly
+      ? 'rgba(244, 63, 94, 0.28)'
       : player.isLocal
-        ? '#ECFEFF'
-        : '#E2E8F0';
-  ctx.fillText(label, 0, -35);
+        ? 'rgba(6, 182, 212, 0.28)'
+        : 'rgba(11, 15, 25, 0.8)';
+    ctx.strokeStyle = isAlly
+      ? '#F43F5E'
+      : player.isLocal
+        ? 'rgba(6, 182, 212, 0.85)'
+        : 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = isAlly ? 1.5 : 1;
+    ctx.beginPath();
+    ctx.roundRect(-tw / 2 - 7, -47, tw + 14, 17, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isGhost
+      ? '#A5F3FC'
+      : isAlly
+        ? '#FDA4AF'
+        : player.isLocal
+          ? '#ECFEFF'
+          : '#E2E8F0';
+    ctx.fillText(label, 0, -35);
+  }
 
   ctx.restore();
 }

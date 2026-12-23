@@ -1,0 +1,219 @@
+import type { ArenaBlueprint, ChatMessage, MeetingView, PlayerPublicState } from '@ns13/shared';
+import { Bell, CheckCircle2, Megaphone, SkipForward } from 'lucide-react';
+import { sound } from '../audio/SoundEngine';
+import { BotAvatar } from './BotAvatar';
+import { ChatPanel } from './ChatPanel';
+import { EjectionCutscene } from './EjectionCutscene';
+
+interface MeetingModalProps {
+  view: MeetingView;
+  arena: ArenaBlueprint;
+  roomPlayers: PlayerPublicState[];
+  localPlayerId: string;
+  localAlive: boolean;
+  currentRoomName: string;
+  chatLog: ChatMessage[];
+  onVote: (targetId: string) => void;
+  onSendChat: (text: string, quick?: boolean) => void;
+}
+
+export function MeetingModal({
+  view,
+  arena,
+  roomPlayers,
+  localPlayerId,
+  localAlive,
+  currentRoomName,
+  chatLog,
+  onVote,
+  onSendChat
+}: MeetingModalProps) {
+  const pct =
+    view.stageDurationSec > 0
+      ? Math.max(0, Math.min(100, (view.stageRemainingSec / view.stageDurationSec) * 100))
+      : 0;
+
+  const handleVote = (targetId: string) => {
+    sound.play('vote');
+    onVote(targetId);
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/90 p-3 backdrop-blur-md">
+      <div className="flex h-full max-h-[760px] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-night-border bg-night-panel shadow-2xl">
+        {/* Meeting Header */}
+        <div className="border-b border-night-border bg-night-panel-2 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              {view.kind === 'report' && view.reportedVictimBotId ? (
+                <BotAvatar botId={view.reportedVictimBotId} size={42} dead />
+              ) : (
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-300">
+                  <Bell className="h-5 w-5" />
+                </div>
+              )}
+              <div>
+                <h2 className="font-mono text-sm font-black tracking-wider text-white uppercase">
+                  {view.kind === 'report'
+                    ? `DOWNED BOT REPORTED: ${view.reportedVictimName ?? 'UNKNOWN'}`
+                    : 'EMERGENCY FLOOR 13 MEETING'}
+                </h2>
+                <p className="font-mono text-[11px] text-slate-400">
+                  Called by <span className="font-bold text-cyan-300">{view.callerName}</span>
+                  {view.anonymousVoting ? ' · Anonymous Ballots' : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span
+                className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-black uppercase ${
+                  view.stage === 'discussion'
+                    ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                    : view.stage === 'voting'
+                      ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                      : 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                }`}
+              >
+                {view.stage} · {Math.ceil(view.stageRemainingSec)}s
+              </span>
+            </div>
+          </div>
+
+          <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className={`h-full transition-all duration-200 ${
+                view.stage === 'discussion'
+                  ? 'bg-amber-400'
+                  : view.stage === 'voting'
+                    ? 'bg-cyan-400'
+                    : 'bg-rose-400'
+              }`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Body */}
+        {view.stage === 'reveal' && view.result ? (
+          <EjectionCutscene
+            result={view.result}
+            seats={view.seats}
+            anonymousVoting={view.anonymousVoting}
+            remainingSec={view.stageRemainingSec}
+          />
+        ) : (
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-[1fr_340px]">
+            {/* 12-Seat Grid (2x6 mobile / 4x3 desktop) */}
+            <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                {view.seats.map(seat => {
+                  const isMe = seat.playerId === localPlayerId;
+                  const votedForThis = view.myVote === seat.playerId;
+                  return (
+                    <div
+                      key={seat.playerId}
+                      className={`relative flex flex-col justify-between rounded-xl border p-2.5 transition ${
+                        !seat.alive
+                          ? 'border-slate-800 bg-slate-950/60 opacity-60'
+                          : votedForThis
+                            ? 'border-rose-400 bg-rose-500/15'
+                            : isMe
+                              ? 'border-cyan-400/50 bg-cyan-500/10'
+                              : 'border-night-border bg-night-bg/85'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <BotAvatar botId={seat.botId} size={40} dead={!seat.alive} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1">
+                            <span className="truncate text-xs font-bold text-slate-100">
+                              {seat.name}
+                            </span>
+                            {seat.isCaller && (
+                              <Megaphone className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px]">
+                            {!seat.alive ? (
+                              <span className="text-rose-400">OFFLINE</span>
+                            ) : seat.hasVoted ? (
+                              <span className="inline-flex items-center gap-0.5 text-emerald-300">
+                                <CheckCircle2 className="h-3 w-3" />
+                                VOTED
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">
+                                {seat.connected ? 'ACTIVE' : 'DC'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {view.stage === 'voting' && seat.alive && (
+                        <button
+                          type="button"
+                          disabled={!view.canVote}
+                          onClick={() => handleVote(seat.playerId)}
+                          className={`mt-2 w-full rounded-lg border py-1 font-mono text-[11px] font-extrabold uppercase transition ${
+                            votedForThis
+                              ? 'border-rose-400 bg-rose-500/30 text-rose-100'
+                              : 'border-rose-500/40 bg-rose-500/10 text-rose-200 hover:bg-rose-500/25 disabled:opacity-40'
+                          }`}
+                        >
+                          {votedForThis ? 'VOTED' : 'VOTE'}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Skip Vote Bar */}
+              <div className="mt-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-night-border bg-night-bg/85 px-3 py-2.5">
+                <span className="font-mono text-xs text-slate-400">
+                  {!localAlive
+                    ? 'You are a Ghost — observe or use Ghost Comms.'
+                    : view.stage === 'discussion'
+                      ? `Discussion in progress — voting unlocks in ${Math.ceil(view.stageRemainingSec)}s.`
+                      : view.myVote
+                        ? 'Your ballot is locked in. Waiting for remaining crew...'
+                        : 'Select a Shift-Bot to eject, or Skip Vote.'}
+                </span>
+
+                <button
+                  type="button"
+                  disabled={!view.canVote}
+                  onClick={() => handleVote('skip')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 font-mono text-xs font-black uppercase transition ${
+                    view.myVote === 'skip'
+                      ? 'border-amber-400 bg-amber-500/30 text-amber-100'
+                      : 'border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25 disabled:opacity-40'
+                  }`}
+                >
+                  <SkipForward className="h-3.5 w-3.5" />
+                  {view.myVote === 'skip' ? 'SKIPPED' : 'SKIP VOTE'}
+                </button>
+              </div>
+            </div>
+
+            {/* Live Chat + Quick Callouts */}
+            <div className="min-h-[220px] lg:min-h-0">
+              <ChatPanel
+                messages={chatLog}
+                localAlive={localAlive}
+                canSend={true}
+                showQuickCallouts={localAlive}
+                currentRoomName={currentRoomName}
+                arena={arena}
+                players={roomPlayers}
+                onSend={onSendChat}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { sound } from '../../audio/SoundEngine';
 
 interface TimingHoldBarProps {
   variant: string;
@@ -85,7 +86,10 @@ export function TimingHoldBar({ variant, minStepSec, onComplete }: TimingHoldBar
         <button
           type="button"
           disabled={done}
-          onPointerDown={() => setHolding(true)}
+          onPointerDown={() => {
+            sound.play('task_click');
+            setHolding(true);
+          }}
           onPointerUp={() => setHolding(false)}
           onPointerLeave={() => setHolding(false)}
           className="w-full rounded-xl border border-cyan-400/60 bg-cyan-500/20 py-3 font-mono text-xs font-black tracking-widest text-cyan-100 uppercase transition active:scale-[0.98] disabled:opacity-50"
@@ -99,6 +103,7 @@ export function TimingHoldBar({ variant, minStepSec, onComplete }: TimingHoldBar
   // Timing mode: 3 hits in green zone (38..62%)
   const handleLock = () => {
     if (done) return;
+    sound.play('task_click');
     const pos = needleRef.current;
     if (pos >= 38 && pos <= 62) {
       const next = hits + 1;

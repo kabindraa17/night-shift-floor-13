@@ -3,12 +3,17 @@ import type {
   AssignedTaskView,
   CctvPrivateState,
   CctvSource,
+  ChatMessage,
   DownedBody,
   Faction,
   FxEvent,
   HostSettings,
   IntelEntry,
   MatchOutcome,
+  MeetingKind,
+  MeetingResult,
+  MeetingStage,
+  MeetingView,
   PlayerPrivateState,
   PrivateRolePacket,
   RoleId,
@@ -38,11 +43,12 @@ export type BotGoal =
   | { kind: 'wander'; x: number; y: number }
   | { kind: 'hunt'; targetId: string }
   | { kind: 'repair'; nodeId: string }
+  | { kind: 'report'; bodyId: string }
   | null;
 
 export interface BotMemoryEntry {
   suspectId: string;
-  kind: 'takedown' | 'stun' | 'shaft';
+  kind: 'takedown' | 'stun' | 'shaft' | 'audit';
   atSec: number;
 }
 
@@ -61,6 +67,10 @@ export interface BotBrain {
   lastEventId: number;
   shaftPlan: number;
   scapegoatBeeped: boolean;
+  reportDelaySec: number | null;
+  meetingChatAtSec: number | null;
+  meetingVoteAtSec: number | null;
+  meetingChatDone: boolean;
 }
 
 export interface ServerPlayer {
@@ -73,6 +83,7 @@ export interface ServerPlayer {
   isBot: boolean;
   connected: boolean;
   alive: boolean;
+  publiclyDead: boolean;
   role: RoleId;
   faction: Faction;
   x: number;
@@ -104,6 +115,9 @@ export interface ServerPlayer {
   leakTags: string[];
   inShaftId: string | null;
   repairActive: boolean;
+  emergencyUsesLeft: number;
+  lastChatAtSec: number;
+  lastAudit: { targetId: string; flagged: boolean } | null;
   intel: IntelEntry[];
   privateDirty: boolean;
   lastFootprintAtSec: number;
@@ -153,9 +167,32 @@ export interface WorldEventEntry {
   atSec: number;
 }
 
+export interface ServerMeeting {
+  id: number;
+  kind: MeetingKind;
+  callerId: string;
+  reportedVictimId: string | null;
+  reportedVictimName: string | null;
+  reportedVictimBotId: ShiftBotId | null;
+  stage: MeetingStage;
+  stageRemainingSec: number;
+  stageDurationSec: number;
+  stageElapsedSec: number;
+  votes: Map<string, string>;
+  result: MeetingResult | null;
+  dirty: boolean;
+}
+
+export interface RoomStats {
+  meetingsHeld: number;
+  takedowns: number;
+  ejectedNames: string[];
+}
+
 export interface RoomOutbox {
   notices: Array<{ kind: 'info' | 'warn' | 'error'; message: string }>;
   fx: Array<{ playerIds: string[] | 'all'; fx: FxEvent }>;
+  chat: ChatMessage[];
 }
 
 export interface ManagedRoom {
@@ -166,6 +203,7 @@ export interface ManagedRoom {
   arena: ArenaBlueprint;
   powerOutage: boolean;
   tick: number;
+  realSec: number;
   elapsedSec: number;
   outcome: MatchOutcome | null;
   sabotage: SabotageState;
@@ -179,6 +217,11 @@ export interface ManagedRoom {
   worldEvents: WorldEventEntry[];
   nextEventId: number;
   nextIntelId: number;
+  nextMeetingId: number;
+  nextChatId: number;
+  meeting: ServerMeeting | null;
+  emergencyCooldownSec: number;
+  stats: RoomStats;
   leakTagTarget: number;
   lastEjectedPlayerId: string | null;
   outbox: RoomOutbox;
@@ -193,6 +236,8 @@ export interface RoomBroadcaster {
   emitPrivateRole: (socketId: string, packet: PrivateRolePacket) => void;
   emitPrivateState: (socketId: string, state: PlayerPrivateState) => void;
   emitFx: (socketId: string, fx: FxEvent) => void;
+  emitMeetingState: (socketId: string, view: MeetingView | null) => void;
+  emitChat: (socketId: string, msg: ChatMessage) => void;
 }
 
 export interface RoomDebugPlayer {
@@ -201,6 +246,7 @@ export interface RoomDebugPlayer {
   isBot: boolean;
   role: RoleId;
   alive: boolean;
+  publiclyDead: boolean;
   x: number;
   y: number;
   inShaftId: string | null;
@@ -221,6 +267,9 @@ export interface RoomDebugState {
   taskBarPct: number;
   sabotage: SabotageState;
   powerOutage: boolean;
+  meetingStage: MeetingStage | null;
+  meetingId: number | null;
+  stats: RoomStats;
   bodies: DownedBody[];
   players: RoomDebugPlayer[];
 }

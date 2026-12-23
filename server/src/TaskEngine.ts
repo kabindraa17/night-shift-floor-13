@@ -28,7 +28,6 @@ export function toAssignedTaskView(room: ManagedRoom, t: AssignedTask): Assigned
 
 export function startTask(room: ManagedRoom, player: ServerPlayer, nodeId: string): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
-  if (!player.alive) return { ok: false, error: 'Eliminated players cannot start tasks right now.' };
   if (player.watchingCctv) return { ok: false, error: 'Close CCTV before interacting with tasks.' };
   if (player.inShaftId) return { ok: false, error: 'Exit the service shaft first.' };
 
@@ -66,7 +65,6 @@ export function completeTask(
   pin?: string
 ): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
-  if (!player.alive) return { ok: false, error: 'Eliminated players cannot complete tasks right now.' };
   if (!player.activeTask || player.activeTask.nodeId !== nodeId) {
     return { ok: false, error: 'Task not started at this console.' };
   }
@@ -140,7 +138,7 @@ export function tickAutoCancelTasks(room: ManagedRoom): void {
   for (const p of room.players.values()) {
     if (!p.activeTask) continue;
     const node = room.arena.taskNodes.find(n => n.id === p.activeTask?.nodeId);
-    if (!node || !p.alive || p.watchingCctv || p.inShaftId) {
+    if (!node || p.watchingCctv || p.inShaftId) {
       p.activeTask = null;
       p.privateDirty = true;
       continue;
