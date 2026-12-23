@@ -14,21 +14,37 @@ interface TaskModalProps {
 
 export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps) {
   const startedAtRef = useRef<number>(Date.now());
+  const submitTimerRef = useRef<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const clearSubmitTimer = () => {
+    if (submitTimerRef.current !== null) {
+      window.clearTimeout(submitTimerRef.current);
+      submitTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     startedAtRef.current = Date.now();
+    clearSubmitTimer();
     setSubmitting(false);
     setError(null);
+    return clearSubmitTimer;
   }, [nodeId, task?.stepIndex]);
+
+  const handleCancel = () => {
+    clearSubmitTimer();
+    setSubmitting(false);
+    onCancel();
+  };
 
   useEffect(() => {
     if (!task || !nodeId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        onCancel();
+        handleCancel();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -50,7 +66,9 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
       startedAtRef.current + def.minStepSec * 1000 + 150 - Date.now()
     );
 
-    window.setTimeout(() => {
+    clearSubmitTimer();
+    submitTimerRef.current = window.setTimeout(() => {
+      submitTimerRef.current = null;
       void onComplete(nodeId, pin).then(res => {
         if (!res.ok) {
           setSubmitting(false);
@@ -61,8 +79,14 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#04070F]/75 p-4 backdrop-blur-sm">
-      <div className="relative w-full max-w-md overflow-hidden rounded-2xl border-4 border-slate-700 bg-gradient-to-b from-[#161F31] to-[#0E1524] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+    <div
+      onClick={handleCancel}
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[#04070F]/75 p-4 backdrop-blur-sm"
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border-4 border-slate-700 bg-gradient-to-b from-[#161F31] to-[#0E1524] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
+      >
         {/* Corner metallic housing rivets */}
         <span className="pointer-events-none absolute top-2.5 left-2.5 h-2 w-2 rounded-full bg-slate-600" />
         <span className="pointer-events-none absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-slate-600" />
@@ -86,7 +110,8 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           </div>
           <button
             type="button"
-            onClick={onCancel}
+            onClick={handleCancel}
+            title="Cancel Task (Esc)"
             className="rounded-xl border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-rose-400 hover:text-white"
           >
             <X className="h-4 w-4" />
@@ -130,6 +155,19 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
             TASK COMPLETE! SYNCING...
           </div>
         )}
+
+        <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-2.5">
+          <span className="font-mono text-[10px] text-slate-500">
+            Press WASD, Esc, or click outside to step away
+          </span>
+          <button
+            type="button"
+            onClick={handleCancel}
+            className="rounded-lg border border-slate-700 bg-slate-900/90 px-2.5 py-1 font-mono text-[10.5px] font-bold text-slate-300 transition hover:border-rose-400 hover:text-rose-200"
+          >
+            Cancel [Esc]
+          </button>
+        </div>
       </div>
     </div>
   );

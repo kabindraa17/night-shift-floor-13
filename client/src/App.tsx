@@ -290,6 +290,7 @@ export default function App() {
           });
         }),
       taskCancel: () => {
+        setPrivateState(prev => (prev ? { ...prev, activeTaskNodeId: null } : prev));
         socketRef.current?.emit('task:cancel');
       },
       sabotageTrigger: (kind: SabotageKind, roomId?: string) => {

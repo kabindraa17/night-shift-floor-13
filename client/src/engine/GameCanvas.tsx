@@ -276,7 +276,23 @@ export function GameCanvas({
 
       if (cur.phase !== 'playing') return;
 
-      if (cur.privateState?.activeTaskNodeId) return;
+      if (cur.privateState?.activeTaskNodeId) {
+        // Stepping away with WASD / Arrows or pressing Esc cancels an active task mid-way
+        if (
+          e.code === 'Escape' ||
+          e.code === 'KeyW' ||
+          e.code === 'KeyA' ||
+          e.code === 'KeyS' ||
+          e.code === 'KeyD' ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight'
+        ) {
+          cur.actions.taskCancel();
+        }
+        return;
+      }
 
       // Number keys: CCTV cameras (1-4) OR Shaft links (1-3)
       if (!e.repeat) {
