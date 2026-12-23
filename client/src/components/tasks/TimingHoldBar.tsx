@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, Coffee, Radio } from 'lucide-react';
 import { sound } from '../../audio/SoundEngine';
 
 interface TimingHoldBarProps {
@@ -15,7 +16,17 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
   const [holding, setHolding] = useState(false);
   const [holdPct, setHoldPct] = useState(0);
 
-  // Timing mode state
+  // AC Thermostat interactive digital dial state
+  const targetTemp = useMemo(() => 64 + Math.floor(Math.random() * 14), []);
+  const [curTemp, setCurTemp] = useState(() => (targetTemp > 70 ? targetTemp - 11 : targetTemp + 11));
+  const [tempDir, setTempDir] = useState<-1 | 0 | 1>(0);
+
+  // Align Radar interactive satellite dish slider state
+  const targetAngle = useMemo(() => 32 + Math.floor(Math.random() * 116), []);
+  const [dishAngle, setDishAngle] = useState(() => (targetAngle > 90 ? 22 : 158));
+  const [radarHoldMs, setRadarHoldMs] = useState(0);
+
+  // Timing mode state (Espresso calibration)
   const [needle, setNeedle] = useState(0);
   const [hits, setHits] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -28,6 +39,34 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
     setDone(true);
     onComplete();
   };
+
+  // Thermostat press-and-hold repeat loop
+  useEffect(() => {
+    if (taskType !== 'ac_thermostat' || tempDir === 0 || done) return;
+    const id = window.setInterval(() => {
+      sound.play('task_click');
+      setCurTemp(prev => {
+        const next = Math.max(40, Math.min(95, prev + tempDir));
+        if (next === targetTemp) finish();
+        return next;
+      });
+    }, 115);
+    return () => window.clearInterval(id);
+  }, [taskType, tempDir, done, targetTemp]);
+
+  // Radar signal lock hold check (stay within ±6° of targetAngle for 0.75s)
+  useEffect(() => {
+    if (taskType !== 'align_radar' || done) return;
+    const id = window.setInterval(() => {
+      const aligned = Math.abs(dishAngle - targetAngle) <= 6;
+      setRadarHoldMs(prev => {
+        const next = aligned ? Math.min(750, prev + 50) : Math.max(0, prev - 70);
+        if (next >= 750) finish();
+        return next;
+      });
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [taskType, dishAngle, targetAngle, done]);
 
   // Hold mode RAF loop
   useEffect(() => {
@@ -52,9 +91,9 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
     return () => cancelAnimationFrame(raf);
   }, [variant, holding, done, minStepSec]);
 
-  // Timing mode RAF loop
+  // Timing mode RAF loop (only for Espresso / fallback gauge)
   useEffect(() => {
-    if (variant === 'hold' || done) return;
+    if (variant === 'hold' || taskType === 'ac_thermostat' || taskType === 'align_radar' || done) return;
     let raf = 0;
     const start = performance.now();
 
@@ -189,7 +228,167 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
   }
 
   // =========================================================================
-  // 2. TIMING CALIBRATION GAUGE (3 Status Bulbs + Glowing Oscilloscope)
+  // 2. AC THERMOSTAT (Tactile Dual-Readout Digital HVAC Dial)
+  // =========================================================================
+  if (taskType === 'ac_thermostat') {
+    const delta = targetTemp - curTemp;
+    const matched = delta === 0;
+    const nudge = (d: -1 | 1) => {
+      if (done) return;
+      sound.play('task_click');
+      setCurTemp(prev => {
+        const next = Math.max(40, Math.min(95, prev + d));
+        if (next === targetTemp) finish();
+        return next;
+      });
+    };
+
+    return (
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 rounded-xl border-2 border-slate-700 bg-[#070C17] p-4 shadow-inner">
+          <div className="flex flex-col items-center justify-center rounded-xl border border-slate-800 bg-slate-950 p-3">
+            <span className="font-mono text-[10px] font-bold tracking-widest text-slate-400">
+              CURRENT
+            </span>
+            <span
+              className={`mt-1 font-mono text-4xl font-black ${
+                matched ? 'text-emerald-300' : delta > 0 ? 'text-sky-300' : 'text-amber-300'
+              }`}
+            >
+              {curTemp}°
+            </span>
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={done}
+                onPointerDown={() => {
+                  nudge(-1);
+                  setTempDir(-1);
+                }}
+                onPointerUp={() => setTempDir(0)}
+                onPointerLeave={() => setTempDir(0)}
+                onPointerCancel={() => setTempDir(0)}
+                className="flex h-10 w-12 items-center justify-center rounded-lg border-2 border-sky-400/60 bg-sky-500/20 text-sky-200 transition active:scale-95 disabled:opacity-40"
+              >
+                <ChevronDown className="h-6 w-6" />
+              </button>
+              <button
+                type="button"
+                disabled={done}
+                onPointerDown={() => {
+                  nudge(1);
+                  setTempDir(1);
+                }}
+                onPointerUp={() => setTempDir(0)}
+                onPointerLeave={() => setTempDir(0)}
+                onPointerCancel={() => setTempDir(0)}
+                className="flex h-10 w-12 items-center justify-center rounded-lg border-2 border-amber-400/60 bg-amber-500/20 text-amber-200 transition active:scale-95 disabled:opacity-40"
+              >
+                <ChevronUp className="h-6 w-6" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3">
+            <span className="font-mono text-[10px] font-bold tracking-widest text-emerald-300">
+              TARGET HVAC
+            </span>
+            <span className="mt-1 font-mono text-4xl font-black text-emerald-200">
+              {targetTemp}°
+            </span>
+            <span className="mt-3 rounded-full bg-slate-950/80 px-2.5 py-0.5 font-mono text-[10px] font-bold text-slate-300">
+              {matched ? 'BALANCED ✓' : delta > 0 ? `HEAT +${delta}°` : `COOL ${delta}°`}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 3. ALIGN COMMS RADAR (Interactive Rotating Dish + Live Carrier Lock)
+  // =========================================================================
+  if (taskType === 'align_radar') {
+    const err = Math.abs(dishAngle - targetAngle);
+    const aligned = err <= 6;
+    const lockPct = Math.round((radarHoldMs / 750) * 100);
+    const radDish = ((dishAngle - 180) * Math.PI) / 180;
+    const radTarget = ((targetAngle - 180) * Math.PI) / 180;
+
+    return (
+      <div className="space-y-4">
+        <div className="rounded-xl border-2 border-slate-700 bg-[#070C17] p-4 shadow-inner">
+          <div className="mb-2 flex items-center justify-between font-mono text-[11px] font-bold">
+            <span className="inline-flex items-center gap-1.5 text-cyan-300">
+              <Radio className="h-4 w-4" />
+              DISH BEARING: {dishAngle}°
+            </span>
+            <span className={aligned ? 'text-emerald-300' : 'text-amber-300'}>
+              {done ? 'SIGNAL LOCKED ✓' : aligned ? `HOLDING LOCK ${lockPct}%` : 'SWEEP TO MATCH VECTOR'}
+            </span>
+          </div>
+
+          <svg viewBox="0 0 260 128" className="mx-auto h-32 w-full">
+            {/* Semicircle radar arc */}
+            <path d="M 24 114 A 106 106 0 0 1 236 114" fill="none" stroke="#1E293B" strokeWidth="4" />
+            <path d="M 56 114 A 74 74 0 0 1 204 114" fill="none" stroke="#1E293B" strokeWidth="2" strokeDasharray="5 5" />
+
+            {/* Target pulsing signal beacon */}
+            <line
+              x1="130"
+              y1="114"
+              x2={130 + Math.cos(radTarget) * 104}
+              y2={114 + Math.sin(radTarget) * 104}
+              stroke="#10B981"
+              strokeWidth="4"
+              strokeDasharray="6 4"
+              opacity="0.7"
+            />
+            <circle
+              cx={130 + Math.cos(radTarget) * 104}
+              cy={114 + Math.sin(radTarget) * 104}
+              r="7"
+              fill={aligned ? '#34D399' : '#059669'}
+              stroke="#ECFDF5"
+              strokeWidth="2"
+            />
+
+            {/* Player rotatable dish beam */}
+            <line
+              x1="130"
+              y1="114"
+              x2={130 + Math.cos(radDish) * 98}
+              y2={114 + Math.sin(radDish) * 98}
+              stroke={aligned ? '#34D399' : '#38BDF8'}
+              strokeWidth="5"
+              strokeLinecap="round"
+            />
+            <circle cx="130" cy="114" r="10" fill="#1E293B" stroke="#38BDF8" strokeWidth="3" />
+          </svg>
+
+          <input
+            type="range"
+            min={10}
+            max={170}
+            value={dishAngle}
+            disabled={done}
+            onChange={e => setDishAngle(Number(e.target.value))}
+            className="mt-1 w-full accent-cyan-400"
+          />
+
+          <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full border border-slate-800 bg-slate-950">
+            <div
+              className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-[width] duration-75"
+              style={{ width: `${lockPct}%` }}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 4. ESPRESSO CALIBRATION GAUGE (Steaming Crema Cup + 3 Shot Pressure Locks)
   // =========================================================================
   const handleLock = () => {
     if (done) return;
@@ -198,10 +397,10 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
     if (pos >= 36 && pos <= 64) {
       const next = hits + 1;
       setHits(next);
-      setFeedback('SIGNAL LOCKED ✓');
+      setFeedback('SHOT LOCKED ✓');
       if (next >= 3) finish();
     } else {
-      setFeedback('OFF TARGET — TRY AGAIN');
+      setFeedback('PRESSURE OFF — TRY AGAIN');
     }
   };
 
@@ -210,6 +409,7 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
       <div className="rounded-xl border-2 border-slate-700 bg-[#070C17] p-4 shadow-inner">
         <div className="mb-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
+            <Coffee className="h-4 w-4 text-amber-300" />
             {[0, 1, 2].map(i => (
               <span
                 key={i}
@@ -221,7 +421,7 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
               />
             ))}
             <span className="ml-1 font-mono text-[11px] font-black text-slate-300">
-              {hits}/3 LOCKED
+              {hits}/3 SHOTS
             </span>
           </div>
           {feedback && (
@@ -233,6 +433,19 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
               {feedback}
             </span>
           )}
+        </div>
+
+        {/* Espresso Fill Visualization */}
+        <div className="mb-3 flex items-end justify-center gap-3">
+          <div className="relative h-14 w-16 overflow-hidden rounded-b-xl border-2 border-slate-500 bg-slate-950">
+            <div
+              style={{ height: `${Math.round((hits / 3) * 100)}%` }}
+              className="absolute right-0 bottom-0 left-0 bg-gradient-to-t from-amber-900 via-amber-700 to-amber-300 transition-[height] duration-300"
+            />
+          </div>
+          <span className="font-mono text-[10px] font-bold text-amber-200/80">
+            {hits === 3 ? 'CREMA PERFECT ✓' : '9 BAR OPTIMAL ZONE'}
+          </span>
         </div>
 
         <div className="relative h-12 w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
@@ -261,7 +474,7 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
         onClick={handleLock}
         className="w-full rounded-xl border-2 border-emerald-400/70 bg-emerald-500/25 py-3.5 font-mono text-xs font-black tracking-widest text-emerald-100 uppercase shadow-lg transition hover:bg-emerald-500/35 active:scale-[0.98] disabled:opacity-50"
       >
-        {done ? 'CALIBRATED ✓' : 'TAP TO LOCK IN GREEN BAND'}
+        {done ? 'CALIBRATED ✓' : 'PULL SHOT IN GREEN ZONE'}
       </button>
     </div>
   );

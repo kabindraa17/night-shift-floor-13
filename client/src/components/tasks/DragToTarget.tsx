@@ -44,12 +44,23 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
     return order.map((w, i) => ({ ...w, socketY: WIRES[i].y }));
   }, []);
 
-  // Sort Mail state
+  // Sort Mail physical drag-and-drop state
+  const sortStageRef = useRef<HTMLDivElement | null>(null);
   const [sortIdx, setSortIdx] = useState(0);
   const [sortError, setSortError] = useState(false);
+  const [dragEnv, setDragEnv] = useState<{ dx: number; dy: number; startX: number; startY: number } | null>(null);
+  const [hoverBin, setHoverBin] = useState<'HR' | 'OPS' | 'SEC' | null>(null);
 
-  // Clear Jam / Vent Debris state
+  // Clear Jam / Vent Debris physical drag-out state
+  const clearStageRef = useRef<HTMLDivElement | null>(null);
   const [cleared, setCleared] = useState<number[]>([]);
+  const [dragDebris, setDragDebris] = useState<{
+    id: number;
+    dx: number;
+    dy: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
 
   const finish = () => {
     if (done) return;
@@ -302,30 +313,95 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
   }
 
   // =========================================================================
-  // 3. SORT INCOMING MAIL (Illustrated Dossier Chutes)
+  // 3. SORT INCOMING MAIL (Physical Drag-and-Drop Envelopes into Chutes)
   // =========================================================================
   if (variant === 'sort') {
     const current = SORT_ITEMS[sortIdx];
+    const chutes = [
+      { bin: 'HR' as const, activeClass: 'border-sky-300 bg-sky-500/35 shadow-[0_0_18px_rgba(56,189,248,0.45)]', idleClass: 'border-sky-400/60 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25' },
+      { bin: 'OPS' as const, activeClass: 'border-amber-300 bg-amber-500/35 shadow-[0_0_18px_rgba(245,158,11,0.45)]', idleClass: 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25' },
+      { bin: 'SEC' as const, activeClass: 'border-emerald-300 bg-emerald-500/35 shadow-[0_0_18px_rgba(16,185,129,0.45)]', idleClass: 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25' }
+    ];
+
+    const submitBin = (bin: 'HR' | 'OPS' | 'SEC') => {
+      if (done || !current) return;
+      sound.play('task_click');
+      if (bin === current.bin) {
+        setSortError(false);
+        if (sortIdx + 1 >= SORT_ITEMS.length) finish();
+        else setSortIdx(sortIdx + 1);
+      } else {
+        setSortError(true);
+      }
+    };
+
+    const detectChuteAt = (clientX: number, clientY: number): 'HR' | 'OPS' | 'SEC' | null => {
+      const rect = sortStageRef.current?.getBoundingClientRect();
+      if (!rect) return null;
+      const relY = (clientY - rect.top) / rect.height;
+      if (relY < 0.56) return null;
+      const relX = (clientX - rect.left) / rect.width;
+      if (relX < 0.333) return 'HR';
+      if (relX < 0.666) return 'OPS';
+      return 'SEC';
+    };
+
     return (
-      <div className="space-y-4">
+      <div
+        ref={sortStageRef}
+        onPointerMove={e => {
+          if (!dragEnv || done) return;
+          const dx = e.clientX - dragEnv.startX;
+          const dy = e.clientY - dragEnv.startY;
+          setDragEnv(prev => (prev ? { ...prev, dx, dy } : null));
+          setHoverBin(detectChuteAt(e.clientX, e.clientY));
+        }}
+        onPointerUp={e => {
+          if (!dragEnv || done) return;
+          const targetBin = detectChuteAt(e.clientX, e.clientY);
+          setDragEnv(null);
+          setHoverBin(null);
+          if (targetBin) submitBin(targetBin);
+        }}
+        onPointerCancel={() => {
+          setDragEnv(null);
+          setHoverBin(null);
+        }}
+        className="touch-none select-none space-y-4"
+      >
         <div
-          className={`rounded-xl border-2 bg-[#0A101C] p-5 text-center transition ${
+          className={`relative rounded-xl border-2 bg-[#0A101C] p-5 text-center transition ${
             sortError ? 'border-rose-500' : 'border-slate-700'
           }`}
         >
           {done || !current ? (
-            <div className="inline-flex items-center gap-2 font-mono text-sm font-black text-emerald-300">
+            <div className="inline-flex items-center gap-2 py-4 font-mono text-sm font-black text-emerald-300">
               <Sparkles className="h-4 w-4" />
               ALL DOSSIERS DISPATCHED ✓
             </div>
           ) : (
             <>
               <div className="font-mono text-[10px] font-bold tracking-widest text-slate-400">
-                PACKET {sortIdx + 1} OF {SORT_ITEMS.length}
+                DRAG PACKET {sortIdx + 1} OF {SORT_ITEMS.length} INTO MATCHING CHUTE ↓
               </div>
               <div
-                className="mx-auto mt-3 flex w-48 flex-col items-center rounded-xl border-2 bg-slate-900 px-4 py-3 shadow-xl"
-                style={{ borderColor: current.color }}
+                onPointerDown={e => {
+                  if (done) return;
+                  e.preventDefault();
+                  sortStageRef.current?.setPointerCapture(e.pointerId);
+                  sound.play('task_click');
+                  setSortError(false);
+                  setDragEnv({ dx: 0, dy: 0, startX: e.clientX, startY: e.clientY });
+                }}
+                style={{
+                  borderColor: current.color,
+                  transform: dragEnv
+                    ? `translate(${dragEnv.dx}px, ${dragEnv.dy}px) rotate(${Math.max(-14, Math.min(14, dragEnv.dx * 0.08))}deg) scale(1.06)`
+                    : 'translate(0px, 0px)'
+                }}
+                className={`relative z-20 mx-auto mt-3 flex w-48 cursor-grab flex-col items-center rounded-xl border-2 bg-slate-900 px-4 py-3 shadow-2xl active:cursor-grabbing ${
+                  dragEnv ? '' : 'transition-transform duration-200'
+                }`}
               >
                 <span
                   className="rounded px-2 py-0.5 font-mono text-[10px] font-black text-slate-950"
@@ -343,91 +419,151 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
         </div>
 
         <div className="grid grid-cols-3 gap-2.5">
-          {(
-            [
-              { bin: 'HR', color: 'border-sky-400/60 bg-sky-500/15 text-sky-200 hover:bg-sky-500/30' },
-              { bin: 'OPS', color: 'border-amber-400/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/30' },
-              { bin: 'SEC', color: 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/30' }
-            ] as const
-          ).map(chute => (
-            <button
-              key={chute.bin}
-              type="button"
-              disabled={done || !current}
-              onClick={() => {
-                sound.play('task_click');
-                if (current && chute.bin === current.bin) {
-                  setSortError(false);
-                  if (sortIdx + 1 >= SORT_ITEMS.length) finish();
-                  else setSortIdx(sortIdx + 1);
-                } else {
-                  setSortError(true);
-                }
-              }}
-              className={`rounded-xl border-2 py-3.5 font-mono text-xs font-black tracking-wider transition active:scale-95 disabled:opacity-40 ${chute.color}`}
-            >
-              CHUTE {chute.bin}
-            </button>
-          ))}
+          {chutes.map(chute => {
+            const isHovered = hoverBin === chute.bin;
+            return (
+              <button
+                key={chute.bin}
+                type="button"
+                disabled={done || !current}
+                onClick={() => submitBin(chute.bin)}
+                className={`rounded-xl border-2 py-4 font-mono text-xs font-black tracking-wider transition active:scale-95 disabled:opacity-40 ${
+                  isHovered ? `${chute.activeClass} -translate-y-1 text-white` : chute.idleClass
+                }`}
+              >
+                <div>CHUTE {chute.bin}</div>
+                <div className="mt-0.5 text-[9px] font-bold opacity-75">
+                  {isHovered ? 'DROP HERE!' : 'DROP / TAP'}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
     );
   }
 
   // =========================================================================
-  // 4. CLEAR JAM / CLEAN VENT FILTER (Visual Illustrated Tray / Grate)
+  // 4. CLEAR JAM / CLEAN VENT FILTER (Physical Drag-Out into Disposal Chute)
   // =========================================================================
   const isVent = taskType === 'clean_vent_filter';
   const blocks = [
-    { id: 0, label: isVent ? 'LINT CLUMP' : 'JAMMED PAGE A', rot: '-6deg' },
-    { id: 1, label: isVent ? 'DUST PACK' : 'CRUMPLED SHEET', rot: '5deg' },
-    { id: 2, label: isVent ? 'FILTER DEBRIS' : 'STUCK TONER', rot: '-3deg' }
+    { id: 0, label: isVent ? 'LINT CLUMP' : 'JAMMED PAGE A', x: 14, y: 18, rot: -7 },
+    { id: 1, label: isVent ? 'DUST PACK' : 'CRUMPLED SHEET', x: 96, y: 68, rot: 6 },
+    { id: 2, label: isVent ? 'FILTER DEBRIS' : 'STUCK TONER', x: 26, y: 112, rot: -4 }
   ];
+
+  const clearBlock = (id: number) => {
+    if (cleared.includes(id) || done) return;
+    sound.play('task_click');
+    const next = [...cleared, id];
+    setCleared(next);
+    if (next.length >= blocks.length) finish();
+  };
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between font-mono text-[11px] text-slate-300">
-        <span>{isVent ? 'YANK DEBRIS FROM INTAKE FAN' : 'PULL JAMMED SHEETS FROM ROLLERS'}</span>
+        <span>{isVent ? 'DRAG DEBRIS RIGHT INTO DISPOSAL CHUTE →' : 'YANK JAMMED SHEETS RIGHT TO CLEAR →'}</span>
         <span className="font-black text-emerald-300">
           {cleared.length}/{blocks.length} CLEAR
         </span>
       </div>
 
-      <div className="relative rounded-xl border-2 border-slate-700 bg-[#090F1B] p-4 shadow-inner">
-        {/* Background vent louvers / printer rollers */}
-        <div className="pointer-events-none absolute inset-3 flex flex-col justify-between opacity-25">
-          {Array.from({ length: 5 }, (_, i) => (
-            <div key={i} className="h-1.5 w-full rounded bg-slate-500" />
-          ))}
-        </div>
+      <div
+        ref={clearStageRef}
+        onPointerMove={e => {
+          if (!dragDebris || done) return;
+          const dx = e.clientX - dragDebris.startX;
+          const dy = e.clientY - dragDebris.startY;
+          setDragDebris(prev => (prev ? { ...prev, dx, dy } : null));
+          const rect = clearStageRef.current?.getBoundingClientRect();
+          if (rect && e.clientX > rect.left + rect.width * 0.68) {
+            const id = dragDebris.id;
+            setDragDebris(null);
+            clearBlock(id);
+          }
+        }}
+        onPointerUp={() => setDragDebris(null)}
+        onPointerCancel={() => setDragDebris(null)}
+        className="relative flex h-44 touch-none select-none overflow-hidden rounded-xl border-2 border-slate-700 bg-[#090F1B] shadow-inner"
+      >
+        {/* Left intake / roller chamber */}
+        <div className="relative flex-1 overflow-hidden p-3">
+          {/* Spinning vent blades or printer roller bars */}
+          {isVent ? (
+            <div
+              style={{
+                animationDuration: `${Math.max(0.5, 4.2 - cleared.length * 1.2)}s`
+              }}
+              className="pointer-events-none absolute top-1/2 left-1/2 h-32 w-32 -translate-x-1/2 -translate-y-1/2 animate-spin opacity-20"
+            >
+              <div className="absolute top-1/2 left-0 h-3 w-full -translate-y-1/2 rounded-full bg-cyan-300" />
+              <div className="absolute top-0 left-1/2 h-full w-3 -translate-x-1/2 rounded-full bg-cyan-300" />
+            </div>
+          ) : (
+            <div className="pointer-events-none absolute inset-3 flex flex-col justify-between opacity-25">
+              {Array.from({ length: 5 }, (_, i) => (
+                <div key={i} className="h-2 w-full rounded bg-slate-500" />
+              ))}
+            </div>
+          )}
 
-        <div className="relative grid grid-cols-3 gap-3">
+          {/* Draggable debris / jammed paper items */}
           {blocks.map(b => {
             const isClear = cleared.includes(b.id);
+            if (isClear) return null;
+            const isDraggingThis = dragDebris?.id === b.id;
+            const tx = isDraggingThis ? dragDebris.dx : 0;
+            const ty = isDraggingThis ? dragDebris.dy : 0;
             return (
-              <button
+              <div
                 key={b.id}
-                type="button"
-                disabled={isClear || done}
-                onClick={() => {
+                onPointerDown={e => {
+                  if (done) return;
+                  e.preventDefault();
+                  clearStageRef.current?.setPointerCapture(e.pointerId);
                   sound.play('task_click');
-                  const next = [...cleared, b.id];
-                  setCleared(next);
-                  if (next.length >= blocks.length) finish();
+                  setDragDebris({ id: b.id, dx: 0, dy: 0, startX: e.clientX, startY: e.clientY });
                 }}
-                style={{ transform: isClear ? 'scale(0.92)' : `rotate(${b.rot})` }}
-                className={`flex h-24 flex-col items-center justify-center rounded-xl border-2 p-2 text-center font-mono text-[10.5px] font-black shadow-lg transition ${
-                  isClear
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                    : isVent
-                      ? 'border-slate-400 bg-slate-700/90 text-slate-100 hover:-translate-y-1 hover:border-cyan-300'
-                      : 'border-amber-200 bg-slate-100 text-slate-900 hover:-translate-y-1 hover:border-amber-400'
+                style={{
+                  left: b.x,
+                  top: b.y,
+                  transform: `translate(${tx}px, ${ty}px) rotate(${b.rot + (isDraggingThis ? tx * 0.08 : 0)}deg) ${
+                    isDraggingThis ? 'scale(1.08)' : ''
+                  }`
+                }}
+                className={`absolute z-20 flex w-28 cursor-grab items-center justify-center rounded-xl border-2 px-2.5 py-3 text-center font-mono text-[10px] font-black shadow-xl active:cursor-grabbing ${
+                  isVent
+                    ? 'border-slate-400 bg-slate-700/95 text-slate-100 hover:border-cyan-300'
+                    : 'border-amber-300 bg-slate-100 text-slate-900 hover:border-amber-500'
                 }`}
               >
-                {isClear ? <Check className="h-6 w-6" /> : b.label}
-              </button>
+                {b.label}
+              </div>
             );
           })}
+
+          {cleared.length >= blocks.length && (
+            <div className="flex h-full items-center justify-center font-mono text-xs font-black text-emerald-300">
+              <Check className="mr-1.5 h-5 w-5" />
+              {isVent ? 'AIRFLOW RESTORED ✓' : 'ROLLERS CLEARED ✓'}
+            </div>
+          )}
+        </div>
+
+        {/* Right disposal suction chute */}
+        <div
+          className={`flex w-28 flex-col items-center justify-center border-l-2 border-dashed px-2 text-center transition ${
+            dragDebris
+              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+              : 'border-slate-700 bg-slate-950/80 text-slate-400'
+          }`}
+        >
+          <span className="font-mono text-[10px] font-black tracking-wider">
+            {dragDebris ? 'DROP HERE!' : 'DISPOSAL CHUTE'}
+          </span>
+          <span className="mt-1 font-mono text-lg font-black">→</span>
         </div>
       </div>
     </div>

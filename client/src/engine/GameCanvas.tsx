@@ -32,6 +32,7 @@ import { RoleRevealOverlay } from '../components/RoleRevealOverlay';
 import { SabotageBanner } from '../components/SabotageBanner';
 import { SabotageMenu } from '../components/SabotageMenu';
 import { TaskListPanel } from '../components/TaskListPanel';
+import { TaskCompletedToast, type TaskToastData } from '../components/tasks/TaskCompletedToast';
 import { TaskModal } from '../components/tasks/TaskModal';
 import type { GameActions } from '../net/gameActions';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
@@ -133,6 +134,8 @@ export function GameCanvas({
   const [reportAvailable, setReportAvailable] = useState(false);
   const [currentRoomLabel, setCurrentRoomLabel] = useState(arena.name);
   const [interactionUi, setInteractionUi] = useState<InteractionTarget | null>(null);
+  const [taskToast, setTaskToast] = useState<TaskToastData | null>(null);
+  const taskToastTimerRef = useRef<number | null>(null);
 
   useGameAudio({
     phase,
@@ -194,7 +197,27 @@ export function GameCanvas({
   }, [phase, actions]);
 
   const handleTaskComplete = useCallback(
-    (nodeId: string, pin?: string) => actions.taskComplete(nodeId, pin),
+    async (nodeId: string, pin?: string) => {
+      const completedTask = propsRef.current.privateState?.tasks.find(
+        t => !t.completed && t.nextNodeId === nodeId
+      );
+      const res = await actions.taskComplete(nodeId, pin);
+      if (res.ok && completedTask) {
+        const isFinalStep = completedTask.stepIndex + 1 >= completedTask.steps;
+        const headline = isFinalStep
+          ? 'TASK COMPLETED!'
+          : `STEP ${completedTask.stepIndex + 1}/${completedTask.steps} COMPLETE!`;
+        const toastId = Date.now();
+        setTaskToast({ id: toastId, headline, taskName: completedTask.name });
+        if (taskToastTimerRef.current !== null) {
+          window.clearTimeout(taskToastTimerRef.current);
+        }
+        taskToastTimerRef.current = window.setTimeout(() => {
+          setTaskToast(prev => (prev?.id === toastId ? null : prev));
+        }, 2200);
+      }
+      return res;
+    },
     [actions]
   );
 
@@ -689,6 +712,8 @@ export function GameCanvas({
             onComplete={handleTaskComplete}
             onCancel={handleTaskCancel}
           />
+
+          <TaskCompletedToast toast={taskToast} />
         </>
       )}
 
