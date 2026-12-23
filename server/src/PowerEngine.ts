@@ -1,6 +1,7 @@
 import {
   POWER_CONSTANTS,
   ROLE_SPECS,
+  hasLineOfSight,
   roleCanTakedown,
   type ActionAck,
   type IntelEntry
@@ -215,13 +216,37 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
       return { ok: true };
     }
 
+    const fromX = actor.x;
+    const fromY = actor.y;
+    const attackerDisplayBotId = actor.disguisedAsBotId ?? actor.botId;
+    const attackerDisplayName = actor.disguisedName ?? actor.name;
+
+    // Dramatic Among Us–style lunge: killer snaps onto the victim's position facing the strike
+    actor.aimAngle = Math.atan2(target.y - fromY, target.x - fromX);
+    actor.x = target.x;
+    actor.y = target.y;
+    actor.vx = 0;
+    actor.vy = 0;
+
     downPlayer(room, target, actor.id);
     actor.takedownCooldownSec = room.settings.takedownCooldownSec;
     actor.privateDirty = true;
 
     room.outbox.fx.push({
       playerIds: [actor.id, target.id],
-      fx: { kind: 'takedown', x: target.x, y: target.y }
+      fx: {
+        kind: 'takedown',
+        fromX,
+        fromY,
+        x: target.x,
+        y: target.y,
+        victimId: target.id,
+        victimName: target.name,
+        victimBotId: target.botId,
+        attackerName: attackerDisplayName,
+        attackerBotId: attackerDisplayBotId,
+        cause: 'takedown'
+      }
     });
     recordWorldEvent(room, 'takedown', actor.id, target.x, target.y);
     return { ok: true };
@@ -239,8 +264,10 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
     actor.stunShotAvailable = false;
     actor.privateDirty = true;
 
+    const fromX = actor.x;
+    const fromY = actor.y;
     const isThreat = target.faction === 'antagonist' || target.role === 'rogue_agent';
-    const fxPos = { x: target.x, y: target.y };
+    const fxPos = isThreat ? { x: target.x, y: target.y } : { x: actor.x, y: actor.y };
 
     if (isThreat) {
       downPlayer(room, target, actor.id);
@@ -262,9 +289,22 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
         nearbyIds.push(p.id);
       }
     }
+    const victimPlayer = isThreat ? target : actor;
     room.outbox.fx.push({
       playerIds: nearbyIds,
-      fx: { kind: 'stun', x: fxPos.x, y: fxPos.y }
+      fx: {
+        kind: 'stun',
+        fromX,
+        fromY,
+        x: fxPos.x,
+        y: fxPos.y,
+        victimId: victimPlayer.id,
+        victimName: victimPlayer.name,
+        victimBotId: victimPlayer.botId,
+        attackerName: actor.name,
+        attackerBotId: actor.botId,
+        cause: isThreat ? 'stun' : 'misfire'
+      }
     });
     recordWorldEvent(room, 'stun', actor.id, fxPos.x, fxPos.y);
     return { ok: true };
@@ -498,10 +538,34 @@ export function useSecondary(room: ManagedRoom, actor: ServerPlayer): ActionAck 
   return { ok: true };
 }
 
+function collectShaftWitnessIds(room: ManagedRoom, actorId: string, sx: number, sy: number): string[] {
+  const ids = new Set<string>([actorId]);
+  const walls = room.arena.walls;
+  for (const p of room.players.values()) {
+    if (!p.alive) {
+      ids.add(p.id);
+      continue;
+    }
+    if (Math.hypot(p.x - sx, p.y - sy) <= 480 && hasLineOfSight(p.x, p.y, sx, sy, walls)) {
+      ids.add(p.id);
+      continue;
+    }
+    if (p.watchingCctv && p.cctvCameraId && !room.powerOutage) {
+      const cam = room.arena.cctvCameras.find(c => c.id === p.cctvCameraId);
+      if (cam && Math.hypot(cam.x - sx, cam.y - sy) <= cam.viewRadius + 80 && hasLineOfSight(cam.x, cam.y, sx, sy, walls)) {
+        ids.add(p.id);
+      }
+    }
+  }
+  return [...ids];
+}
+
 export function toggleShaft(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
   if (!actor.alive) return { ok: false, error: 'Eliminated players cannot use shafts.' };
   if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
+
+  const visibleBotId = actor.disguisedAsBotId ?? actor.botId;
 
   if (actor.inShaftId) {
     const shaft = room.arena.shafts.find(s => s.id === actor.inShaftId);
@@ -509,6 +573,16 @@ export function toggleShaft(room: ManagedRoom, actor: ServerPlayer): ActionAck {
       actor.x = shaft.x;
       actor.y = shaft.y;
       room.shaftLog.push({ shaftId: shaft.id, x: shaft.x, y: shaft.y, atSec: room.elapsedSec });
+      room.outbox.fx.push({
+        playerIds: collectShaftWitnessIds(room, actor.id, shaft.x, shaft.y),
+        fx: {
+          kind: 'vent_exit',
+          shaftId: shaft.id,
+          botId: visibleBotId,
+          x: shaft.x,
+          y: shaft.y
+        }
+      });
     }
     actor.inShaftId = null;
     actor.privateDirty = true;
@@ -543,6 +617,16 @@ export function toggleShaft(room: ManagedRoom, actor: ServerPlayer): ActionAck {
 
   room.shaftLog.push({ shaftId: nearest.id, x: nearest.x, y: nearest.y, atSec: room.elapsedSec });
   recordWorldEvent(room, 'shaft', actor.id, nearest.x, nearest.y);
+  room.outbox.fx.push({
+    playerIds: collectShaftWitnessIds(room, actor.id, nearest.x, nearest.y),
+    fx: {
+      kind: 'vent_enter',
+      shaftId: nearest.id,
+      botId: visibleBotId,
+      x: nearest.x,
+      y: nearest.y
+    }
+  });
   return { ok: true };
 }
 
@@ -566,5 +650,14 @@ export function moveShaft(room: ManagedRoom, actor: ServerPlayer, toShaftId: str
   actor.x = dest.x;
   actor.y = dest.y;
   actor.privateDirty = true;
+  room.outbox.fx.push({
+    playerIds: [actor.id],
+    fx: {
+      kind: 'vent_move',
+      shaftId: dest.id,
+      x: dest.x,
+      y: dest.y
+    }
+  });
   return { ok: true };
 }

@@ -6,6 +6,9 @@ export type SfxName =
   | 'power_restore'
   | 'medic_clang'
   | 'takedown'
+  | 'takedown_victim'
+  | 'vent_open'
+  | 'vent_move'
   | 'stun'
   | 'alert_beep'
   | 'glitch'
@@ -216,6 +219,26 @@ class SoundEngine {
       case 'takedown':
         this.playNoise(0.18, 'lowpass', 260, 55, 0.34);
         this.playTone(130, 42, 0.22, 'sawtooth', 0.26);
+        this.playTone(480, 95, 0.14, 'triangle', 0.18, 0.02);
+        break;
+      case 'takedown_victim':
+        // Dramatic impact thud + electrical short + haunting bass drop
+        this.playNoise(0.26, 'lowpass', 340, 50, 0.42);
+        this.playTone(150, 34, 0.55, 'sawtooth', 0.32);
+        this.playNoise(0.22, 'bandpass', 2200, 480, 0.24, 0.04);
+        this.playTone(520, 110, 0.36, 'square', 0.14, 0.08);
+        this.playTone(92, 42, 0.85, 'sine', 0.24, 0.2);
+        break;
+      case 'vent_open':
+        // Crisp metallic vent grate clank + hollow duct echo
+        this.playNoise(0.09, 'bandpass', 1500, 420, 0.22);
+        this.playTone(410, 165, 0.13, 'triangle', 0.2);
+        this.playTone(860, 620, 0.11, 'sine', 0.12, 0.02);
+        break;
+      case 'vent_move':
+        // Subtle metallic duct slide when hopping between linked shafts
+        this.playNoise(0.14, 'bandpass', 920, 340, 0.14);
+        this.playTone(230, 140, 0.12, 'triangle', 0.11);
         break;
       case 'stun':
         this.playTone(980, 220, 0.22, 'square', 0.18);

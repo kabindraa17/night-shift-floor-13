@@ -317,10 +317,34 @@ export interface VisualProofFx {
   remainingSec: number;
 }
 
+export type FxKind =
+  | 'clang'
+  | 'stun'
+  | 'takedown'
+  | 'glitch'
+  | 'alert_beep'
+  | 'sweep'
+  | 'vent_enter'
+  | 'vent_exit'
+  | 'vent_move';
+
 export interface FxEvent {
-  kind: 'clang' | 'stun' | 'takedown' | 'glitch' | 'alert_beep' | 'sweep';
+  kind: FxKind;
   x: number;
   y: number;
+  /** Optional starting point for dramatic lunge dash trails (takedown / stun). */
+  fromX?: number;
+  fromY?: number;
+  /** Optional shaft ID & disguised-safe Shift-Bot ID for animated vent lid & hop-in/out FX. */
+  shaftId?: string;
+  botId?: ShiftBotId;
+  /** Private elimination cutscene metadata (sent only to attacker & victim; respects Mimic disguise). */
+  victimId?: string;
+  victimName?: string;
+  victimBotId?: ShiftBotId;
+  attackerName?: string;
+  attackerBotId?: ShiftBotId;
+  cause?: 'takedown' | 'stun' | 'misfire';
 }
 
 export interface IntelEntry {

@@ -82,3 +82,132 @@
 .ns13-elevator-right {
   animation: ns13-door-right 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+@keyframes ns13-lunge-attacker {
+  0% {
+    transform: translateX(-95px) scale(0.92) rotate(-8deg);
+    opacity: 0;
+  }
+  26% {
+    transform: translateX(-48px) scale(1.0) rotate(-4deg);
+    opacity: 1;
+  }
+  42% {
+    transform: translateX(42px) scale(1.16) rotate(10deg);
+    opacity: 1;
+  }
+  58% {
+    transform: translateX(18px) scale(1.05) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(14px) scale(1.02) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes ns13-jolt-victim {
+  0%, 36% {
+    transform: translate(0px, 0px) rotate(0deg) scale(1);
+    filter: brightness(1);
+  }
+  42% {
+    transform: translate(26px, -16px) rotate(18deg) scale(1.08);
+    filter: brightness(2.2);
+  }
+  58% {
+    transform: translate(44px, 14px) rotate(72deg) scale(0.94);
+    filter: brightness(0.75) saturate(0.6);
+  }
+  100% {
+    transform: translate(52px, 24px) rotate(86deg) scale(0.9);
+    filter: brightness(0.62) saturate(0.45);
+  }
+}
+
+@keyframes ns13-slash-sweep {
+  0%, 34% {
+    opacity: 0;
+    transform: scale(0.35) rotate(-22deg);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(1.22) rotate(4deg);
+  }
+  65% {
+    opacity: 0.7;
+    transform: scale(1.38) rotate(10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55) rotate(14deg);
+  }
+}
+
+@keyframes ns13-title-slam {
+  0%, 35% {
+    opacity: 0;
+    transform: scale(2.1);
+    letter-spacing: 0.35em;
+  }
+  48% {
+    opacity: 1;
+    transform: scale(0.96);
+    letter-spacing: 0.16em;
+  }
+  58%, 100% {
+    opacity: 1;
+    transform: scale(1);
+    letter-spacing: 0.18em;
+  }
+}
+
+@keyframes ns13-cutscene-flash {
+  0%, 36% {
+    opacity: 0;
+  }
+  42% {
+    opacity: 0.72;
+  }
+  60%, 100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ns13-paper-fly {
+  0%, 36% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(0deg) scale(0.4);
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--px, 70px), var(--py, -60px)) rotate(var(--pr, 160deg)) scale(1.05);
+  }
+}
+
+.ns13-lunge-attacker {
+  animation: ns13-lunge-attacker 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ns13-jolt-victim {
+  animation: ns13-jolt-victim 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ns13-slash-sweep {
+  animation: ns13-slash-sweep 1.2s ease-out forwards;
+}
+
+.ns13-title-slam {
+  animation: ns13-title-slam 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ns13-cutscene-flash {
+  animation: ns13-cutscene-flash 1.0s ease-out forwards;
+}
+
+.ns13-paper-fly {
+  animation: ns13-paper-fly 1.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

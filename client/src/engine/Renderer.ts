@@ -820,28 +820,110 @@ export class GameRenderer {
       }
     }
 
-    // Service Shaft floor grilles
+    // Animated Service Shaft floor grilles (hinged lid swings open on vent_enter / vent_exit)
     for (const shaft of arena.shafts) {
       const isOccupiedBySelf = privateState?.inShaftId === shaft.id;
+
+      // Compute smooth hinged-lid open amount (0 = closed, 1 = wide open)
+      let openAmt = isOccupiedBySelf ? 0.42 : 0;
+      let ventBurstT: number | null = null;
+      for (const item of fxList) {
+        if (
+          (item.fx.kind === 'vent_enter' || item.fx.kind === 'vent_exit') &&
+          item.fx.shaftId === shaft.id
+        ) {
+          const age = nowMs - item.startedAtMs;
+          if (age >= 0 && age <= 560) {
+            let anim = 0;
+            if (age < 130) {
+              anim = age / 130;
+            } else if (age < 360) {
+              anim = 1;
+            } else {
+              anim = 1 - (age - 360) / 200;
+            }
+            openAmt = Math.max(openAmt, anim);
+            ventBurstT = Math.min(1, age / 420);
+          }
+        }
+      }
+
       ctx.save();
-      ctx.fillStyle = isOccupiedBySelf ? '#164E63' : '#0A101D';
-      ctx.strokeStyle = isOccupiedBySelf ? '#22D3EE' : '#475569';
-      ctx.lineWidth = isOccupiedBySelf ? 3 : 2.2;
-      if (isOccupiedBySelf) {
-        ctx.shadowColor = '#22D3EE';
-        ctx.shadowBlur = 16;
+      ctx.translate(shaft.x, shaft.y);
+
+      // Outer bolted metal frame
+      ctx.fillStyle = '#1E293B';
+      ctx.strokeStyle = isOccupiedBySelf ? '#22D3EE' : '#0B0F19';
+      ctx.lineWidth = isOccupiedBySelf ? 3 : 2.5;
+      if (isOccupiedBySelf || openAmt > 0.1) {
+        ctx.shadowColor = isOccupiedBySelf ? '#22D3EE' : '#38BDF8';
+        ctx.shadowBlur = isOccupiedBySelf ? 16 : 10 * openAmt;
       }
       ctx.beginPath();
-      ctx.roundRect(shaft.x - 20, shaft.y - 14, 40, 28, 5);
+      ctx.roundRect(-22, -16, 44, 32, 6);
       ctx.fill();
       ctx.stroke();
-      ctx.strokeStyle = isOccupiedBySelf ? '#67E8F9' : '#334155';
-      for (let slat = -9; slat <= 9; slat += 6) {
+      ctx.shadowBlur = 0;
+
+      // Recessed dark duct cavity visible underneath when lid swings open
+      ctx.fillStyle = '#03060C';
+      ctx.beginPath();
+      ctx.roundRect(-18, -12, 36, 24, 4);
+      ctx.fill();
+      if (openAmt > 0.05) {
+        // Subtle inner shaft depth steps
+        ctx.strokeStyle = `rgba(34, 211, 238, ${(0.24 * openAmt).toFixed(2)})`;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-14, -8, 28, 16);
+      }
+
+      // Hinged louvered steel cover (pivots upward along top edge y = -13)
+      ctx.save();
+      ctx.translate(0, -13);
+      const liftY = -openAmt * 9;
+      const tiltScaleY = Math.max(0.28, 1 - openAmt * 0.68);
+      ctx.translate(0, liftY);
+      ctx.scale(1 + openAmt * 0.06, tiltScaleY);
+
+      ctx.fillStyle = isOccupiedBySelf ? '#164E63' : '#1E293B';
+      ctx.strokeStyle = isOccupiedBySelf ? '#67E8F9' : '#64748B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-19, 0, 38, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Grille slats
+      ctx.strokeStyle = isOccupiedBySelf ? '#22D3EE' : '#0F172A';
+      ctx.lineWidth = 2.4;
+      for (let slat = 5; slat <= 21; slat += 5.3) {
         ctx.beginPath();
-        ctx.moveTo(shaft.x - 13, shaft.y + slat);
-        ctx.lineTo(shaft.x + 13, shaft.y + slat);
+        ctx.moveTo(-13, slat);
+        ctx.lineTo(13, slat);
         ctx.stroke();
       }
+      // Top metallic sheen on lid
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
+      ctx.fillRect(-16, 2, 32, 3);
+      ctx.restore();
+
+      // Corner rivets
+      ctx.fillStyle = '#64748B';
+      for (const [rx, ry] of [[-18, -12], [18, -12], [-18, 12], [18, 12]]) {
+        ctx.beginPath();
+        ctx.arc(rx, ry, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Vent steam / spark ring on open
+      if (ventBurstT !== null && ventBurstT < 1) {
+        ctx.strokeStyle = `rgba(103, 232, 249, ${(0.65 * (1 - ventBurstT)).toFixed(2)})`;
+        ctx.lineWidth = 2.5 * (1 - ventBurstT * 0.5);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 18 + ventBurstT * 26, 12 + ventBurstT * 18, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       ctx.restore();
     }
 
@@ -952,10 +1034,137 @@ export class GameRenderer {
       item.draw();
     }
 
-    // World-space FX bursts
+    // World-space FX bursts (vent dive-in, lunge dash trails, energy slashes, shockwaves)
     for (const item of fxList) {
       const age = nowMs - item.startedAtMs;
-      if (age < 0 || age > 900 || item.fx.kind === 'glitch') continue;
+      if (age < 0 || age > 900 || item.fx.kind === 'glitch' || item.fx.kind === 'vent_move') continue;
+
+      // 1) Animated Shift-Bot diving into open vent grate (vent_enter)
+      if (item.fx.kind === 'vent_enter') {
+        if (age <= 340 && item.fx.botId) {
+          const vt = age / 340;
+          const hopY = -Math.sin(vt * Math.PI) * 26 + vt * 12;
+          const scale = Math.max(0.18, 1 - vt * 0.82);
+          ctx.save();
+          ctx.translate(item.fx.x, item.fx.y + hopY);
+          ctx.scale(scale, scale);
+          ctx.globalAlpha = Math.max(0, 1 - vt * 1.15);
+          drawShiftBot(ctx, {
+            player: {
+              id: 'vent_ghost',
+              name: '',
+              botId: item.fx.botId,
+              isBot: false,
+              isHost: false,
+              connected: true,
+              alive: true,
+              x: 0,
+              y: 0,
+              vx: 0,
+              vy: 0,
+              aimAngle: 0,
+              watchingCctv: false,
+              disguisedAsBotId: null,
+              disguisedName: null,
+              inShaft: false,
+              shieldedForViewer: false,
+              allyForViewer: false,
+              isLocal: false
+            },
+            timeSec,
+            hideNamePill: true
+          });
+          ctx.restore();
+        }
+        continue;
+      }
+
+      // 2) Vent pop-out burst sparks (vent_exit)
+      if (item.fx.kind === 'vent_exit') {
+        if (age <= 420) {
+          const vt = age / 420;
+          ctx.save();
+          ctx.globalAlpha = 1 - vt;
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2 + 0.3;
+            const dist = 12 + vt * 34;
+            ctx.fillStyle = i % 2 === 0 ? '#67E8F9' : '#CBD5E1';
+            ctx.beginPath();
+            ctx.arc(
+              item.fx.x + Math.cos(ang) * dist,
+              item.fx.y + Math.sin(ang) * dist * 0.7 - (1 - vt) * 10,
+              3.4 * (1 - vt * 0.6),
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        continue;
+      }
+
+      // 3) Dramatic Lunge Dash Trail + Diagonal Slash + Radial Impact Sparks (takedown / stun)
+      if ((item.fx.kind === 'takedown' || item.fx.kind === 'stun') && age <= 520) {
+        const lt = age / 520;
+        const slashColor = item.fx.kind === 'stun' ? '#38BDF8' : '#F43F5E';
+        ctx.save();
+
+        // Glowing lunge motion streak from killer's start position to victim
+        if (item.fx.fromX !== undefined && item.fx.fromY !== undefined) {
+          const streakGrad = ctx.createLinearGradient(item.fx.fromX, item.fx.fromY, item.fx.x, item.fx.y);
+          streakGrad.addColorStop(0, 'rgba(244, 63, 94, 0)');
+          streakGrad.addColorStop(1, slashColor);
+          ctx.globalAlpha = (1 - lt) * 0.85;
+          ctx.strokeStyle = streakGrad;
+          ctx.lineWidth = 18 * (1 - lt * 0.65);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(item.fx.fromX, item.fx.fromY);
+          ctx.lineTo(item.fx.x, item.fx.y);
+          ctx.stroke();
+        }
+
+        // Sharp diagonal energy slash arc over impact center
+        if (age <= 340) {
+          const st = age / 340;
+          ctx.save();
+          ctx.translate(item.fx.x, item.fx.y);
+          ctx.rotate(-0.55);
+          ctx.globalAlpha = 1 - st;
+          ctx.strokeStyle = slashColor;
+          ctx.shadowColor = slashColor;
+          ctx.shadowBlur = 16;
+          ctx.lineWidth = 8 * (1 - st * 0.5);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-36 * (0.4 + st * 0.8), 10);
+          ctx.quadraticCurveTo(0, -24, 38 * (0.4 + st * 0.8), 6);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 3 * (1 - st * 0.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 8 radial impact sparks bursting outward
+        ctx.globalAlpha = 1 - lt;
+        for (let i = 0; i < 8; i++) {
+          const ang = (i / 8) * Math.PI * 2 + 0.25;
+          const r0 = 10 + lt * 34;
+          const r1 = 22 + lt * 54;
+          ctx.strokeStyle = i % 2 === 0 ? '#FFFFFF' : slashColor;
+          ctx.lineWidth = 2.6 * (1 - lt * 0.5);
+          ctx.beginPath();
+          ctx.moveTo(item.fx.x + Math.cos(ang) * r0, item.fx.y + Math.sin(ang) * r0);
+          ctx.lineTo(item.fx.x + Math.cos(ang) * r1, item.fx.y + Math.sin(ang) * r1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Expanding ring shockwave
       const t = age / 900;
       const alpha = 1 - t;
       const radius = 16 + t * 70;
@@ -1222,6 +1431,29 @@ export class GameRenderer {
       vig.addColorStop(0, 'rgba(244, 63, 94, 0)');
       vig.addColorStop(1, `rgba(244, 63, 94, ${pulse.toFixed(3)})`);
       ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, viewWidth, viewHeight);
+      ctx.restore();
+    }
+
+    // Brief screen-edge crimson/cyan impact flash on takedown / stun
+    for (const item of fxList) {
+      if (item.fx.kind !== 'takedown' && item.fx.kind !== 'stun') continue;
+      const age = nowMs - item.startedAtMs;
+      if (age < 0 || age > 260) continue;
+      const flashAlpha = 0.36 * (1 - age / 260);
+      const rgb = item.fx.kind === 'stun' ? '56, 189, 248' : '244, 63, 94';
+      ctx.save();
+      const impactVig = ctx.createRadialGradient(
+        viewWidth / 2,
+        viewHeight / 2,
+        Math.min(viewWidth, viewHeight) * 0.22,
+        viewWidth / 2,
+        viewHeight / 2,
+        Math.max(viewWidth, viewHeight) * 0.72
+      );
+      impactVig.addColorStop(0, `rgba(${rgb}, 0)`);
+      impactVig.addColorStop(1, `rgba(${rgb}, ${flashAlpha.toFixed(3)})`);
+      ctx.fillStyle = impactVig;
       ctx.fillRect(0, 0, viewWidth, viewHeight);
       ctx.restore();
     }

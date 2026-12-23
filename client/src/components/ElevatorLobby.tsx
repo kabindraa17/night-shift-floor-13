@@ -36,6 +36,7 @@ import { GameCanvas, type HudSnapshotState } from '../engine/GameCanvas';
 import type { SnapshotInterpolator } from '../engine/Interpolator';
 import type { ActiveFx, WorldDynamicState } from '../engine/Renderer';
 import type { GameActions } from '../net/gameActions';
+import type { EliminatedCutsceneData } from './EliminatedCutscene';
 import { VolumeControl } from './VolumeControl';
 
 interface ElevatorLobbyProps {
@@ -54,6 +55,7 @@ interface ElevatorLobbyProps {
   worldRef: MutableRefObject<WorldDynamicState>;
   fxRef: MutableRefObject<ActiveFx[]>;
   glitchActive: boolean;
+  eliminatedCutscene: EliminatedCutsceneData | null;
   actions: GameActions;
   onSelectBot: (botId: ShiftBotId) => void;
   onUpdateSettings: (patch: Partial<HostSettings>) => void;
@@ -67,6 +69,7 @@ interface ElevatorLobbyProps {
   onSwitchCctvCamera: (cameraId: string) => void;
   onCloseCctv: () => void;
   onDismissRoleReveal: () => void;
+  onDismissEliminatedCutscene: () => void;
 }
 
 export function ElevatorLobby({
@@ -85,6 +88,7 @@ export function ElevatorLobby({
   worldRef,
   fxRef,
   glitchActive,
+  eliminatedCutscene,
   actions,
   onSelectBot,
   onUpdateSettings,
@@ -97,7 +101,8 @@ export function ElevatorLobby({
   onOpenCctvDesk,
   onSwitchCctvCamera,
   onCloseCctv,
-  onDismissRoleReveal
+  onDismissRoleReveal,
+  onDismissEliminatedCutscene
 }: ElevatorLobbyProps) {
   const [copied, setCopied] = useState(false);
   const [currentRoomName, setCurrentRoomName] = useState(room.arena.name);
@@ -243,6 +248,7 @@ export function ElevatorLobby({
             worldRef={worldRef}
             fxRef={fxRef}
             glitchActive={glitchActive}
+            eliminatedCutscene={eliminatedCutscene}
             touchControlsEnabled={touchControlsEnabled}
             localPlayerId={localPlayerId}
             interpolator={interpolator}
@@ -252,6 +258,7 @@ export function ElevatorLobby({
             onSwitchCctvCamera={onSwitchCctvCamera}
             onCloseCctv={onCloseCctv}
             onDismissRoleReveal={onDismissRoleReveal}
+            onDismissEliminatedCutscene={onDismissEliminatedCutscene}
             onReturnToLobby={onReturnToLobby}
             onLeaveRoom={onLeaveRoom}
             onRoomNameChange={setCurrentRoomName}

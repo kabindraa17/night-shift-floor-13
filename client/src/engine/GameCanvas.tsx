@@ -21,6 +21,7 @@ import { sound } from '../audio/SoundEngine';
 import { useGameAudio } from '../audio/useGameAudio';
 import { AbilityHud } from '../components/AbilityHud';
 import { CctvHud } from '../components/CctvHud';
+import { EliminatedCutscene, type EliminatedCutsceneData } from '../components/EliminatedCutscene';
 import { EndScreen } from '../components/EndScreen';
 import { GhostChatPanel } from '../components/GhostChatPanel';
 import { IntelFeed } from '../components/IntelFeed';
@@ -61,6 +62,7 @@ interface GameCanvasProps {
   worldRef: MutableRefObject<WorldDynamicState>;
   fxRef: MutableRefObject<ActiveFx[]>;
   glitchActive: boolean;
+  eliminatedCutscene: EliminatedCutsceneData | null;
   touchControlsEnabled: boolean;
   localPlayerId: string;
   interpolator: SnapshotInterpolator;
@@ -70,6 +72,7 @@ interface GameCanvasProps {
   onSwitchCctvCamera: (cameraId: string) => void;
   onCloseCctv: () => void;
   onDismissRoleReveal: () => void;
+  onDismissEliminatedCutscene: () => void;
   onReturnToLobby: () => void;
   onLeaveRoom: () => void;
   onRoomNameChange?: (roomName: string) => void;
@@ -94,6 +97,7 @@ export function GameCanvas({
   worldRef,
   fxRef,
   glitchActive,
+  eliminatedCutscene,
   touchControlsEnabled,
   localPlayerId,
   interpolator,
@@ -103,6 +107,7 @@ export function GameCanvas({
   onSwitchCctvCamera,
   onCloseCctv,
   onDismissRoleReveal,
+  onDismissEliminatedCutscene,
   onReturnToLobby,
   onLeaveRoom,
   onRoomNameChange
@@ -534,13 +539,36 @@ export function GameCanvas({
         fxRef.current = fxRef.current.filter(item => nowMs - item.startedAtMs <= 1000);
       }
 
+      // Compute decaying tactile camera micro-shake from recent takedown / stun / clang / vent FX
+      let shakeMag = 0;
+      for (const item of fxRef.current) {
+        const age = nowMs - item.startedAtMs;
+        if (age < 0) continue;
+        if (item.fx.kind === 'takedown' && age < 320) {
+          shakeMag = Math.max(shakeMag, 9.5 * (1 - age / 320));
+        } else if (item.fx.kind === 'stun' && age < 260) {
+          shakeMag = Math.max(shakeMag, 7.0 * (1 - age / 260));
+        } else if (item.fx.kind === 'clang' && age < 220) {
+          shakeMag = Math.max(shakeMag, 5.5 * (1 - age / 220));
+        } else if (
+          (item.fx.kind === 'vent_enter' || item.fx.kind === 'vent_exit') &&
+          age < 150 &&
+          local &&
+          Math.hypot(item.fx.x - local.x, item.fx.y - local.y) < 120
+        ) {
+          shakeMag = Math.max(shakeMag, 2.4 * (1 - age / 150));
+        }
+      }
+      const shakeX = shakeMag > 0.1 ? Math.sin(nowMs * 0.095) * shakeMag : 0;
+      const shakeY = shakeMag > 0.1 ? Math.cos(nowMs * 0.123) * shakeMag : 0;
+
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderer.render({
         ctx,
         viewWidth: rect.width,
         viewHeight: rect.height,
-        cameraX: cameraRef.current.x,
-        cameraY: cameraRef.current.y,
+        cameraX: cameraRef.current.x + shakeX,
+        cameraY: cameraRef.current.y + shakeY,
         timeSec: nowMs / 1000,
         nowMs,
         arena: cur.arena,
@@ -691,6 +719,11 @@ export function GameCanvas({
         localPlayerId={localPlayerId}
         visible={phase === 'playing' && roleRevealOpen}
         onDismiss={onDismissRoleReveal}
+      />
+
+      <EliminatedCutscene
+        data={phase === 'playing' ? eliminatedCutscene : null}
+        onDismiss={onDismissEliminatedCutscene}
       />
 
       {phase === 'ended' && (

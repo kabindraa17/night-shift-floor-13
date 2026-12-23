@@ -17,6 +17,7 @@ import {
 } from '@ns13/shared';
 import { sound } from './audio/SoundEngine';
 import { ElevatorLobby } from './components/ElevatorLobby';
+import type { EliminatedCutsceneData } from './components/EliminatedCutscene';
 import { LandingScreen } from './components/LandingScreen';
 import type { HudSnapshotState } from './engine/GameCanvas';
 import { SnapshotInterpolator } from './engine/Interpolator';
@@ -77,6 +78,7 @@ export default function App() {
   const [chatLog, setChatLog] = useState<ChatMessage[]>([]);
   const [hudState, setHudState] = useState<HudSnapshotState>(INITIAL_HUD);
   const [glitchActive, setGlitchActive] = useState(false);
+  const [eliminatedCutscene, setEliminatedCutscene] = useState<EliminatedCutsceneData | null>(null);
 
   const initialRoomCode = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -113,6 +115,7 @@ export default function App() {
     setPowerOutage(false);
     setCctvCamerasActive(false);
     setGlitchActive(false);
+    setEliminatedCutscene(null);
     worldRef.current = { ...INITIAL_WORLD };
     fxRef.current = [];
     lastHudJsonRef.current = JSON.stringify(INITIAL_HUD);
@@ -150,6 +153,8 @@ export default function App() {
       setRoom(nextRoom);
       if (nextRoom.phase === 'lobby') {
         resetMatchClientState();
+      } else if (nextRoom.phase !== 'playing') {
+        setEliminatedCutscene(null);
       }
     });
 
@@ -180,11 +185,50 @@ export default function App() {
           sound.play('medic_clang');
           break;
         case 'takedown':
-          sound.play('takedown');
+          if (
+            fx.victimId &&
+            fx.victimId === localPlayerIdRef.current &&
+            fx.attackerBotId &&
+            fx.victimBotId
+          ) {
+            sound.play('takedown_victim');
+            setEliminatedCutscene({
+              attackerBotId: fx.attackerBotId,
+              attackerName: fx.attackerName ?? 'Unknown',
+              victimBotId: fx.victimBotId,
+              victimName: fx.victimName ?? 'You',
+              cause: fx.cause ?? 'takedown'
+            });
+          } else {
+            sound.play('takedown');
+          }
           break;
         case 'stun':
-          sound.play('stun');
+          if (
+            fx.victimId &&
+            fx.victimId === localPlayerIdRef.current &&
+            fx.attackerBotId &&
+            fx.victimBotId
+          ) {
+            sound.play('takedown_victim');
+            setEliminatedCutscene({
+              attackerBotId: fx.attackerBotId,
+              attackerName: fx.attackerName ?? 'Night Guard',
+              victimBotId: fx.victimBotId,
+              victimName: fx.victimName ?? 'You',
+              cause: fx.cause ?? 'stun'
+            });
+          } else {
+            sound.play('stun');
+          }
           break;
+        case 'vent_enter':
+        case 'vent_exit':
+          sound.play('vent_open');
+          break;
+        case 'vent_move':
+          sound.play('vent_move');
+          return;
         case 'alert_beep':
           sound.play('alert_beep');
           break;
@@ -444,6 +488,10 @@ export default function App() {
     setRoleRevealOpen(false);
   }, []);
 
+  const handleDismissEliminatedCutscene = useCallback(() => {
+    setEliminatedCutscene(null);
+  }, []);
+
   return (
     <>
       {notice && (
@@ -469,6 +517,7 @@ export default function App() {
           worldRef={worldRef}
           fxRef={fxRef}
           glitchActive={glitchActive}
+          eliminatedCutscene={eliminatedCutscene}
           actions={actions}
           onSelectBot={handleSelectBot}
           onUpdateSettings={handleUpdateSettings}
@@ -482,6 +531,7 @@ export default function App() {
           onSwitchCctvCamera={handleSwitchCctvCamera}
           onCloseCctv={handleCloseCctv}
           onDismissRoleReveal={handleDismissRoleReveal}
+          onDismissEliminatedCutscene={handleDismissEliminatedCutscene}
         />
       ) : (
         <LandingScreen
