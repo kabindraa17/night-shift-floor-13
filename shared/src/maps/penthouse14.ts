@@ -138,18 +138,42 @@ export const PENTHOUSE_14_MAP: ArenaBlueprint = {
     { id: 'sab_p14_mb', kind: 'meltdown_b', roomId: 'radio_tower', x: 2080, y: 690, label: 'Meltdown Scanner B' }
   ],
   props: [
+    // Circular Glass Atrium Hub
+    { id: 'p14_atr_rug', kind: 'rug', x: 1120, y: 715, width: 360, height: 270, tall: false },
     { id: 'p14_bell', kind: 'bell', x: 1268, y: 818, width: 64, height: 64, tall: true },
-    { id: 'p14_cctv_desk', kind: 'cctv_desk', x: 2350, y: 810, width: 82, height: 80, tall: true },
-    { id: 'p14_plant1', kind: 'plant', x: 1420, y: 380, width: 38, height: 38, tall: true },
-    { id: 'p14_plant2', kind: 'plant', x: 1780, y: 310, width: 38, height: 38, tall: true },
-    { id: 'p14_plant3', kind: 'plant', x: 760, y: 620, width: 36, height: 36, tall: true },
-    { id: 'p14_plant4', kind: 'plant', x: 1810, y: 620, width: 36, height: 36, tall: true },
-    { id: 'p14_biomed_table', kind: 'table', x: 960, y: 180, width: 125, height: 52, tall: false },
-    { id: 'p14_drone_crate', kind: 'crate', x: 340, y: 140, width: 72, height: 56, tall: true },
-    { id: 'p14_robo_console', kind: 'console', x: 180, y: 815, width: 64, height: 74, tall: true },
-    { id: 'p14_rack1', kind: 'server_rack', x: 2150, y: 150, width: 92, height: 42, tall: true },
-    { id: 'p14_cryo_console', kind: 'console', x: 800, y: 1260, width: 64, height: 72, tall: true },
-    { id: 'p14_stor_crate', kind: 'crate', x: 1620, y: 1240, width: 68, height: 56, tall: true }
+    { id: 'p14_plant3', kind: 'plant', x: 732, y: 604, width: 36, height: 36, tall: true, solid: true },
+    { id: 'p14_plant4', kind: 'plant', x: 1834, y: 604, width: 36, height: 36, tall: true, solid: true },
+    { id: 'p14_plant5', kind: 'plant', x: 732, y: 1066, width: 36, height: 36, tall: true, solid: true },
+    { id: 'p14_plant6', kind: 'plant', x: 1834, y: 1066, width: 36, height: 36, tall: true, solid: true },
+    // Radio Tower Deck + CCTV Desk
+    { id: 'p14_cctv_desk', kind: 'cctv_desk', x: 2410, y: 810, width: 78, height: 80, tall: true, solid: true },
+    // Botanical Greenhouse
+    { id: 'p14_bed1', kind: 'greenhouse_bed', x: 1350, y: 405, width: 130, height: 54, tall: true, solid: true },
+    { id: 'p14_bed2', kind: 'greenhouse_bed', x: 1560, y: 116, width: 140, height: 52, tall: true, solid: true },
+    { id: 'p14_plant1', kind: 'plant', x: 1834, y: 120, width: 38, height: 38, tall: true, solid: true },
+    // Bio-Med Lab
+    { id: 'p14_biomed_table', kind: 'table', x: 960, y: 116, width: 125, height: 48, tall: false, solid: true },
+    { id: 'p14_biomed_pod', kind: 'cryo_pod', x: 726, y: 410, width: 52, height: 84, tall: true, solid: true },
+    // Drone Bay
+    { id: 'p14_drone_crate', kind: 'crate', x: 330, y: 116, width: 72, height: 54, tall: true, solid: true },
+    { id: 'p14_drone_cables', kind: 'cables', x: 160, y: 420, width: 160, height: 22, tall: false },
+    // Robotics Maintenance Bay
+    { id: 'p14_robo_console', kind: 'console', x: 114, y: 815, width: 54, height: 74, tall: true, solid: true },
+    { id: 'p14_robo_lock', kind: 'lockers', x: 520, y: 604, width: 110, height: 42, tall: true, solid: true },
+    // Telemetry & Weather Station
+    { id: 'p14_rack1', kind: 'server_rack', x: 2150, y: 116, width: 92, height: 42, tall: true, solid: true },
+    { id: 'p14_rack2', kind: 'server_rack', x: 2260, y: 116, width: 92, height: 42, tall: true, solid: true },
+    // Solar Battery Room
+    { id: 'p14_solar1', kind: 'solar_panel', x: 120, y: 1180, width: 130, height: 48, tall: true, solid: true },
+    { id: 'p14_solar2', kind: 'solar_panel', x: 480, y: 1180, width: 130, height: 48, tall: true, solid: true },
+    // Cryo Sample Vault
+    { id: 'p14_cryo_pod1', kind: 'cryo_pod', x: 736, y: 1210, width: 52, height: 84, tall: true, solid: true },
+    { id: 'p14_cryo_pod2', kind: 'cryo_pod', x: 806, y: 1210, width: 52, height: 84, tall: true, solid: true },
+    // Storage Vault
+    { id: 'p14_stor_crate', kind: 'crate', x: 1730, y: 1200, width: 68, height: 56, tall: true, solid: true },
+    { id: 'p14_stor_crate2', kind: 'crate', x: 1808, y: 1208, width: 56, height: 50, tall: true, solid: true },
+    // Helipad Airlock: Painted Helipad H circle on floor!
+    { id: 'p14_helipad', kind: 'helipad_pad', x: 2090, y: 1265, width: 250, height: 220, tall: false }
   ],
   botWaypoints: [
     // Row 0

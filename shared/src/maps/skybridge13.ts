@@ -125,13 +125,31 @@ export const SKYBRIDGE_13_MAP: ArenaBlueprint = {
     { id: 'sab_sb_mb', kind: 'meltdown_b', roomId: 'east_cargo', x: 1730, y: 310, label: 'Meltdown Scanner B' }
   ],
   props: [
+    // Observation Hub
+    { id: 'sb_hub_rug', kind: 'rug', x: 785, y: 470, width: 330, height: 210, tall: false },
     { id: 'sb_bell', kind: 'bell', x: 918, y: 543, width: 64, height: 64, tall: true },
-    { id: 'sb_cctv_desk', kind: 'cctv_desk', x: 125, y: 535, width: 76, height: 80, tall: true },
-    { id: 'sb_espresso_bar', kind: 'desk', x: 510, y: 92, width: 150, height: 42, tall: true },
-    { id: 'sb_exec_table', kind: 'table', x: 1130, y: 145, width: 140, height: 56, tall: false },
-    { id: 'sb_cargo_crate', kind: 'crate', x: 1680, y: 740, width: 68, height: 58, tall: true },
-    { id: 'sb_plant_w', kind: 'plant', x: 465, y: 365, width: 32, height: 32, tall: true },
-    { id: 'sb_plant_e', kind: 'plant', x: 1400, y: 365, width: 32, height: 32, tall: true }
+    { id: 'sb_plant_w', kind: 'plant', x: 452, y: 350, width: 34, height: 34, tall: true, solid: true },
+    { id: 'sb_plant_e', kind: 'plant', x: 1412, y: 350, width: 34, height: 34, tall: true, solid: true },
+    { id: 'sb_plant_sw', kind: 'plant', x: 452, y: 768, width: 34, height: 34, tall: true, solid: true },
+    { id: 'sb_plant_se', kind: 'plant', x: 1412, y: 768, width: 34, height: 34, tall: true, solid: true },
+    // West Control Booth
+    { id: 'sb_cctv_desk', kind: 'cctv_desk', x: 84, y: 535, width: 68, height: 80, tall: true, solid: true },
+    { id: 'sb_ctrl_rack', kind: 'server_rack', x: 86, y: 380, width: 52, height: 92, tall: true, solid: true },
+    { id: 'sb_ctrl_cables', kind: 'cables', x: 142, y: 420, width: 110, height: 24, tall: false },
+    // Mini Espresso Bar
+    { id: 'sb_espresso_bar', kind: 'desk', x: 495, y: 80, width: 150, height: 40, tall: true, solid: true },
+    { id: 'sb_vending', kind: 'vending', x: 780, y: 80, width: 62, height: 44, tall: true, solid: true },
+    // Glass Executive Pod
+    { id: 'sb_exec_rug', kind: 'rug', x: 1090, y: 120, width: 220, height: 110, tall: false },
+    { id: 'sb_exec_table', kind: 'table', x: 1125, y: 82, width: 145, height: 42, tall: false, solid: true },
+    // East Cargo Lift & Lounge
+    { id: 'sb_cargo_crate', kind: 'crate', x: 1730, y: 730, width: 68, height: 58, tall: true, solid: true },
+    { id: 'sb_cargo_crate2', kind: 'crate', x: 1730, y: 800, width: 62, height: 54, tall: true, solid: true },
+    { id: 'sb_lounge_vend', kind: 'vending', x: 1745, y: 420, width: 58, height: 48, tall: true, solid: true },
+    // South Underpass
+    { id: 'sb_comms_rack', kind: 'server_rack', x: 455, y: 858, width: 92, height: 40, tall: true, solid: true },
+    { id: 'sb_hvac_cables', kind: 'cables', x: 820, y: 862, width: 240, height: 24, tall: false },
+    { id: 'sb_batt_solar', kind: 'solar_panel', x: 1160, y: 856, width: 110, height: 42, tall: true, solid: true }
   ],
   botWaypoints: [
     { id: 'w_ctrl_n', roomId: 'west_control', x: 260, y: 170, neighbors: ['w_ctrl_c', 'w_esp'] },

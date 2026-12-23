@@ -100,7 +100,10 @@ export class SnapshotInterpolator {
       dtSec,
       walls,
       arena.width,
-      arena.height
+      arena.height,
+      undefined,
+      undefined,
+      noClip ? undefined : arena.props
     );
     this.localPredicted.x = next.x;
     this.localPredicted.y = next.y;

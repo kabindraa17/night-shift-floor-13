@@ -129,19 +129,45 @@ export const FLOOR_13_MAP: ArenaBlueprint = {
     { id: 'sab_f13_mb', kind: 'meltdown_b', roomId: 'security_desk', x: 2560, y: 1290, label: 'Meltdown Scanner B' }
   ],
   props: [
+    // Boardroom: plush rug + oval bell pedestal + corner plants
+    { id: 'f13_brd_rug', kind: 'rug', x: 890, y: 775, width: 360, height: 250, tall: false },
     { id: 'f13_bell', kind: 'bell', x: 1038, y: 868, width: 64, height: 64, tall: true },
-    { id: 'f13_cctv_desk', kind: 'cctv_desk', x: 2525, y: 1410, width: 82, height: 80, tall: true },
-    { id: 'f13_rack1', kind: 'server_rack', x: 170, y: 260, width: 92, height: 42, tall: true },
-    { id: 'f13_rack2', kind: 'server_rack', x: 170, y: 340, width: 92, height: 42, tall: true },
-    { id: 'f13_clinic_bed', kind: 'table', x: 1120, y: 200, width: 120, height: 54, tall: false },
-    { id: 'f13_hr_desk', kind: 'desk', x: 1640, y: 150, width: 150, height: 46, tall: true },
-    { id: 'f13_break_table', kind: 'table', x: 2280, y: 420, width: 150, height: 58, tall: false },
-    { id: 'f13_open_desk1', kind: 'desk', x: 1580, y: 740, width: 130, height: 44, tall: true },
-    { id: 'f13_open_desk2', kind: 'desk', x: 1780, y: 980, width: 130, height: 44, tall: true },
-    { id: 'f13_lounge_plant', kind: 'plant', x: 2580, y: 1060, width: 36, height: 36, tall: true },
-    { id: 'f13_gen_console', kind: 'console', x: 160, y: 865, width: 64, height: 74, tall: true },
-    { id: 'f13_mail_crate', kind: 'crate', x: 280, y: 1540, width: 68, height: 56, tall: true },
-    { id: 'f13_print_desk', kind: 'desk', x: 1120, y: 1540, width: 140, height: 48, tall: true }
+    { id: 'f13_brd_plant1', kind: 'plant', x: 775, y: 655, width: 36, height: 36, tall: true, solid: true },
+    { id: 'f13_brd_plant2', kind: 'plant', x: 1328, y: 1110, width: 36, height: 36, tall: true, solid: true },
+    // Security Desk
+    { id: 'f13_cctv_desk', kind: 'cctv_desk', x: 2600, y: 1410, width: 82, height: 80, tall: true, solid: true },
+    { id: 'f13_sec_lock', kind: 'lockers', x: 2096, y: 1216, width: 110, height: 42, tall: true, solid: true },
+    // Server Room
+    { id: 'f13_srv_cables', kind: 'cables', x: 240, y: 300, width: 140, height: 30, tall: false },
+    { id: 'f13_rack1', kind: 'server_rack', x: 114, y: 224, width: 92, height: 42, tall: true, solid: true },
+    { id: 'f13_rack2', kind: 'server_rack', x: 114, y: 394, width: 92, height: 42, tall: true, solid: true },
+    // First-Aid Wellness Clinic
+    { id: 'f13_clinic_bed', kind: 'table', x: 1110, y: 120, width: 118, height: 50, tall: false, solid: true },
+    { id: 'f13_clinic_cab', kind: 'filing_cabinet', x: 776, y: 120, width: 48, height: 84, tall: true, solid: true },
+    // HR Personnel Records
+    { id: 'f13_hr_desk', kind: 'desk', x: 1660, y: 116, width: 148, height: 46, tall: true, solid: true },
+    { id: 'f13_hr_cab', kind: 'filing_cabinet', x: 1435, y: 470, width: 48, height: 96, tall: true, solid: true },
+    // Breakroom
+    { id: 'f13_break_vend', kind: 'vending', x: 2620, y: 460, width: 62, height: 54, tall: true, solid: true },
+    { id: 'f13_break_table', kind: 'table', x: 2140, y: 460, width: 148, height: 56, tall: false, solid: true },
+    // Open Desks
+    { id: 'f13_open_desk1', kind: 'desk', x: 1480, y: 690, width: 132, height: 46, tall: true, solid: true },
+    { id: 'f13_open_desk2', kind: 'desk', x: 1840, y: 1030, width: 132, height: 46, tall: true, solid: true },
+    // Executive Lounge
+    { id: 'f13_lounge_rug', kind: 'rug', x: 2230, y: 760, width: 320, height: 280, tall: false },
+    { id: 'f13_lounge_plant', kind: 'plant', x: 2640, y: 1104, width: 36, height: 36, tall: true, solid: true },
+    { id: 'f13_lounge_table', kind: 'conference_table', x: 2130, y: 668, width: 118, height: 62, tall: false, solid: true },
+    // Generator Room
+    { id: 'f13_gen_cables', kind: 'cables', x: 190, y: 890, width: 180, height: 24, tall: false },
+    { id: 'f13_gen_console', kind: 'console', x: 114, y: 860, width: 54, height: 74, tall: true, solid: true },
+    { id: 'f13_gen_lock', kind: 'lockers', x: 540, y: 656, width: 110, height: 42, tall: true, solid: true },
+    // Mail Room
+    { id: 'f13_mail_crate', kind: 'crate', x: 120, y: 1510, width: 68, height: 56, tall: true, solid: true },
+    { id: 'f13_mail_crate2', kind: 'crate', x: 200, y: 1520, width: 58, height: 50, tall: true, solid: true },
+    // Print & Copy Center
+    { id: 'f13_print_desk', kind: 'desk', x: 1170, y: 1570, width: 140, height: 48, tall: true, solid: true },
+    // IT Helpdesk Lab
+    { id: 'f13_it_rack', kind: 'server_rack', x: 1450, y: 1220, width: 92, height: 42, tall: true, solid: true }
   ],
   botWaypoints: [
     // Row 0

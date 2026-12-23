@@ -105,7 +105,17 @@ export type MapPropKind =
   | 'table'
   | 'console'
   | 'bell'
-  | 'cctv_desk';
+  | 'cctv_desk'
+  | 'conference_table'
+  | 'lockers'
+  | 'cryo_pod'
+  | 'greenhouse_bed'
+  | 'vending'
+  | 'filing_cabinet'
+  | 'solar_panel'
+  | 'helipad_pad'
+  | 'cables'
+  | 'rug';
 
 export interface MapProp {
   id: string;
@@ -115,6 +125,8 @@ export interface MapProp {
   width: number;
   height: number;
   tall: boolean;
+  /** When true, living Shift-Bots physically collide with and walk around this furniture. */
+  solid?: boolean;
 }
 
 export interface BotWaypoint {

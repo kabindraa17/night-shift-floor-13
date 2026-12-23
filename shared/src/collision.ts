@@ -1,4 +1,4 @@
-import type { Vec2, WallSegment } from './types.js';
+import type { MapProp, Vec2, WallSegment } from './types.js';
 
 export const PLAYER_RADIUS = 19;
 export const PLAYER_SPEED = 245; // Logical pixels per second
@@ -73,8 +73,61 @@ export function resolveCircleWallCollisions(
 }
 
 /**
+ * Resolves circle overlap against solid MapProp AABBs (furniture like tables, server racks, crates).
+ */
+export function resolveCirclePropCollisions(
+  x: number,
+  y: number,
+  radius: number,
+  props: readonly MapProp[]
+): Vec2 {
+  let cx = x;
+  let cy = y;
+  const rSq = radius * radius;
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p.solid) continue;
+
+      const x1 = p.x;
+      const y1 = p.y;
+      const x2 = p.x + p.width;
+      const y2 = p.y + p.height;
+
+      const closestX = Math.max(x1, Math.min(cx, x2));
+      const closestY = Math.max(y1, Math.min(cy, y2));
+      const dx = cx - closestX;
+      const dy = cy - closestY;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < rSq) {
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          cx += (dx / dist) * push;
+          cy += (dy / dist) * push;
+        } else {
+          const dLeft = Math.abs(cx - x1);
+          const dRight = Math.abs(x2 - cx);
+          const dTop = Math.abs(cy - y1);
+          const dBottom = Math.abs(y2 - cy);
+          const m = Math.min(dLeft, dRight, dTop, dBottom);
+          if (m === dLeft) cx = x1 - radius;
+          else if (m === dRight) cx = x2 + radius;
+          else if (m === dTop) cy = y1 - radius;
+          else cy = y2 + radius;
+        }
+      }
+    }
+  }
+
+  return { x: cx, y: cy };
+}
+
+/**
  * Integrates one movement step with sub-stepping when displacement exceeds half radius,
- * ensuring players cannot tunnel through thin SOLID or GLASS walls even on frame spikes.
+ * ensuring players cannot tunnel through thin SOLID/GLASS walls or solid furniture even on frame spikes.
  */
 export function stepCircleMovement(
   x: number,
@@ -86,7 +139,8 @@ export function stepCircleMovement(
   boundsWidth: number,
   boundsHeight: number,
   speed: number = PLAYER_SPEED,
-  radius: number = PLAYER_RADIUS
+  radius: number = PLAYER_RADIUS,
+  props?: readonly MapProp[]
 ): { x: number; y: number; vx: number; vy: number } {
   const mag = Math.hypot(moveX, moveY);
   const nx = mag > 1e-4 ? moveX / Math.max(1, mag) : 0;
@@ -103,7 +157,7 @@ export function stepCircleMovement(
   let curY = y;
 
   for (let s = 0; s < steps; s++) {
-    const resolved = resolveCircleWallCollisions(
+    let resolved = resolveCircleWallCollisions(
       curX + dx / steps,
       curY + dy / steps,
       radius,
@@ -111,6 +165,17 @@ export function stepCircleMovement(
       boundsWidth,
       boundsHeight
     );
+    if (props && props.length > 0) {
+      resolved = resolveCirclePropCollisions(resolved.x, resolved.y, radius, props);
+      resolved = resolveCircleWallCollisions(
+        resolved.x,
+        resolved.y,
+        radius,
+        walls,
+        boundsWidth,
+        boundsHeight
+      );
+    }
     curX = resolved.x;
     curY = resolved.y;
   }

@@ -1590,7 +1590,10 @@ export class RoomManager {
               dtSec,
               wallsForPlayer,
               room.arena.width,
-              room.arena.height
+              room.arena.height,
+              undefined,
+              undefined,
+              p.alive ? room.arena.props : undefined
             );
 
             p.x = next.x;

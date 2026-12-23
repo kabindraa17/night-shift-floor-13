@@ -129,3 +129,26 @@ export function computeRoomDoorways(arena: ArenaBlueprint, roomId: string): Wall
 
   return doors;
 }
+
+/**
+ * Deduplicates and returns all interior doorway openings across the entire arena
+ * for architectural door-frame, jamb, and caution-threshold rendering.
+ */
+export function computeAllDoorways(arena: ArenaBlueprint): WallSegment[] {
+  const seen = new Set<string>();
+  const out: WallSegment[] = [];
+
+  for (const room of arena.rooms) {
+    const doors = computeRoomDoorways(arena, room.id);
+    for (const d of doors) {
+      const a = `${Math.round(Math.min(d.x1, d.x2))},${Math.round(Math.min(d.y1, d.y2))}`;
+      const b = `${Math.round(Math.max(d.x1, d.x2))},${Math.round(Math.max(d.y1, d.y2))}`;
+      const key = `${a}|${b}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(d);
+    }
+  }
+
+  return out;
+}

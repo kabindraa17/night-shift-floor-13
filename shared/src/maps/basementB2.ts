@@ -112,14 +112,36 @@ export const BASEMENT_B2_MAP: ArenaBlueprint = {
     { id: 'sab_b2_mb', kind: 'meltdown_b', roomId: 'shredding_mail', x: 1620, y: 495, label: 'Meltdown Scanner B' }
   ],
   props: [
+    // Dispatch Hub: Grand oval conference table + emergency bell + corner plants
+    { id: 'b2_hub_rug', kind: 'rug', x: 730, y: 495, width: 340, height: 210, tall: false },
+    { id: 'b2_conf', kind: 'conference_table', x: 842, y: 554, width: 116, height: 92, tall: false, solid: true },
     { id: 'b2_bell', kind: 'bell', x: 868, y: 568, width: 64, height: 64, tall: true },
-    { id: 'b2_cctv_desk', kind: 'cctv_desk', x: 1610, y: 560, width: 76, height: 80, tall: true },
-    { id: 'b2_rack1', kind: 'server_rack', x: 1380, y: 110, width: 88, height: 42, tall: true },
-    { id: 'b2_rack2', kind: 'server_rack', x: 1520, y: 110, width: 88, height: 42, tall: true },
-    { id: 'b2_crate1', kind: 'crate', x: 170, y: 195, width: 58, height: 52, tall: true },
-    { id: 'b2_crate2', kind: 'crate', x: 1320, y: 980, width: 64, height: 54, tall: true },
-    { id: 'b2_table1', kind: 'table', x: 820, y: 160, width: 150, height: 56, tall: false },
-    { id: 'b2_console', kind: 'console', x: 130, y: 555, width: 64, height: 76, tall: true }
+    { id: 'b2_hub_plant_nw', kind: 'plant', x: 584, y: 422, width: 34, height: 34, tall: true, solid: true },
+    { id: 'b2_hub_plant_se', kind: 'plant', x: 1184, y: 742, width: 34, height: 34, tall: true, solid: true },
+    // Cold Storage Vault
+    { id: 'b2_cryo_1', kind: 'cryo_pod', x: 88, y: 268, width: 52, height: 84, tall: true, solid: true },
+    { id: 'b2_crate1', kind: 'crate', x: 162, y: 298, width: 58, height: 52, tall: true, solid: true },
+    // Evidence Darkroom
+    { id: 'b2_cab_evid', kind: 'filing_cabinet', x: 586, y: 88, width: 46, height: 86, tall: true, solid: true },
+    { id: 'b2_table1', kind: 'table', x: 825, y: 92, width: 150, height: 50, tall: false, solid: true },
+    // Backup Server Closet
+    { id: 'b2_srv_cables', kind: 'cables', x: 1380, y: 152, width: 220, height: 28, tall: false },
+    { id: 'b2_rack1', kind: 'server_rack', x: 1350, y: 92, width: 92, height: 42, tall: true, solid: true },
+    { id: 'b2_rack2', kind: 'server_rack', x: 1470, y: 92, width: 92, height: 42, tall: true, solid: true },
+    // Boiler & Fuse Bay
+    { id: 'b2_boiler_cables', kind: 'cables', x: 145, y: 635, width: 140, height: 22, tall: false },
+    { id: 'b2_console', kind: 'console', x: 82, y: 555, width: 44, height: 74, tall: true, solid: true },
+    { id: 'b2_boiler_lock', kind: 'lockers', x: 84, y: 678, width: 46, height: 92, tall: true, solid: true },
+    // Shredding & Mail Intake + Mini CCTV Desk
+    { id: 'b2_cctv_desk', kind: 'cctv_desk', x: 1648, y: 560, width: 68, height: 80, tall: true, solid: true },
+    { id: 'b2_mail_cab', kind: 'filing_cabinet', x: 1662, y: 680, width: 48, height: 86, tall: true, solid: true },
+    // Pump & Hazmat Locker
+    { id: 'b2_haz_lock', kind: 'lockers', x: 520, y: 826, width: 106, height: 42, tall: true, solid: true },
+    { id: 'b2_haz_crate', kind: 'crate', x: 88, y: 836, width: 62, height: 52, tall: true, solid: true },
+    // Freight Elevator Bay
+    { id: 'b2_freight_cables', kind: 'cables', x: 1240, y: 1050, width: 180, height: 24, tall: false },
+    { id: 'b2_crate2', kind: 'crate', x: 1320, y: 1040, width: 64, height: 54, tall: true, solid: true },
+    { id: 'b2_crate3', kind: 'crate', x: 1396, y: 1044, width: 54, height: 48, tall: true, solid: true }
   ],
   botWaypoints: [
     { id: 'wp_cold', roomId: 'cold_storage', x: 310, y: 230, neighbors: ['wp_evid', 'wp_boiler'] },
