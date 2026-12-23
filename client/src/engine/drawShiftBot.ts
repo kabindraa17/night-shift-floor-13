@@ -358,10 +358,12 @@ export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOp
   const bob = isGhost
     ? Math.sin(timeSec * 3.8) * 4.5 + 5
     : walking
-      ? Math.abs(Math.sin(walkCycle)) * 3.5
-      : Math.sin(timeSec * 2.4) * 0.7;
-  const tilt = walking && !isGhost ? Math.sin(walkCycle) * 0.06 : 0;
-  const footOffset = walking ? Math.sin(walkCycle) * 4.5 : 0;
+      ? Math.abs(Math.sin(walkCycle)) * 4.2
+      : Math.sin(timeSec * 2.4) * 0.8;
+  const tilt = walking && !isGhost ? Math.sin(walkCycle) * 0.08 : 0;
+  const squashX = walking && !isGhost ? 1 + Math.sin(walkCycle * 2) * 0.045 : 1;
+  const squashY = walking && !isGhost ? 1 - Math.sin(walkCycle * 2) * 0.045 : 1;
+  const footOffset = walking ? Math.sin(walkCycle) * 5.2 : 0;
   const aimX = Math.cos(player.aimAngle);
   const aimY = Math.sin(player.aimAngle);
 
@@ -389,9 +391,19 @@ export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOp
     ctx.fill();
   }
 
+  // Subtle local player ground beacon ring so you never lose yourself in crowds
+  if (player.isLocal && !hideNamePill) {
+    ctx.strokeStyle = isGhost ? 'rgba(34, 211, 238, 0.5)' : 'rgba(6, 182, 212, 0.42)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, PLAYER_RADIUS - 1, 21, 9, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   ctx.save();
   ctx.translate(0, -bob);
   ctx.rotate(tilt);
+  ctx.scale(squashX, squashY);
 
   // Optional Medic Shield emerald rim pulse (visible only to Medic)
   if (shieldedForViewer && !isGhost) {
@@ -424,6 +436,12 @@ export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOp
   ctx.fillStyle = '#0B1220';
   ctx.beginPath();
   ctx.roundRect(-11.5 + vx, -11.5 + vy, 23, 14, 4.5);
+  ctx.fill();
+
+  // Visor glass top reflection
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.roundRect(-9.5 + vx, -10.2 + vy, 16, 3.2, 2);
   ctx.fill();
 
   drawVisorGlyph(ctx, profile.visorGlyph, vx, -4.5 + vy);

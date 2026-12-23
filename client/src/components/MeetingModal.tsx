@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { ArenaBlueprint, ChatMessage, MeetingView, PlayerPublicState } from '@ns13/shared';
 import { Bell, CheckCircle2, Megaphone, SkipForward } from 'lucide-react';
 import { sound } from '../audio/SoundEngine';
@@ -28,6 +29,14 @@ export function MeetingModal({
   onVote,
   onSendChat
 }: MeetingModalProps) {
+  const [splashMeetingId, setSplashMeetingId] = useState<number | null>(view.id);
+
+  useEffect(() => {
+    setSplashMeetingId(view.id);
+    const t = window.setTimeout(() => setSplashMeetingId(null), 1600);
+    return () => window.clearTimeout(t);
+  }, [view.id]);
+
   const pct =
     view.stageDurationSec > 0
       ? Math.max(0, Math.min(100, (view.stageRemainingSec / view.stageDurationSec) * 100))
@@ -37,6 +46,48 @@ export function MeetingModal({
     sound.play('vote');
     onVote(targetId);
   };
+
+  // Dramatic 1.6s Among Us–style Meeting / Body Reported Splash Banner
+  if (splashMeetingId === view.id && view.stage === 'discussion') {
+    const isReport = view.kind === 'report';
+    const callerSeat = view.seats.find(s => s.playerId === view.callerId);
+    return (
+      <div
+        onClick={() => setSplashMeetingId(null)}
+        className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center overflow-hidden bg-[#050810]/94 p-6 backdrop-blur-md"
+      >
+        <div
+          className={`w-full max-w-2xl rounded-3xl border-4 p-8 text-center shadow-[0_0_80px_rgba(244,63,94,0.45)] ${
+            isReport
+              ? 'border-rose-500 bg-gradient-to-b from-rose-950/95 to-[#120810]'
+              : 'border-amber-400 bg-gradient-to-b from-amber-950/95 to-[#141008]'
+          }`}
+        >
+          <div className="mb-4 flex justify-center">
+            {isReport && view.reportedVictimBotId ? (
+              <BotAvatar botId={view.reportedVictimBotId} size={104} dead />
+            ) : callerSeat ? (
+              <BotAvatar botId={callerSeat.botId} size={96} />
+            ) : (
+              <Bell className="h-16 w-16 animate-bounce text-amber-300" />
+            )}
+          </div>
+          <h2
+            className={`font-mono text-3xl font-black tracking-[0.12em] uppercase sm:text-5xl ${
+              isReport ? 'text-rose-300' : 'text-amber-200'
+            }`}
+          >
+            {isReport ? 'DEAD BODY REPORTED!' : 'EMERGENCY MEETING!'}
+          </h2>
+          <p className="mt-3 font-mono text-sm font-bold text-slate-200">
+            {isReport
+              ? `${view.reportedVictimName ?? 'A Shift-Bot'} was found offline — reported by ${view.callerName}`
+              : `Emergency button triggered by ${view.callerName}`}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/90 p-3 backdrop-blur-md">

@@ -61,16 +61,22 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-md rounded-2xl border border-cyan-500/40 bg-night-panel p-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-2">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#04070F]/75 p-4 backdrop-blur-sm">
+      <div className="relative w-full max-w-md overflow-hidden rounded-2xl border-4 border-slate-700 bg-gradient-to-b from-[#161F31] to-[#0E1524] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+        {/* Corner metallic housing rivets */}
+        <span className="pointer-events-none absolute top-2.5 left-2.5 h-2 w-2 rounded-full bg-slate-600" />
+        <span className="pointer-events-none absolute top-2.5 right-2.5 h-2 w-2 rounded-full bg-slate-600" />
+        <span className="pointer-events-none absolute bottom-2.5 left-2.5 h-2 w-2 rounded-full bg-slate-600" />
+        <span className="pointer-events-none absolute right-2.5 bottom-2.5 h-2 w-2 rounded-full bg-slate-600" />
+
+        <div className="flex items-start justify-between gap-2 pl-2">
           <div>
             <div className="flex items-center gap-2">
-              <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200 uppercase">
+              <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-black text-amber-300 uppercase">
                 {def.tier}
               </span>
               {def.steps > 1 && (
-                <span className="font-mono text-[10px] font-bold text-slate-400">
+                <span className="font-mono text-[10px] font-bold text-cyan-300">
                   STEP {task.stepIndex + 1} / {def.steps}
                 </span>
               )}
@@ -81,7 +87,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg border border-night-border p-1.5 text-slate-400 hover:text-white"
+            className="rounded-xl border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-rose-400 hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -89,11 +95,16 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
 
         <div className="mt-4">
           {def.primitive === 'drag_to_target' && (
-            <DragToTarget variant={def.variant} onComplete={() => handlePrimitiveDone()} />
+            <DragToTarget
+              variant={def.variant}
+              taskType={task.taskType}
+              onComplete={() => handlePrimitiveDone()}
+            />
           )}
           {def.primitive === 'timing_hold' && (
             <TimingHoldBar
               variant={def.variant}
+              taskType={task.taskType}
               minStepSec={def.minStepSec}
               onComplete={() => handlePrimitiveDone()}
             />
@@ -115,8 +126,8 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           </div>
         )}
         {submitting && !error && (
-          <div className="mt-3 text-center font-mono text-[11px] font-bold text-emerald-300">
-            Verifying with Floor 13 mainframe...
+          <div className="mt-3 text-center font-mono text-[11px] font-black text-emerald-300">
+            TASK COMPLETE! SYNCING...
           </div>
         )}
       </div>

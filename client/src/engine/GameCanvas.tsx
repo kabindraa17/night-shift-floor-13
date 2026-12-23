@@ -35,7 +35,7 @@ import { TaskModal } from '../components/tasks/TaskModal';
 import type { GameActions } from '../net/gameActions';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
 import { computeInteraction, type InteractionTarget } from './interactions';
-import { GameRenderer, type ActiveFx, type WorldDynamicState } from './Renderer';
+import { GameRenderer, WORLD_ZOOM, type ActiveFx, type WorldDynamicState } from './Renderer';
 
 export interface HudSnapshotState {
   taskBarPct: number;
@@ -121,12 +121,11 @@ export function GameCanvas({
   const touchMoveRef = useRef<{ mx: number; my: number }>({ mx: 0, my: 0 });
   const touchAimRef = useRef<number | null>(null);
 
-  const [minimapOpen, setMinimapOpen] = useState(phase === 'playing');
+  const [minimapOpen, setMinimapOpen] = useState(false);
   const [minimapPos, setMinimapPos] = useState<Vec2 | null>(null);
   const [minimapAim, setMinimapAim] = useState(0);
   const [sabotageMenuOpen, setSabotageMenuOpen] = useState(false);
   const [reportAvailable, setReportAvailable] = useState(false);
-  const [emergencyAvailable, setEmergencyAvailable] = useState(false);
   const [currentRoomLabel, setCurrentRoomLabel] = useState(arena.name);
   const [interactionUi, setInteractionUi] = useState<InteractionTarget | null>(null);
 
@@ -178,11 +177,10 @@ export function GameCanvas({
   };
 
   useEffect(() => {
-    setMinimapOpen(phase === 'playing');
+    setMinimapOpen(false);
     if (phase !== 'playing') {
       setSabotageMenuOpen(false);
       setReportAvailable(false);
-      setEmergencyAvailable(false);
       if (repairingKeyRef.current) {
         repairingKeyRef.current = false;
         actions.sabotageRepair(false);
@@ -428,16 +426,8 @@ export function GameCanvas({
               b => Math.hypot(b.x - local.x, b.y - local.y) <= MEETING_CONSTANTS.REPORT_RANGE
             );
           setReportAvailable(canRep);
-
-          const canEm =
-            worldRef.current.sabotage.kind === null &&
-            cur.arena.bellPos !== undefined &&
-            Math.hypot(local.x - cur.arena.bellPos.x, local.y - cur.arena.bellPos.y) <=
-              MEETING_CONSTANTS.EMERGENCY_RANGE;
-          setEmergencyAvailable(canEm);
         } else {
           setReportAvailable(false);
-          setEmergencyAvailable(false);
         }
 
         const inter =
@@ -560,9 +550,10 @@ export function GameCanvas({
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
+      const zoom = propsRef.current.phase === 'lobby' ? 1.12 : WORLD_ZOOM;
       mouseWorldRef.current = {
-        x: sx - rect.width / 2 + cameraRef.current.x,
-        y: sy - rect.height / 2 + cameraRef.current.y
+        x: (sx - rect.width / 2) / zoom + cameraRef.current.x,
+        y: (sy - rect.height / 2) / zoom + cameraRef.current.y
       };
     };
 
@@ -616,22 +607,26 @@ export function GameCanvas({
             playerPos={minimapPos}
             aimAngle={minimapAim}
             cctvCamerasActive={cctvCamerasActive}
+            privateState={privateState}
+            sabotage={hudState.sabotage}
             onToggle={() => setMinimapOpen(prev => !prev)}
           />
 
           <IntelFeed intel={privateState?.intel ?? []} />
 
-          {localAlive ? (
-            <AbilityHud
-              arena={arena}
-              privateState={privateState}
-              cctvState={cctvState}
-              reportAvailable={reportAvailable}
-              emergencyAvailable={emergencyAvailable}
-              actions={actions}
-              onToggleSabotageMenu={() => setSabotageMenuOpen(prev => !prev)}
-            />
-          ) : (
+          <AbilityHud
+            arena={arena}
+            privateState={privateState}
+            cctvState={cctvState}
+            interaction={interactionUi}
+            reportAvailable={reportAvailable}
+            actions={actions}
+            onInteractDown={handleTouchInteractDown}
+            onInteractUp={handleTouchInteractUp}
+            onToggleSabotageMenu={() => setSabotageMenuOpen(prev => !prev)}
+          />
+
+          {!localAlive && (
             <GhostChatPanel messages={chatLog} onSend={actions.sendChat} />
           )}
 
@@ -677,6 +672,7 @@ export function GameCanvas({
       <RoleRevealOverlay
         rolePacket={rolePacket}
         players={roomPlayers}
+        localPlayerId={localPlayerId}
         visible={phase === 'playing' && roleRevealOpen}
         onDismiss={onDismissRoleReveal}
       />

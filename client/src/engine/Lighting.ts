@@ -5,6 +5,7 @@ export interface LightingParams {
   viewHeight: number;
   cameraX: number;
   cameraY: number;
+  zoom?: number;
   originX: number;
   originY: number;
   aimAngle: number;
@@ -18,8 +19,8 @@ export interface LightingParams {
 
 /**
  * Offscreen Darkness Mask Engine:
- * Renders a deep darkness layer (`rgba(5, 8, 16, 0.94)`) onto a reusable offscreen canvas,
- * then punches out raycasted vision polygons using `destination-out`.
+ * Renders a deep darkness layer (`rgba(4, 7, 15, 0.94)`) onto a reusable offscreen canvas,
+ * then punches out raycasted vision polygons using `destination-out` (with zoom support).
  * Raycasts test SOLID walls only—GLASS walls are ignored so light streams through glass!
  */
 export class LightingEngine {
@@ -60,37 +61,76 @@ export class LightingEngine {
     return pts;
   }
 
+  private traceWorldPolygon(
+    ctx: CanvasRenderingContext2D,
+    oxScreen: number,
+    oyScreen: number,
+    worldPts: Vec2[],
+    cameraX: number,
+    cameraY: number,
+    halfW: number,
+    halfH: number,
+    zoom: number,
+    includeOriginVertex: boolean
+  ): void {
+    ctx.beginPath();
+    if (includeOriginVertex) {
+      ctx.moveTo(oxScreen, oyScreen);
+      for (let i = 0; i < worldPts.length; i++) {
+        ctx.lineTo(
+          (worldPts[i].x - cameraX) * zoom + halfW,
+          (worldPts[i].y - cameraY) * zoom + halfH
+        );
+      }
+      ctx.closePath();
+    } else if (worldPts.length > 0) {
+      ctx.moveTo(
+        (worldPts[0].x - cameraX) * zoom + halfW,
+        (worldPts[0].y - cameraY) * zoom + halfH
+      );
+      for (let i = 1; i < worldPts.length; i++) {
+        ctx.lineTo(
+          (worldPts[i].x - cameraX) * zoom + halfW,
+          (worldPts[i].y - cameraY) * zoom + halfH
+        );
+      }
+      ctx.closePath();
+    }
+  }
+
   private punchPolygon(
     mctx: CanvasRenderingContext2D,
     oxScreen: number,
     oyScreen: number,
     worldPts: Vec2[],
-    camOffsetX: number,
-    camOffsetY: number,
-    radius: number,
+    cameraX: number,
+    cameraY: number,
+    halfW: number,
+    halfH: number,
+    zoom: number,
+    radiusWorld: number,
     includeOriginVertex: boolean,
     innerAlpha = 1
   ): void {
+    const rScreen = radiusWorld * zoom;
     mctx.save();
     mctx.globalCompositeOperation = 'destination-out';
-    mctx.beginPath();
-    if (includeOriginVertex) {
-      mctx.moveTo(oxScreen, oyScreen);
-      for (let i = 0; i < worldPts.length; i++) {
-        mctx.lineTo(worldPts[i].x + camOffsetX, worldPts[i].y + camOffsetY);
-      }
-      mctx.closePath();
-    } else if (worldPts.length > 0) {
-      mctx.moveTo(worldPts[0].x + camOffsetX, worldPts[0].y + camOffsetY);
-      for (let i = 1; i < worldPts.length; i++) {
-        mctx.lineTo(worldPts[i].x + camOffsetX, worldPts[i].y + camOffsetY);
-      }
-      mctx.closePath();
-    }
+    this.traceWorldPolygon(
+      mctx,
+      oxScreen,
+      oyScreen,
+      worldPts,
+      cameraX,
+      cameraY,
+      halfW,
+      halfH,
+      zoom,
+      includeOriginVertex
+    );
 
-    const grad = mctx.createRadialGradient(oxScreen, oyScreen, radius * 0.14, oxScreen, oyScreen, radius);
+    const grad = mctx.createRadialGradient(oxScreen, oyScreen, rScreen * 0.14, oxScreen, oyScreen, rScreen);
     grad.addColorStop(0, `rgba(0, 0, 0, ${innerAlpha})`);
-    grad.addColorStop(0.74, `rgba(0, 0, 0, ${innerAlpha * 0.92})`);
+    grad.addColorStop(0.74, `rgba(0, 0, 0, ${innerAlpha * 0.94})`);
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     mctx.fillStyle = grad;
     mctx.fill();
@@ -103,6 +143,7 @@ export class LightingEngine {
       viewHeight,
       cameraX,
       cameraY,
+      zoom = 1,
       originX,
       originY,
       aimAngle,
@@ -116,45 +157,44 @@ export class LightingEngine {
 
     this.ensureSize(viewWidth, viewHeight);
     const mctx = this.maskCtx;
-    const camOffsetX = viewWidth / 2 - cameraX;
-    const camOffsetY = viewHeight / 2 - cameraY;
-    const oxScreen = originX + camOffsetX;
-    const oyScreen = originY + camOffsetY;
+    const halfW = viewWidth / 2;
+    const halfH = viewHeight / 2;
+    const oxScreen = (originX - cameraX) * zoom + halfW;
+    const oyScreen = (originY - cameraY) * zoom + halfH;
 
-    // Reset darkness overlay completely
+    // Reset darkness overlay
     mctx.save();
     mctx.globalCompositeOperation = 'source-over';
     mctx.clearRect(0, 0, viewWidth, viewHeight);
-    mctx.fillStyle = powerOutage && !nightVision ? 'rgba(3, 5, 11, 0.97)' : 'rgba(5, 8, 16, 0.94)';
+    mctx.fillStyle = powerOutage && !nightVision ? 'rgba(3, 5, 11, 0.97)' : 'rgba(4, 7, 15, 0.93)';
     mctx.fillRect(0, 0, viewWidth, viewHeight);
     mctx.restore();
 
     if (blackoutStatic) {
-      // During blackout on CCTV, keep full darkness and draw subtle static snow
       targetCtx.drawImage(this.maskCanvas, 0, 0, viewWidth, viewHeight);
       return;
     }
 
+    let coneFanForGlow: Vec2[] | null = null;
+    let coneRadiusForGlow = 0;
+
     if (cctvRadius !== undefined) {
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, cctvRadius);
-      this.punchPolygon(mctx, oxScreen, oyScreen, fan, camOffsetX, camOffsetY, cctvRadius, false, 0.96);
+      this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, cctvRadius, false, 0.97);
     } else if (nightVision) {
-      // Antagonists & Rogue Agent: 340px 360deg dim night-vision (unaffected by blackout)
       const r = 340;
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
-      this.punchPolygon(mctx, oxScreen, oyScreen, fan, camOffsetX, camOffsetY, r, false, 0.92);
+      this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.94);
     } else if (visionStyle === 'classic_360') {
       const r = powerOutage ? 120 : 320;
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
-      this.punchPolygon(mctx, oxScreen, oyScreen, fan, camOffsetX, camOffsetY, r, false, 0.98);
+      this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.98);
     } else {
       // Hybrid Flashlight (Default):
-      // 1) Personal 360deg awareness ring (130px normal / 75px blackout)
       const ringRadius = powerOutage ? 75 : 130;
       const ringFan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 64, ringRadius);
-      this.punchPolygon(mctx, oxScreen, oyScreen, ringFan, camOffsetX, camOffsetY, ringRadius, false, 0.92);
+      this.punchPolygon(mctx, oxScreen, oyScreen, ringFan, cameraX, cameraY, halfW, halfH, zoom, ringRadius, false, 0.93);
 
-      // 2) Directional 70-degree flashlight cone (420px normal / 180px blackout)
       const coneRadius = powerOutage ? 180 : 420;
       const halfArc = (35 * Math.PI) / 180;
       const coneFan = this.buildRayFan(
@@ -163,12 +203,39 @@ export class LightingEngine {
         walls,
         aimAngle - halfArc,
         aimAngle + halfArc,
-        52,
+        56,
         coneRadius
       );
-      this.punchPolygon(mctx, oxScreen, oyScreen, coneFan, camOffsetX, camOffsetY, coneRadius, true, 1);
+      this.punchPolygon(mctx, oxScreen, oyScreen, coneFan, cameraX, cameraY, halfW, halfH, zoom, coneRadius, true, 1);
+      coneFanForGlow = coneFan;
+      coneRadiusForGlow = coneRadius;
     }
 
     targetCtx.drawImage(this.maskCanvas, 0, 0, viewWidth, viewHeight);
+
+    // Subtle warm volumetric beam tint inside the Hybrid Flashlight cone
+    if (coneFanForGlow && coneRadiusForGlow > 0) {
+      const rScreen = coneRadiusForGlow * zoom;
+      targetCtx.save();
+      this.traceWorldPolygon(
+        targetCtx,
+        oxScreen,
+        oyScreen,
+        coneFanForGlow,
+        cameraX,
+        cameraY,
+        halfW,
+        halfH,
+        zoom,
+        true
+      );
+      const beamGrad = targetCtx.createRadialGradient(oxScreen, oyScreen, 8, oxScreen, oyScreen, rScreen);
+      beamGrad.addColorStop(0, powerOutage ? 'rgba(253, 224, 71, 0.12)' : 'rgba(224, 242, 254, 0.1)');
+      beamGrad.addColorStop(0.65, powerOutage ? 'rgba(253, 224, 71, 0.04)' : 'rgba(186, 230, 253, 0.04)');
+      beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      targetCtx.fillStyle = beamGrad;
+      targetCtx.fill();
+      targetCtx.restore();
+    }
   }
 }

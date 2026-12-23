@@ -12,6 +12,7 @@ import {
   Camera,
   Crosshair,
   Eye,
+  Hand,
   Megaphone,
   Radio,
   Search,
@@ -19,57 +20,128 @@ import {
   Skull,
   Sparkles,
   Trash2,
-  UserCheck
+  UserCheck,
+  Wrench
 } from 'lucide-react';
+import type { InteractionTarget } from '../engine/interactions';
 import type { GameActions } from '../net/gameActions';
 
 interface AbilityHudProps {
   arena: ArenaBlueprint;
   privateState: PlayerPrivateState | null;
   cctvState: CctvPrivateState;
+  interaction: InteractionTarget | null;
   reportAvailable: boolean;
-  emergencyAvailable: boolean;
   actions: GameActions;
+  onInteractDown: () => void;
+  onInteractUp: () => void;
   onToggleSabotageMenu: () => void;
 }
 
-interface ActionBtnSpec {
+interface CircleBtnSpec {
+  id: string;
   keyCap: string;
   label: string;
   cooldownSec: number;
+  maxCooldownSec: number;
   charges?: number | null;
   activeLabel?: string;
   disabled: boolean;
-  tone: 'danger' | 'cyan' | 'emerald' | 'amber' | 'violet';
+  pulse?: boolean;
+  ringColor: string;
+  bgClass: string;
   Icon: typeof Skull;
-  onClick: () => void;
+  onClick?: () => void;
+  onPointerDown?: () => void;
+  onPointerUp?: () => void;
 }
 
-const TONE_CLASSES: Record<ActionBtnSpec['tone'], string> = {
-  danger: 'border-rose-500/50 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25',
-  cyan: 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25',
-  emerald: 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25',
-  amber: 'border-amber-400/50 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25',
-  violet: 'border-violet-400/50 bg-violet-500/15 text-violet-100 hover:bg-violet-500/25'
-};
+function CircularGameButton({ btn }: { btn: CircleBtnSpec }) {
+  const Icon = btn.Icon;
+  const cdRatio =
+    btn.cooldownSec > 0 && btn.maxCooldownSec > 0
+      ? Math.min(1, btn.cooldownSec / btn.maxCooldownSec)
+      : 0;
+  const radius = 31;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - cdRatio);
+
+  return (
+    <button
+      type="button"
+      disabled={btn.disabled}
+      onClick={btn.onClick}
+      onPointerDown={btn.onPointerDown}
+      onPointerUp={btn.onPointerUp}
+      onPointerLeave={btn.onPointerUp}
+      onPointerCancel={btn.onPointerUp}
+      className={`group relative flex h-[74px] w-[74px] touch-none flex-col items-center justify-center rounded-full border-[3px] font-mono shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${btn.bgClass} ${
+        btn.pulse && !btn.disabled ? 'animate-pulse ring-4 ring-white/25' : ''
+      }`}
+    >
+      {/* Radial Cooldown Ring */}
+      {cdRatio > 0 && (
+        <svg className="pointer-events-none absolute -inset-[3px] h-[74px] w-[74px] -rotate-90">
+          <circle
+            cx="37"
+            cy="37"
+            r={radius}
+            fill="none"
+            stroke={btn.ringColor}
+            strokeWidth="4"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+
+      {/* Keycap Badge */}
+      <span className="absolute -top-1.5 -left-1 rounded-md border border-slate-700 bg-[#0B0F19] px-1.5 py-0.5 text-[9.5px] font-black text-slate-200 shadow">
+        {btn.keyCap}
+      </span>
+
+      {/* Charges Pill */}
+      {btn.charges !== undefined && btn.charges !== null && (
+        <span className="absolute -top-1.5 -right-1 rounded-full border border-slate-700 bg-[#0B0F19] px-1.5 py-0.5 text-[9.5px] font-black text-amber-300 shadow">
+          ×{btn.charges}
+        </span>
+      )}
+
+      {btn.cooldownSec > 0 ? (
+        <span className="text-xl font-black text-white drop-shadow">
+          {Math.ceil(btn.cooldownSec)}
+        </span>
+      ) : (
+        <Icon className="h-6 w-6 drop-shadow" />
+      )}
+
+      <span className="mt-0.5 max-w-[62px] truncate text-[9.5px] font-black tracking-wide uppercase">
+        {btn.activeLabel ?? btn.label}
+      </span>
+    </button>
+  );
+}
 
 export function AbilityHud({
   arena,
   privateState,
   cctvState,
+  interaction,
   reportAvailable,
-  emergencyAvailable,
   actions,
+  onInteractDown,
+  onInteractUp,
   onToggleSabotageMenu
 }: AbilityHudProps) {
-  if (!privateState || !privateState.alive) return null;
+  if (!privateState) return null;
 
   const spec = ROLE_SPECS[privateState.role];
 
-  // If inside a Service Shaft, show shaft travel & exit controls
-  if (privateState.inShaftId) {
+  // Shaft travel dock when inside a Service Shaft
+  if (privateState.alive && privateState.inShaftId) {
     return (
-      <div className="absolute right-3 bottom-3 z-20 flex flex-wrap items-center justify-end gap-2">
+      <div className="absolute right-4 bottom-4 z-20 flex flex-wrap items-center justify-end gap-2">
         {privateState.shaftLinks.map((linkId, idx) => {
           const dest = arena.shafts.find(s => s.id === linkId);
           const roomName = arena.rooms.find(r => r.id === dest?.roomId)?.name ?? linkId;
@@ -78,9 +150,9 @@ export function AbilityHud({
               key={linkId}
               type="button"
               onClick={() => actions.shaftMove(linkId)}
-              className="flex items-center gap-2 rounded-xl border border-cyan-400/60 bg-[#0B0F19]/92 px-3 py-2 font-mono text-xs font-bold text-cyan-200 shadow-lg transition hover:bg-cyan-500/20"
+              className="flex items-center gap-2 rounded-2xl border-2 border-cyan-400/70 bg-[#0B1220]/95 px-3.5 py-2.5 font-mono text-xs font-black text-cyan-100 shadow-2xl transition hover:bg-cyan-500/25"
             >
-              <span className="rounded bg-cyan-500/25 px-1.5 py-0.5 text-[10px]">{idx + 1}</span>
+              <span className="rounded bg-cyan-500/30 px-1.5 py-0.5 text-[10px]">{idx + 1}</span>
               <span>{roomName}</span>
             </button>
           );
@@ -88,241 +160,289 @@ export function AbilityHud({
         <button
           type="button"
           onClick={actions.shaftToggle}
-          className="flex items-center gap-2 rounded-xl border border-amber-400/60 bg-amber-500/20 px-3 py-2 font-mono text-xs font-bold text-amber-100 shadow-lg transition hover:bg-amber-500/30"
+          className="flex items-center gap-2 rounded-2xl border-2 border-amber-400/70 bg-amber-500/25 px-3.5 py-2.5 font-mono text-xs font-black text-amber-100 shadow-2xl transition hover:bg-amber-500/35"
         >
           <span className="rounded bg-amber-400/30 px-1.5 py-0.5 text-[10px]">V</span>
-          <span>Exit Shaft</span>
+          <span>EXIT VENT</span>
         </button>
       </div>
     );
   }
 
-  const buttons: ActionBtnSpec[] = [];
+  const buttons: CircleBtnSpec[] = [];
 
-  if (reportAvailable) {
+  // 1. Primary Role / Killer Powers (living only)
+  if (privateState.alive) {
+    if (roleCanTakedown(privateState.role)) {
+      const cd = privateState.takedownCooldownSec ?? 0;
+      buttons.push({
+        id: 'q_kill',
+        keyCap: 'Q',
+        label: 'KILL',
+        cooldownSec: cd,
+        maxCooldownSec: 25,
+        disabled: cd > 0 || cctvState.active,
+        ringColor: '#FB7185',
+        bgClass: 'border-rose-400/80 bg-rose-950/90 text-rose-100 hover:bg-rose-900',
+        Icon: Skull,
+        onClick: actions.q
+      });
+    } else if (privateState.role === 'night_guard') {
+      buttons.push({
+        id: 'q_stun',
+        keyCap: 'Q',
+        label: 'STUN',
+        cooldownSec: 0,
+        maxCooldownSec: 1,
+        charges: privateState.stunShotAvailable ? 1 : 0,
+        disabled: !privateState.stunShotAvailable || cctvState.active,
+        ringColor: '#38BDF8',
+        bgClass: 'border-sky-400/80 bg-sky-950/90 text-sky-100 hover:bg-sky-900',
+        Icon: Crosshair,
+        onClick: actions.q
+      });
+    }
+
+    switch (privateState.role) {
+      case 'detective':
+        buttons.push({
+          id: 'f_forensics',
+          keyCap: 'F',
+          label: 'SCAN',
+          cooldownSec: privateState.primaryCooldownSec,
+          maxCooldownSec: 25,
+          disabled: privateState.primaryCooldownSec > 0 || cctvState.active,
+          ringColor: '#22D3EE',
+          bgClass: 'border-cyan-400/80 bg-cyan-950/90 text-cyan-100 hover:bg-cyan-900',
+          Icon: Search,
+          onClick: actions.primary
+        });
+        buttons.push({
+          id: 'g_audit',
+          keyCap: 'G',
+          label: 'AUDIT',
+          cooldownSec: privateState.secondaryCooldownSec,
+          maxCooldownSec: 35,
+          charges: privateState.secondaryCharges,
+          disabled:
+            privateState.secondaryCooldownSec > 0 ||
+            (privateState.secondaryCharges ?? 0) <= 0 ||
+            cctvState.active,
+          ringColor: '#FBBF24',
+          bgClass: 'border-amber-400/80 bg-amber-950/90 text-amber-100 hover:bg-amber-900',
+          Icon: UserCheck,
+          onClick: actions.secondary
+        });
+        break;
+
+      case 'medic':
+        buttons.push({
+          id: 'f_shield',
+          keyCap: 'F',
+          label: 'SHIELD',
+          cooldownSec: privateState.primaryCooldownSec,
+          maxCooldownSec: 10,
+          charges: privateState.primaryCharges,
+          disabled: (privateState.primaryCharges ?? 0) <= 0 || cctvState.active,
+          ringColor: '#34D399',
+          bgClass: 'border-emerald-400/80 bg-emerald-950/90 text-emerald-100 hover:bg-emerald-900',
+          Icon: Shield,
+          onClick: actions.primary
+        });
+        break;
+
+      case 'security_lead':
+        buttons.push({
+          id: 'f_cams',
+          keyCap: 'F',
+          label: 'CAMS',
+          cooldownSec: cctvState.portableCooldownSec,
+          maxCooldownSec: 35,
+          disabled: cctvState.portableCooldownSec > 0 || cctvState.active,
+          ringColor: '#22D3EE',
+          bgClass: 'border-cyan-400/80 bg-cyan-950/90 text-cyan-100 hover:bg-cyan-900',
+          Icon: Camera,
+          onClick: actions.primary
+        });
+        break;
+
+      case 'mimic':
+        buttons.push({
+          id: 'f_mimic',
+          keyCap: 'F',
+          label: 'MIMIC',
+          cooldownSec: privateState.primaryActiveSec > 0 ? 0 : privateState.primaryCooldownSec,
+          maxCooldownSec: 45,
+          activeLabel:
+            privateState.primaryActiveSec > 0
+              ? `${Math.ceil(privateState.primaryActiveSec)}s`
+              : undefined,
+          disabled:
+            privateState.primaryCooldownSec > 0 ||
+            privateState.primaryActiveSec > 0 ||
+            cctvState.active,
+          ringColor: '#A78BFA',
+          bgClass: 'border-violet-400/80 bg-violet-950/90 text-violet-100 hover:bg-violet-900',
+          Icon: Eye,
+          onClick: actions.primary
+        });
+        break;
+
+      case 'cleaner':
+        buttons.push({
+          id: 'f_sweep',
+          keyCap: 'F',
+          label: 'SWEEP',
+          cooldownSec: privateState.primaryCooldownSec,
+          maxCooldownSec: 35,
+          charges: privateState.primaryCharges,
+          disabled:
+            privateState.primaryCooldownSec > 0 ||
+            (privateState.primaryCharges ?? 0) <= 0 ||
+            cctvState.active,
+          ringColor: '#A78BFA',
+          bgClass: 'border-violet-400/80 bg-violet-950/90 text-violet-100 hover:bg-violet-900',
+          Icon: Trash2,
+          onClick: actions.primary
+        });
+        break;
+
+      case 'scapegoat':
+        buttons.push({
+          id: 'f_beep',
+          keyCap: 'F',
+          label: 'BEEP',
+          cooldownSec: 0,
+          maxCooldownSec: 1,
+          charges: privateState.primaryCharges,
+          disabled: (privateState.primaryCharges ?? 0) <= 0 || cctvState.active,
+          ringColor: '#FBBF24',
+          bgClass: 'border-amber-400/80 bg-amber-950/90 text-amber-100 hover:bg-amber-900',
+          Icon: Radio,
+          onClick: actions.primary
+        });
+        break;
+
+      case 'whistleblower':
+        buttons.push({
+          id: 'f_leak',
+          keyCap: 'F',
+          label: `LEAK ${privateState.leakTaggedIds.length}/${privateState.leakTagTarget}`,
+          cooldownSec: privateState.primaryCooldownSec,
+          maxCooldownSec: 30,
+          disabled: privateState.primaryCooldownSec > 0 || cctvState.active,
+          ringColor: '#FBBF24',
+          bgClass: 'border-amber-400/80 bg-amber-950/90 text-amber-100 hover:bg-amber-900',
+          Icon: Sparkles,
+          onClick: actions.primary
+        });
+        break;
+
+      default:
+        break;
+    }
+
+    if (spec.canUseShafts) {
+      buttons.push({
+        id: 'v_shaft',
+        keyCap: 'V',
+        label: 'VENT',
+        cooldownSec: 0,
+        maxCooldownSec: 1,
+        disabled: cctvState.active,
+        ringColor: '#22D3EE',
+        bgClass: 'border-slate-400/80 bg-slate-900/90 text-slate-100 hover:bg-slate-800',
+        Icon: ArrowDownToLine,
+        onClick: actions.shaftToggle
+      });
+    }
+
+    if (spec.canSabotage) {
+      const cd = privateState.sabotageCooldownSec ?? 0;
+      buttons.push({
+        id: 'tab_sab',
+        keyCap: 'TAB',
+        label: 'SABOTAGE',
+        cooldownSec: cd,
+        maxCooldownSec: 30,
+        disabled: cctvState.active,
+        ringColor: '#FB7185',
+        bgClass: 'border-rose-500/80 bg-[#2B0C16]/90 text-rose-100 hover:bg-rose-950',
+        Icon: AlertTriangle,
+        onClick: onToggleSabotageMenu
+      });
+    }
+
+    // Iconic REPORT button (always visible for living players, lights up bright crimson in range!)
     buttons.push({
+      id: 'r_report',
       keyCap: 'R',
-      label: 'Report',
+      label: 'REPORT',
       cooldownSec: 0,
-      disabled: cctvState.active,
-      tone: 'danger',
+      maxCooldownSec: 1,
+      disabled: !reportAvailable || cctvState.active,
+      pulse: reportAvailable,
+      ringColor: '#F43F5E',
+      bgClass: reportAvailable
+        ? 'border-rose-400 bg-rose-600/90 text-white hover:bg-rose-500'
+        : 'border-slate-600 bg-slate-900/80 text-slate-400',
       Icon: Megaphone,
       onClick: actions.report
     });
   }
 
-  if (emergencyAvailable) {
-    buttons.push({
-      keyCap: 'E',
-      label: 'Meeting',
-      cooldownSec: 0,
-      disabled: cctvState.active,
-      tone: 'amber',
-      Icon: Bell,
-      onClick: actions.emergency
-    });
-  }
+  // Iconic USE / FIX / CALL / CAMS button (always visible, adapts dynamically to interaction!)
+  const hasUse = Boolean(interaction && !interaction.cooling && interaction.kind !== 'cctv_close');
+  const useMeta = !interaction
+    ? {
+        label: 'USE',
+        Icon: Hand,
+        bgClass: 'border-slate-600 bg-slate-900/80 text-slate-400'
+      }
+    : interaction.kind === 'repair'
+      ? {
+          label: 'HOLD FIX',
+          Icon: Wrench,
+          bgClass: 'border-rose-300 bg-rose-600/90 text-white hover:bg-rose-500'
+        }
+      : interaction.kind === 'emergency'
+        ? {
+            label: 'MEETING',
+            Icon: Bell,
+            bgClass: 'border-amber-300 bg-amber-500/90 text-slate-950 hover:bg-amber-400'
+          }
+        : interaction.kind === 'cctv_desk'
+          ? {
+              label: 'CAMS',
+              Icon: Camera,
+              bgClass: 'border-cyan-300 bg-cyan-500/90 text-slate-950 hover:bg-cyan-400'
+            }
+          : {
+              label: 'USE',
+              Icon: Hand,
+              bgClass: 'border-emerald-300 bg-emerald-500/90 text-slate-950 hover:bg-emerald-400'
+            };
 
-  // Q ability
-  if (roleCanTakedown(privateState.role)) {
-    const cd = privateState.takedownCooldownSec ?? 0;
-    buttons.push({
-      keyCap: 'Q',
-      label: 'Takedown',
-      cooldownSec: cd,
-      disabled: cd > 0 || cctvState.active,
-      tone: 'danger',
-      Icon: Skull,
-      onClick: actions.q
-    });
-  } else if (privateState.role === 'night_guard') {
-    buttons.push({
-      keyCap: 'Q',
-      label: 'Stun Shot',
-      cooldownSec: 0,
-      charges: privateState.stunShotAvailable ? 1 : 0,
-      disabled: !privateState.stunShotAvailable || cctvState.active,
-      tone: 'cyan',
-      Icon: Crosshair,
-      onClick: actions.q
-    });
-  }
-
-  // F primary ability
-  switch (privateState.role) {
-    case 'detective':
-      buttons.push({
-        keyCap: 'F',
-        label: 'Forensics',
-        cooldownSec: privateState.primaryCooldownSec,
-        disabled: privateState.primaryCooldownSec > 0 || cctvState.active,
-        tone: 'cyan',
-        Icon: Search,
-        onClick: actions.primary
-      });
-      buttons.push({
-        keyCap: 'G',
-        label: 'Audit',
-        cooldownSec: privateState.secondaryCooldownSec,
-        charges: privateState.secondaryCharges,
-        disabled:
-          privateState.secondaryCooldownSec > 0 ||
-          (privateState.secondaryCharges ?? 0) <= 0 ||
-          cctvState.active,
-        tone: 'amber',
-        Icon: UserCheck,
-        onClick: actions.secondary
-      });
-      break;
-
-    case 'medic':
-      buttons.push({
-        keyCap: 'F',
-        label: 'Badge Shield',
-        cooldownSec: privateState.primaryCooldownSec,
-        charges: privateState.primaryCharges,
-        disabled: (privateState.primaryCharges ?? 0) <= 0 || cctvState.active,
-        tone: 'emerald',
-        Icon: Shield,
-        onClick: actions.primary
-      });
-      break;
-
-    case 'security_lead':
-      buttons.push({
-        keyCap: 'F',
-        label: 'Portable Cam',
-        cooldownSec: cctvState.portableCooldownSec,
-        disabled: cctvState.portableCooldownSec > 0 || cctvState.active,
-        tone: 'cyan',
-        Icon: Camera,
-        onClick: actions.primary
-      });
-      break;
-
-    case 'mimic':
-      buttons.push({
-        keyCap: 'F',
-        label: 'Badge Mimic',
-        cooldownSec: privateState.primaryActiveSec > 0 ? 0 : privateState.primaryCooldownSec,
-        activeLabel:
-          privateState.primaryActiveSec > 0
-            ? `${Math.ceil(privateState.primaryActiveSec)}s`
-            : undefined,
-        disabled:
-          privateState.primaryCooldownSec > 0 ||
-          privateState.primaryActiveSec > 0 ||
-          cctvState.active,
-        tone: 'violet',
-        Icon: Eye,
-        onClick: actions.primary
-      });
-      break;
-
-    case 'cleaner':
-      buttons.push({
-        keyCap: 'F',
-        label: 'Sweep Scene',
-        cooldownSec: privateState.primaryCooldownSec,
-        charges: privateState.primaryCharges,
-        disabled:
-          privateState.primaryCooldownSec > 0 ||
-          (privateState.primaryCharges ?? 0) <= 0 ||
-          cctvState.active,
-        tone: 'violet',
-        Icon: Trash2,
-        onClick: actions.primary
-      });
-      break;
-
-    case 'scapegoat':
-      buttons.push({
-        keyCap: 'F',
-        label: 'Alert Beep',
-        cooldownSec: 0,
-        charges: privateState.primaryCharges,
-        disabled: (privateState.primaryCharges ?? 0) <= 0 || cctvState.active,
-        tone: 'amber',
-        Icon: Radio,
-        onClick: actions.primary
-      });
-      break;
-
-    case 'whistleblower':
-      buttons.push({
-        keyCap: 'F',
-        label: `Leak (${privateState.leakTaggedIds.length}/${privateState.leakTagTarget})`,
-        cooldownSec: privateState.primaryCooldownSec,
-        disabled: privateState.primaryCooldownSec > 0 || cctvState.active,
-        tone: 'amber',
-        Icon: Sparkles,
-        onClick: actions.primary
-      });
-      break;
-
-    default:
-      break;
-  }
-
-  // V Service Shafts
-  if (spec.canUseShafts) {
-    buttons.push({
-      keyCap: 'V',
-      label: 'Shaft',
-      cooldownSec: 0,
-      disabled: cctvState.active,
-      tone: 'cyan',
-      Icon: ArrowDownToLine,
-      onClick: actions.shaftToggle
-    });
-  }
-
-  // Tab Sabotage Menu
-  if (spec.canSabotage) {
-    const cd = privateState.sabotageCooldownSec ?? 0;
-    buttons.push({
-      keyCap: 'Tab',
-      label: 'Sabotage',
-      cooldownSec: cd,
-      disabled: cctvState.active,
-      tone: 'danger',
-      Icon: AlertTriangle,
-      onClick: onToggleSabotageMenu
-    });
-  }
-
-  if (buttons.length === 0) return null;
+  buttons.push({
+    id: 'e_use',
+    keyCap: 'E',
+    label: useMeta.label,
+    cooldownSec: 0,
+    maxCooldownSec: 1,
+    disabled: !hasUse,
+    pulse: hasUse,
+    ringColor: '#34D399',
+    bgClass: useMeta.bgClass,
+    Icon: useMeta.Icon,
+    onPointerDown: onInteractDown,
+    onPointerUp: onInteractUp
+  });
 
   return (
-    <div className="absolute right-3 bottom-3 z-20 flex flex-wrap items-center justify-end gap-2">
-      {buttons.map(btn => {
-        const Icon = btn.Icon;
-        return (
-          <button
-            key={btn.keyCap + btn.label}
-            type="button"
-            onClick={btn.onClick}
-            disabled={btn.disabled}
-            className={`relative flex min-w-[92px] flex-col items-center gap-0.5 rounded-xl border px-3 py-2 font-mono text-[11px] font-bold shadow-xl backdrop-blur-sm transition disabled:cursor-not-allowed disabled:opacity-45 ${TONE_CLASSES[btn.tone]}`}
-          >
-            <div className="flex w-full items-center justify-between gap-2">
-              <span className="rounded bg-black/40 px-1.5 py-0.5 text-[10px] font-extrabold">
-                {btn.keyCap}
-              </span>
-              {btn.charges !== undefined && btn.charges !== null && (
-                <span className="text-[10px] opacity-85">×{btn.charges}</span>
-              )}
-            </div>
-            <Icon className="my-0.5 h-4 w-4" />
-            <span className="truncate">{btn.label}</span>
-            {btn.activeLabel ? (
-              <span className="text-[10px] text-emerald-300">ACTIVE {btn.activeLabel}</span>
-            ) : btn.cooldownSec > 0 ? (
-              <span className="text-[10px] text-slate-300">{Math.ceil(btn.cooldownSec)}s</span>
-            ) : null}
-          </button>
-        );
-      })}
+    <div className="absolute right-4 bottom-4 z-20 flex flex-wrap items-end justify-end gap-2.5">
+      {buttons.map(btn => (
+        <CircularGameButton key={btn.id} btn={btn} />
+      ))}
     </div>
   );
 }

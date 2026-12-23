@@ -131,8 +131,12 @@ export function ElevatorLobby({
 
   return (
     <div className="flex h-dvh w-full flex-col bg-night-bg text-slate-100">
-      {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-night-border bg-night-panel px-4 py-2.5">
+      {/* Top Bar (sleek compact bar in Playing phase so gameplay is full-bleed) */}
+      <header
+        className={`flex flex-wrap items-center justify-between gap-2 border-b border-night-border bg-night-panel px-3 ${
+          room.phase === 'lobby' ? 'py-2.5' : 'py-1.5'
+        }`}
+      >
         <div className="flex items-center gap-3">
           <div>
             <h1 className="font-mono text-sm font-extrabold tracking-widest text-white">
@@ -214,8 +218,8 @@ export function ElevatorLobby({
 
       {/* Main Layout: Full-bleed Canvas in Playing phase, Split Lobby in Lobby phase */}
       <div
-        className={`grid min-h-0 flex-1 gap-3 p-3 ${
-          room.phase === 'lobby' ? 'grid-cols-1 lg:grid-cols-[1fr_370px]' : 'grid-cols-1'
+        className={`grid min-h-0 flex-1 ${
+          room.phase === 'lobby' ? 'grid-cols-1 gap-3 p-3 lg:grid-cols-[1fr_370px]' : 'grid-cols-1 p-0'
         }`}
       >
         {/* Interactive 4-Layer Canvas */}

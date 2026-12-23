@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { ROLE_SPECS, type PlayerPublicState, type PrivateRolePacket } from '@ns13/shared';
-import { ShieldAlert, Sparkles, UserCheck } from 'lucide-react';
+import { BotAvatar } from './BotAvatar';
 
 interface RoleRevealOverlayProps {
   rolePacket: PrivateRolePacket | null;
   players: PlayerPublicState[];
+  localPlayerId: string;
   visible: boolean;
   onDismiss: () => void;
 }
@@ -12,78 +13,127 @@ interface RoleRevealOverlayProps {
 export function RoleRevealOverlay({
   rolePacket,
   players,
+  localPlayerId,
   visible,
   onDismiss
 }: RoleRevealOverlayProps) {
   useEffect(() => {
     if (!visible) return;
-    const t = window.setTimeout(onDismiss, 4000);
+    const t = window.setTimeout(onDismiss, 4200);
     return () => window.clearTimeout(t);
   }, [visible, onDismiss]);
 
   if (!visible || !rolePacket) return null;
 
   const spec = ROLE_SPECS[rolePacket.role];
-  const factionStyle =
+  const local = players.find(p => p.id === localPlayerId);
+  const fellowSet = new Set(rolePacket.fellowAntagonistIds);
+
+  // Among Us–style lineup:
+  // - Protagonist: sees entire crew lineup centered on self
+  // - Antagonist: sees self + fellow antagonists under crimson spotlight
+  // - Neutral: sees self solo under amber/violet spotlight
+  const lineup =
+    rolePacket.faction === 'antagonist'
+      ? players.filter(p => p.id === localPlayerId || fellowSet.has(p.id))
+      : rolePacket.faction === 'neutral'
+        ? local
+          ? [local]
+          : []
+        : players.slice(0, 12);
+
+  const theme =
     rolePacket.faction === 'antagonist'
       ? {
-          border: 'border-rose-500/60',
-          badge: 'bg-rose-500/20 text-rose-200 border-rose-500/40',
-          title: 'text-rose-300',
-          label: 'ANTAGONIST',
-          Icon: ShieldAlert
+          headline: 'SABOTEUR',
+          headlineColor: 'text-rose-400',
+          glow: 'from-rose-600/35 via-rose-900/10 to-transparent',
+          pill: 'border-rose-400/60 bg-rose-500/20 text-rose-200',
+          tagline:
+            rolePacket.fellowAntagonistIds.length > 0
+              ? 'Eliminate the crew before they finish tasks.'
+              : 'You are the sole Antagonist on Floor 13.'
         }
       : rolePacket.faction === 'neutral'
         ? {
-            border: 'border-amber-500/60',
-            badge: 'bg-amber-500/20 text-amber-200 border-amber-500/40',
-            title: 'text-amber-300',
-            label: 'THIRD PARTY / SOLO',
-            Icon: Sparkles
+            headline: rolePacket.role === 'rogue_agent' ? 'ROGUE AGENT' : 'THIRD PARTY',
+            headlineColor: rolePacket.role === 'rogue_agent' ? 'text-violet-300' : 'text-amber-300',
+            glow:
+              rolePacket.role === 'rogue_agent'
+                ? 'from-violet-600/35 via-violet-900/10 to-transparent'
+                : 'from-amber-500/35 via-amber-900/10 to-transparent',
+            pill: 'border-amber-400/60 bg-amber-500/20 text-amber-200',
+            tagline: 'You play for yourself—nobody knows your allegiance.'
           }
         : {
-            border: 'border-cyan-400/60',
-            badge: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40',
-            title: 'text-cyan-200',
-            label: 'PROTAGONIST',
-            Icon: UserCheck
+            headline: 'CREWMATE',
+            headlineColor: 'text-cyan-300',
+            glow: 'from-cyan-500/35 via-cyan-900/10 to-transparent',
+            pill: 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100',
+            tagline: 'Complete all Floor 13 tasks or vote out every hidden threat.'
           };
-
-  const allies = rolePacket.fellowAntagonistIds
-    .map(id => players.find(p => p.id === id)?.name)
-    .filter((n): n is string => Boolean(n));
-
-  const Icon = factionStyle.Icon;
 
   return (
     <div
       onClick={onDismiss}
-      className="fixed inset-0 z-40 flex cursor-pointer items-center justify-center bg-[#050810]/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex cursor-pointer flex-col items-center justify-center overflow-hidden bg-[#04070F]/95 p-6 backdrop-blur-md"
     >
+      {/* Dramatic Spotlight Cone */}
       <div
-        className={`w-full max-w-md rounded-2xl border ${factionStyle.border} bg-night-panel p-6 text-center shadow-2xl`}
-      >
-        <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-extrabold tracking-widest uppercase">
-          <Icon className={`h-3.5 w-3.5 ${factionStyle.title}`} />
-          <span className={factionStyle.title}>{factionStyle.label}</span>
-        </div>
+        className={`pointer-events-none absolute top-0 h-[75vh] w-[90vw] max-w-4xl bg-radial ${theme.glow}`}
+      />
 
-        <h2 className={`font-mono text-2xl font-black tracking-wide ${factionStyle.title}`}>
-          {spec.name.toUpperCase()}
+      <div className="relative z-10 flex w-full max-w-3xl flex-col items-center text-center">
+        <span
+          className={`rounded-full border px-3.5 py-1 font-mono text-xs font-black tracking-[0.22em] uppercase ${theme.pill}`}
+        >
+          ROLE: {spec.name}
+        </span>
+
+        <h2
+          className={`mt-3 font-mono text-5xl font-black tracking-[0.14em] drop-shadow-[0_6px_28px_rgba(0,0,0,0.9)] sm:text-6xl ${theme.headlineColor}`}
+        >
+          {theme.headline}
         </h2>
 
-        <p className="mt-3 text-sm leading-relaxed text-slate-300">{spec.summary}</p>
+        <p className="mt-2 max-w-xl text-sm font-medium text-slate-300">{theme.tagline}</p>
 
-        {allies.length > 0 && (
-          <div className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-            <span className="font-mono font-bold uppercase tracking-wider text-rose-300">
-              Fellow Antagonists:{' '}
-            </span>
-            <span className="font-semibold">{allies.join(', ')}</span>
-          </div>
-        )}
+        {/* Shift-Bot Spotlight Lineup */}
+        <div className="mt-8 flex flex-wrap items-end justify-center gap-3 sm:gap-4">
+          {lineup.map(p => {
+            const isMe = p.id === localPlayerId;
+            return (
+              <div
+                key={p.id}
+                className={`flex flex-col items-center transition ${
+                  isMe ? 'z-10 scale-110' : 'opacity-85'
+                }`}
+              >
+                <BotAvatar botId={p.botId} size={isMe ? 92 : 66} />
+                <span
+                  className={`mt-1 rounded-md px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                    isMe
+                      ? 'bg-white/15 text-white'
+                      : rolePacket.faction === 'antagonist'
+                        ? 'bg-rose-500/20 text-rose-200'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  {p.name}
+                </span>
+              </div>
+            );
+          })}
+        </div>
 
-        <p className="mt-5 font-mono text-[11px] text-slate-500">Click anywhere to begin shift</p>
+        {/* Role Ability Summary Box */}
+        <div className="mt-8 max-w-lg rounded-2xl border border-slate-700/80 bg-[#0B1220]/90 px-5 py-3 shadow-2xl">
+          <p className="text-xs leading-relaxed text-slate-200">{spec.summary}</p>
+        </div>
+
+        <p className="mt-5 font-mono text-[11px] tracking-widest text-slate-500 uppercase">
+          Click anywhere to begin shift
+        </p>
       </div>
     </div>
   );
