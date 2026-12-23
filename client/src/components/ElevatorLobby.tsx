@@ -1,0 +1,459 @@
+import {
+  AlertTriangle,
+  Bot,
+  Check,
+  Copy,
+  Crown,
+  LogOut,
+  Play,
+  SlidersHorizontal,
+  Star,
+  UserMinus,
+  UserPlus,
+  Users
+} from 'lucide-react';
+import { useState } from 'react';
+import {
+  MAP_CATALOG,
+  SHIFT_BOTS,
+  getMapRecommendation,
+  type HostSettings,
+  type MapId,
+  type PlayerInputPacket,
+  type RoomSummaryState,
+  type ShiftBotId
+} from '@ns13/shared';
+import type { SnapshotInterpolator } from '../engine/Interpolator';
+import { LobbyCanvas } from '../engine/LobbyCanvas';
+
+interface ElevatorLobbyProps {
+  room: RoomSummaryState;
+  localPlayerId: string;
+  interpolator: SnapshotInterpolator;
+  onSelectBot: (botId: ShiftBotId) => void;
+  onUpdateSettings: (patch: Partial<HostSettings>) => void;
+  onAddBot: () => void;
+  onRemoveBot: () => void;
+  onStartMatch: () => void;
+  onLeaveRoom: () => void;
+  onSendInput: (packet: PlayerInputPacket) => void;
+}
+
+export function ElevatorLobby({
+  room,
+  localPlayerId,
+  interpolator,
+  onSelectBot,
+  onUpdateSettings,
+  onAddBot,
+  onRemoveBot,
+  onStartMatch,
+  onLeaveRoom,
+  onSendInput
+}: ElevatorLobbyProps) {
+  const [copied, setCopied] = useState(false);
+
+  const isHost = room.hostId === localPlayerId;
+  const localPlayer = room.players.find(p => p.id === localPlayerId);
+  const takenBotIds = new Set(room.players.map(p => p.botId));
+  const botCount = room.players.filter(p => p.isBot).length;
+  const effectivePlayers = room.settings.autoFillBots
+    ? Math.max(6, room.players.length)
+    : room.players.length;
+  const mapRec = getMapRecommendation(room.settings.mapId, effectivePlayers);
+
+  const handleCopyInvite = async () => {
+    const url = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(room.code)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <div className="flex h-dvh w-full flex-col bg-night-bg text-slate-100">
+      {/* Top Bar */}
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-night-border bg-night-panel px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          <div>
+            <h1 className="font-mono text-sm font-extrabold tracking-widest text-white">
+              NIGHT SHIFT · FLOOR 13
+            </h1>
+            <p className="text-[11px] text-slate-400">
+              {room.phase === 'lobby' ? 'Elevator Lobby · Live 20Hz Arena' : 'Shift Active (Phase 1 Movement Sandbox)'}
+            </p>
+          </div>
+          <span className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 font-mono text-xs font-extrabold tracking-widest text-cyan-300">
+            {room.code}
+          </span>
+          <button
+            type="button"
+            onClick={handleCopyInvite}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-panel-2 px-2.5 py-1 font-mono text-xs font-semibold text-slate-200 transition hover:border-cyan-400"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? 'Invite Copied' : 'Copy Invite Link'}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-bg px-2.5 py-1 font-mono text-xs font-bold text-slate-200">
+            <Users className="h-3.5 w-3.5 text-cyan-400" />
+            {room.players.length}/12
+          </span>
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 font-mono text-xs font-bold text-rose-200 transition hover:bg-rose-500/20"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Leave
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split: Live 60fps Canvas + Lobby Sidebar */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[1fr_370px]">
+        {/* Interactive Canvas */}
+        <div className="relative min-h-[320px]">
+          <LobbyCanvas
+            arena={room.arena}
+            localPlayerId={localPlayerId}
+            interpolator={interpolator}
+            onSendInput={onSendInput}
+          />
+        </div>
+
+        {/* Right Sidebar: Roster, Bots & Host Settings */}
+        <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-night-border bg-night-panel p-3.5">
+          {/* Participants + Manual Bot Controls */}
+          <section>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
+                Crew Manifest ({room.players.length}/12)
+              </h2>
+              {isHost && room.phase === 'lobby' && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onAddBot}
+                    disabled={room.players.length >= 12}
+                    className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2 py-1 font-mono text-[11px] font-bold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-40"
+                  >
+                    <UserPlus className="h-3 w-3" />
+                    Add Bot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onRemoveBot}
+                    disabled={botCount === 0}
+                    className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-panel-2 px-2 py-1 font-mono text-[11px] font-bold text-slate-300 transition hover:border-rose-400 disabled:opacity-40"
+                  >
+                    <UserMinus className="h-3 w-3" />
+                    Bot
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <ul className="mt-2 grid grid-cols-2 gap-1.5">
+              {room.players.map(p => {
+                const profile = SHIFT_BOTS.find(b => b.id === p.botId) ?? SHIFT_BOTS[0];
+                return (
+                  <li
+                    key={p.id}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs ${
+                      p.id === localPlayerId
+                        ? 'border-cyan-400/60 bg-cyan-500/10'
+                        : 'border-night-border bg-night-bg/70'
+                    }`}
+                  >
+                    <span
+                      className="h-4 w-4 shrink-0 rounded border border-slate-950"
+                      style={{ backgroundColor: profile.chassisColor }}
+                    />
+                    <span className="min-w-0 flex-1 truncate font-semibold text-slate-200">
+                      {p.name}
+                    </span>
+                    {p.isHost && <Crown className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                    {p.isBot && <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-400" />}
+                    {!p.connected && (
+                      <span className="rounded bg-amber-500/20 px-1 font-mono text-[9px] text-amber-300">
+                        30s
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          {/* Shift-Bot Color/Mascot Picker */}
+          {room.phase === 'lobby' && (
+            <section className="border-t border-night-border pt-3">
+              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
+                Choose Your Shift-Bot
+              </h2>
+              <div className="mt-2 grid grid-cols-6 gap-1.5">
+                {SHIFT_BOTS.map(bot => {
+                  const isMine = localPlayer?.botId === bot.id;
+                  const takenByOther = takenBotIds.has(bot.id) && !isMine;
+                  return (
+                    <button
+                      key={bot.id}
+                      type="button"
+                      disabled={takenByOther}
+                      onClick={() => onSelectBot(bot.id)}
+                      title={takenByOther ? `${bot.name} (claimed)` : bot.name}
+                      className={`flex flex-col items-center gap-1 rounded-lg border p-1 transition ${
+                        isMine
+                          ? 'border-cyan-400 bg-cyan-500/15'
+                          : takenByOther
+                            ? 'cursor-not-allowed border-night-border/50 opacity-30'
+                            : 'border-night-border bg-night-bg hover:border-slate-500'
+                      }`}
+                    >
+                      <span
+                        className="h-5 w-5 rounded border-2 border-[#0B0F19]"
+                        style={{ backgroundColor: bot.chassisColor }}
+                      />
+                      <span className="truncate text-[9.5px] font-semibold text-slate-300">
+                        {bot.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Host Settings Panel */}
+          <section className="border-t border-night-border pt-3">
+            <div className="flex items-center justify-between">
+              <h2 className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-cyan-400" />
+                Shift Settings
+              </h2>
+              {!isHost && (
+                <span className="font-mono text-[10px] text-slate-500">Host controls</span>
+              )}
+            </div>
+
+            <div className="mt-2.5 space-y-2.5 text-xs">
+              {/* Game Mode + Vision Style */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[11px] text-slate-400">Game Mode</span>
+                  <select
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    value={room.settings.gameMode}
+                    onChange={e =>
+                      onUpdateSettings({ gameMode: e.target.value as HostSettings['gameMode'] })
+                    }
+                    className="mt-1 w-full rounded-lg border border-night-border bg-night-bg px-2 py-1.5 font-semibold text-white disabled:opacity-60"
+                  >
+                    <option value="power">Power Mode (3 Factions)</option>
+                    <option value="vanilla">Vanilla Mode</option>
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="text-[11px] text-slate-400">Vision Style</span>
+                  <select
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    value={room.settings.visionStyle}
+                    onChange={e =>
+                      onUpdateSettings({ visionStyle: e.target.value as HostSettings['visionStyle'] })
+                    }
+                    className="mt-1 w-full rounded-lg border border-night-border bg-night-bg px-2 py-1.5 font-semibold text-white disabled:opacity-60"
+                  >
+                    <option value="hybrid_flashlight">Hybrid Flashlight</option>
+                    <option value="classic_360">Classic 360°</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* Map Selector with Dynamic Recommendation & Chaos Banner */}
+              <div>
+                <span className="text-[11px] text-slate-400">
+                  Map Selection (evaluated for {effectivePlayers} players)
+                </span>
+                <div className="mt-1 grid gap-1.5">
+                  {MAP_CATALOG.map(m => {
+                    const rec = getMapRecommendation(m.id, effectivePlayers);
+                    const selected = room.settings.mapId === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={!isHost || room.phase !== 'lobby'}
+                        onClick={() => onUpdateSettings({ mapId: m.id as MapId })}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
+                          selected
+                            ? 'border-cyan-400 bg-cyan-500/10'
+                            : 'border-night-border bg-night-bg/80 hover:border-slate-600'
+                        } disabled:cursor-default`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-bold text-white">{m.name}</p>
+                          <p className="truncate text-[10.5px] text-slate-400">{m.subtitle}</p>
+                        </div>
+                        {rec.recommended && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                            <Star className="h-2.5 w-2.5 fill-current" />
+                            Recommended
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {mapRec.crowdedWarning && (
+                  <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-2 text-[11px] font-semibold text-amber-200">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span>Crowded / Chaos Mode — Small map selected with {effectivePlayers} players!</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Numeric Timers & Tasks */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[11px] text-slate-400">
+                    Takedown CD ({room.settings.takedownCooldownSec}s)
+                  </span>
+                  <input
+                    type="range"
+                    min={15}
+                    max={45}
+                    step={5}
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    value={room.settings.takedownCooldownSec}
+                    onChange={e => onUpdateSettings({ takedownCooldownSec: Number(e.target.value) })}
+                    className="mt-1 w-full accent-cyan-400"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-[11px] text-slate-400">
+                    Tasks / Staff ({room.settings.tasksPerEmployee})
+                  </span>
+                  <input
+                    type="range"
+                    min={4}
+                    max={9}
+                    step={1}
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    value={room.settings.tasksPerEmployee}
+                    onChange={e => onUpdateSettings({ tasksPerEmployee: Number(e.target.value) })}
+                    className="mt-1 w-full accent-cyan-400"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-[11px] text-slate-400">
+                    Discussion ({room.settings.discussionSec}s)
+                  </span>
+                  <input
+                    type="range"
+                    min={15}
+                    max={60}
+                    step={5}
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    value={room.settings.discussionSec}
+                    onChange={e => onUpdateSettings({ discussionSec: Number(e.target.value) })}
+                    className="mt-1 w-full accent-cyan-400"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-[11px] text-slate-400">
+                    Voting ({room.settings.votingSec}s)
+                  </span>
+                  <input
+                    type="range"
+                    min={30}
+                    max={120}
+                    step={15}
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    value={room.settings.votingSec}
+                    onChange={e => onUpdateSettings({ votingSec: Number(e.target.value) })}
+                    className="mt-1 w-full accent-cyan-400"
+                  />
+                </label>
+              </div>
+
+              {/* Toggles */}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <label className="flex items-center gap-2 rounded-lg border border-night-border bg-night-bg/70 px-2.5 py-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    checked={room.settings.autoFillBots}
+                    onChange={e => onUpdateSettings({ autoFillBots: e.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  <span>Auto-Fill to 6</span>
+                </label>
+                <label className="flex items-center gap-2 rounded-lg border border-night-border bg-night-bg/70 px-2.5 py-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    checked={room.settings.visualTaskProof}
+                    onChange={e => onUpdateSettings({ visualTaskProof: e.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  <span>Visual Proof</span>
+                </label>
+                <label className="flex items-center gap-2 rounded-lg border border-night-border bg-night-bg/70 px-2.5 py-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    checked={room.settings.confirmEjects}
+                    onChange={e => onUpdateSettings({ confirmEjects: e.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  <span>Confirm Ejects</span>
+                </label>
+                <label className="flex items-center gap-2 rounded-lg border border-night-border bg-night-bg/70 px-2.5 py-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    checked={room.settings.anonymousVoting}
+                    onChange={e => onUpdateSettings({ anonymousVoting: e.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  <span>Anon Votes</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          {/* Start Shift CTA */}
+          {room.phase === 'lobby' && (
+            <div className="mt-auto pt-2">
+              {isHost ? (
+                <button
+                  type="button"
+                  onClick={onStartMatch}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 py-3 font-mono text-xs font-extrabold tracking-wider text-slate-950 transition hover:bg-emerald-300 active:scale-[0.98]"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  START SHIFT ({room.settings.autoFillBots ? Math.max(6, room.players.length) : room.players.length} BOTS/PLAYERS)
+                </button>
+              ) : (
+                <p className="rounded-xl border border-night-border bg-night-bg py-2.5 text-center font-mono text-xs text-slate-400">
+                  Waiting for Host to start the shift…
+                </p>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

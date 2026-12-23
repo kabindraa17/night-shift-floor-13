@@ -1,0 +1,13 @@
+{
+  "name": "night-shift-floor-13",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.10.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ns13/server --filter @ns13/client dev",
+    "dev:server": "pnpm --filter @ns13/server dev",
+    "dev:client": "pnpm --filter @ns13/client dev",
+    "build": "pnpm --filter @ns13/shared build && pnpm --filter @ns13/server build && pnpm --filter @ns13/client build",
+    "typecheck": "pnpm -r typecheck"
+  }
+}

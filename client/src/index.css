@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+@theme {
+  --color-night-bg: #0B0F19;
+  --color-night-panel: #111827;
+  --color-night-panel-2: #182234;
+  --color-night-border: #24324B;
+  --color-night-accent: #06B6D4;
+  --color-night-danger: #F43F5E;
+  --color-night-warn: #F59E0B;
+  --color-night-ok: #10B981;
+}
+
+@layer base {
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--color-night-bg);
+    color: #F1F5F9;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
