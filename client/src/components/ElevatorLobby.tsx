@@ -1,9 +1,12 @@
 import {
   AlertTriangle,
+  ArrowLeft,
   Bot,
+  Camera,
   Check,
   Copy,
   Crown,
+  Eye,
   LogOut,
   Play,
   SlidersHorizontal,
@@ -17,41 +20,57 @@ import {
   MAP_CATALOG,
   SHIFT_BOTS,
   getMapRecommendation,
+  type CctvPrivateState,
   type HostSettings,
   type MapId,
   type PlayerInputPacket,
   type RoomSummaryState,
   type ShiftBotId
 } from '@ns13/shared';
+import { GameCanvas } from '../engine/GameCanvas';
 import type { SnapshotInterpolator } from '../engine/Interpolator';
-import { LobbyCanvas } from '../engine/LobbyCanvas';
 
 interface ElevatorLobbyProps {
   room: RoomSummaryState;
   localPlayerId: string;
   interpolator: SnapshotInterpolator;
+  powerOutage: boolean;
+  cctvCamerasActive: boolean;
+  cctvState: CctvPrivateState;
   onSelectBot: (botId: ShiftBotId) => void;
   onUpdateSettings: (patch: Partial<HostSettings>) => void;
   onAddBot: () => void;
   onRemoveBot: () => void;
   onStartMatch: () => void;
+  onReturnToLobby: () => void;
   onLeaveRoom: () => void;
   onSendInput: (packet: PlayerInputPacket) => void;
+  onOpenCctvDesk: () => void;
+  onSwitchCctvCamera: (cameraId: string) => void;
+  onCloseCctv: () => void;
 }
 
 export function ElevatorLobby({
   room,
   localPlayerId,
   interpolator,
+  powerOutage,
+  cctvCamerasActive,
+  cctvState,
   onSelectBot,
   onUpdateSettings,
   onAddBot,
   onRemoveBot,
   onStartMatch,
+  onReturnToLobby,
   onLeaveRoom,
-  onSendInput
+  onSendInput,
+  onOpenCctvDesk,
+  onSwitchCctvCamera,
+  onCloseCctv
 }: ElevatorLobbyProps) {
   const [copied, setCopied] = useState(false);
+  const [currentRoomName, setCurrentRoomName] = useState(room.arena.name);
 
   const isHost = room.hostId === localPlayerId;
   const localPlayer = room.players.find(p => p.id === localPlayerId);
@@ -83,20 +102,47 @@ export function ElevatorLobby({
               NIGHT SHIFT · FLOOR 13
             </h1>
             <p className="text-[11px] text-slate-400">
-              {room.phase === 'lobby' ? 'Elevator Lobby · Live 20Hz Arena' : 'Shift Active (Phase 1 Movement Sandbox)'}
+              {room.phase === 'lobby'
+                ? 'Elevator Lobby · Live 20Hz Arena'
+                : `${room.arena.name} · ${currentRoomName}`}
             </p>
           </div>
           <span className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 font-mono text-xs font-extrabold tracking-widest text-cyan-300">
             {room.code}
           </span>
-          <button
-            type="button"
-            onClick={handleCopyInvite}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-panel-2 px-2.5 py-1 font-mono text-xs font-semibold text-slate-200 transition hover:border-cyan-400"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? 'Invite Copied' : 'Copy Invite Link'}
-          </button>
+          {room.phase === 'lobby' ? (
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-panel-2 px-2.5 py-1 font-mono text-xs font-semibold text-slate-200 transition hover:border-cyan-400"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Invite Copied' : 'Copy Invite Link'}
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-bg px-2 py-1 font-mono text-[11px] font-bold text-cyan-300">
+                <Eye className="h-3.5 w-3.5" />
+                {room.settings.visionStyle === 'hybrid_flashlight' ? 'Hybrid Flashlight' : 'Classic 360°'}
+              </span>
+              {cctvState.deskCooldownSec > 0 && !cctvState.active && (
+                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-mono text-[11px] font-bold text-amber-200">
+                  <Camera className="h-3.5 w-3.5" />
+                  CCTV CD {Math.ceil(cctvState.deskCooldownSec)}s
+                </span>
+              )}
+              {isHost && (
+                <button
+                  type="button"
+                  onClick={onReturnToLobby}
+                  className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-panel-2 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-200 transition hover:border-cyan-400"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Lobby
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -115,19 +161,33 @@ export function ElevatorLobby({
         </div>
       </header>
 
-      {/* Main Split: Live 60fps Canvas + Lobby Sidebar */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 lg:grid-cols-[1fr_370px]">
-        {/* Interactive Canvas */}
+      {/* Main Layout: Full-bleed Canvas in Playing phase, Split Lobby in Lobby phase */}
+      <div
+        className={`grid min-h-0 flex-1 gap-3 p-3 ${
+          room.phase === 'lobby' ? 'grid-cols-1 lg:grid-cols-[1fr_370px]' : 'grid-cols-1'
+        }`}
+      >
+        {/* Interactive 4-Layer Canvas */}
         <div className="relative min-h-[320px]">
-          <LobbyCanvas
+          <GameCanvas
             arena={room.arena}
+            phase={room.phase}
+            visionStyle={room.settings.visionStyle}
+            powerOutage={powerOutage}
+            cctvCamerasActive={cctvCamerasActive}
+            cctvState={cctvState}
             localPlayerId={localPlayerId}
             interpolator={interpolator}
             onSendInput={onSendInput}
+            onOpenCctvDesk={onOpenCctvDesk}
+            onSwitchCctvCamera={onSwitchCctvCamera}
+            onCloseCctv={onCloseCctv}
+            onRoomNameChange={setCurrentRoomName}
           />
         </div>
 
-        {/* Right Sidebar: Roster, Bots & Host Settings */}
+        {/* Right Sidebar (Lobby only) */}
+        {room.phase === 'lobby' && (
         <aside className="flex min-h-0 flex-col gap-3 overflow-y-auto rounded-xl border border-night-border bg-night-panel p-3.5">
           {/* Participants + Manual Bot Controls */}
           <section>
@@ -434,25 +494,24 @@ export function ElevatorLobby({
           </section>
 
           {/* Start Shift CTA */}
-          {room.phase === 'lobby' && (
-            <div className="mt-auto pt-2">
-              {isHost ? (
-                <button
-                  type="button"
-                  onClick={onStartMatch}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 py-3 font-mono text-xs font-extrabold tracking-wider text-slate-950 transition hover:bg-emerald-300 active:scale-[0.98]"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  START SHIFT ({room.settings.autoFillBots ? Math.max(6, room.players.length) : room.players.length} BOTS/PLAYERS)
-                </button>
-              ) : (
-                <p className="rounded-xl border border-night-border bg-night-bg py-2.5 text-center font-mono text-xs text-slate-400">
-                  Waiting for Host to start the shift…
-                </p>
-              )}
-            </div>
-          )}
+          <div className="mt-auto pt-2">
+            {isHost ? (
+              <button
+                type="button"
+                onClick={onStartMatch}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 py-3 font-mono text-xs font-extrabold tracking-wider text-slate-950 transition hover:bg-emerald-300 active:scale-[0.98]"
+              >
+                <Play className="h-4 w-4 fill-current" />
+                START SHIFT ({room.settings.autoFillBots ? Math.max(6, room.players.length) : room.players.length} BOTS/PLAYERS)
+              </button>
+            ) : (
+              <p className="rounded-xl border border-night-border bg-night-bg py-2.5 text-center font-mono text-xs text-slate-400">
+                Waiting for Host to start the shift…
+              </p>
+            )}
+          </div>
         </aside>
+        )}
       </div>
     </div>
   );

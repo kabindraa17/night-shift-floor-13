@@ -42,6 +42,69 @@ export interface MapSummary {
   cctvCount: number;
 }
 
+export interface CctvCameraNode {
+  id: string;
+  name: string;
+  roomId: string;
+  x: number;
+  y: number;
+  viewRadius: number;
+}
+
+export interface ShaftNode {
+  id: string;
+  roomId: string;
+  x: number;
+  y: number;
+  linksTo: string[];
+}
+
+export interface TaskNode {
+  id: string;
+  taskType: string;
+  roomId: string;
+  x: number;
+  y: number;
+  label: string;
+}
+
+export interface SabotageNode {
+  id: string;
+  kind: 'power' | 'meltdown_a' | 'meltdown_b';
+  roomId: string;
+  x: number;
+  y: number;
+  label: string;
+}
+
+export type MapPropKind =
+  | 'desk'
+  | 'server_rack'
+  | 'crate'
+  | 'plant'
+  | 'table'
+  | 'console'
+  | 'bell'
+  | 'cctv_desk';
+
+export interface MapProp {
+  id: string;
+  kind: MapPropKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tall: boolean;
+}
+
+export interface BotWaypoint {
+  id: string;
+  roomId: string;
+  x: number;
+  y: number;
+  neighbors: string[];
+}
+
 export interface ArenaBlueprint {
   id: string;
   name: string;
@@ -50,6 +113,14 @@ export interface ArenaBlueprint {
   walls: WallSegment[];
   rooms: RoomZone[];
   spawnPoints: Vec2[];
+  bellPos?: Vec2;
+  cctvDeskPos?: Vec2;
+  cctvCameras: CctvCameraNode[];
+  shafts: ShaftNode[];
+  taskNodes: TaskNode[];
+  sabotageNodes: SabotageNode[];
+  props: MapProp[];
+  botWaypoints: BotWaypoint[];
 }
 
 export type Faction = 'protagonist' | 'antagonist' | 'neutral';
@@ -168,10 +239,34 @@ export interface PlayerPublicState {
   disguisedName: string | null;
 }
 
+export type CctvSource = 'desk' | 'portable';
+
+export const CCTV_CONSTANTS = {
+  DESK_MAX_SEC: 10,
+  DESK_COOLDOWN_SEC: 25,
+  PORTABLE_MAX_SEC: 6,
+  PORTABLE_COOLDOWN_SEC: 35,
+  DESK_INTERACT_RADIUS: 95,
+  DESK_CANCEL_RADIUS: 110
+} as const;
+
+export interface CctvPrivateState {
+  active: boolean;
+  source: CctvSource | null;
+  activeCameraId: string | null;
+  remainingSec: number;
+  maxDurationSec: number;
+  deskCooldownSec: number;
+  portableCooldownSec: number;
+  blackoutStatic: boolean;
+}
+
 export interface RoomSnapshot {
   tick: number;
   serverTime: number;
   phase: RoomPhase;
+  powerOutage: boolean;
+  cctvCamerasActive: boolean;
   players: PlayerPublicState[];
 }
 

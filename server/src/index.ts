@@ -25,7 +25,8 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server
 const rooms = new RoomManager({
   emitRoomState: (code, state) => io.to(code).emit('room:state', state),
   emitSnapshot: (code, snapshot) => io.to(code).emit('game:snapshot', snapshot),
-  emitNotice: (code, kind, message) => io.to(code).emit('room:notice', { kind, message })
+  emitNotice: (code, kind, message) => io.to(code).emit('room:notice', { kind, message }),
+  emitCctvState: (socketId, state) => io.to(socketId).emit('cctv:privateState', state)
 });
 
 fastify.get('/health', async () => ({
@@ -86,6 +87,22 @@ io.on('connection', socket => {
 
   socket.on('lobby:startMatch', ack => {
     ack?.(rooms.startMatch(socket.id));
+  });
+
+  socket.on('lobby:returnToLobby', ack => {
+    ack?.(rooms.returnToLobby(socket.id));
+  });
+
+  socket.on('cctv:open', (payload, ack) => {
+    ack?.(rooms.openCctv(socket.id, payload.source));
+  });
+
+  socket.on('cctv:switchCamera', (payload, ack) => {
+    ack?.(rooms.switchCctvCamera(socket.id, payload.cameraId));
+  });
+
+  socket.on('cctv:close', ack => {
+    ack?.(rooms.closeCctv(socket.id));
   });
 
   socket.on('player:input', packet => {

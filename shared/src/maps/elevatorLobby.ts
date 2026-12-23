@@ -114,5 +114,23 @@ export const ELEVATOR_LOBBY_ARENA: ArenaBlueprint = {
     { x: 750, y: 455 },
     { x: 150, y: 350 },
     { x: 950, y: 350 }
+  ],
+  bellPos: { x: 550, y: 353 },
+  cctvCameras: [],
+  shafts: [],
+  taskNodes: [],
+  sabotageNodes: [],
+  props: [
+    { id: 'lobby_desk', kind: 'desk', x: 445, y: 310, width: 210, height: 86, tall: true },
+    { id: 'lobby_plant_w', kind: 'plant', x: 96, y: 84, width: 32, height: 32, tall: true },
+    { id: 'lobby_plant_e', kind: 'plant', x: 972, y: 84, width: 32, height: 32, tall: true }
+  ],
+  botWaypoints: [
+    { id: 'w1', roomId: 'main_foyer', x: 350, y: 250, neighbors: ['w2', 'w4'] },
+    { id: 'w2', roomId: 'main_foyer', x: 550, y: 250, neighbors: ['w1', 'w3'] },
+    { id: 'w3', roomId: 'main_foyer', x: 750, y: 250, neighbors: ['w2', 'w6'] },
+    { id: 'w4', roomId: 'main_foyer', x: 350, y: 455, neighbors: ['w1', 'w5'] },
+    { id: 'w5', roomId: 'main_foyer', x: 550, y: 455, neighbors: ['w4', 'w6'] },
+    { id: 'w6', roomId: 'main_foyer', x: 750, y: 455, neighbors: ['w3', 'w5'] }
   ]
 };
