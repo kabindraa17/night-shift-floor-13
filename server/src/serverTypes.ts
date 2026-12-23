@@ -50,6 +50,22 @@ export interface BotMemoryEntry {
   suspectId: string;
   kind: 'takedown' | 'stun' | 'shaft' | 'audit';
   atSec: number;
+  roomName?: string;
+}
+
+export interface BotRoomVisit {
+  roomId: string;
+  roomName: string;
+  enteredAtSec: number;
+}
+
+export interface BotSighting {
+  playerId: string;
+  playerName: string;
+  roomId: string;
+  roomName: string;
+  atSec: number;
+  workingTask: boolean;
 }
 
 export interface BotBrain {
@@ -64,6 +80,9 @@ export interface BotBrain {
   repathSec: number;
   thinkSec: number;
   memory: BotMemoryEntry[];
+  visitedRooms: BotRoomVisit[];
+  sightings: BotSighting[];
+  vouchedClearIds: string[];
   lastEventId: number;
   shaftPlan: number;
   scapegoatBeeped: boolean;
@@ -71,6 +90,7 @@ export interface BotBrain {
   meetingChatAtSec: number | null;
   meetingVoteAtSec: number | null;
   meetingChatDone: boolean;
+  meetingDefenseDone: boolean;
 }
 
 export interface ServerPlayer {
@@ -167,6 +187,14 @@ export interface WorldEventEntry {
   atSec: number;
 }
 
+export interface MeetingClaim {
+  speakerId: string;
+  kind: 'accuse' | 'vouch' | 'alibi';
+  targetId?: string;
+  roomName?: string;
+  hardProof?: boolean;
+}
+
 export interface ServerMeeting {
   id: number;
   kind: MeetingKind;
@@ -174,6 +202,9 @@ export interface ServerMeeting {
   reportedVictimId: string | null;
   reportedVictimName: string | null;
   reportedVictimBotId: ShiftBotId | null;
+  reportedBodyRoomId: string | null;
+  reportedBodyRoomName: string | null;
+  claims: MeetingClaim[];
   stage: MeetingStage;
   stageRemainingSec: number;
   stageDurationSec: number;

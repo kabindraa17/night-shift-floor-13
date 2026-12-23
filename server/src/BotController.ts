@@ -49,14 +49,95 @@ export function createBotBrain(x: number, y: number): BotBrain {
     repathSec: 0,
     thinkSec: Math.random() * 0.4,
     memory: [],
+    visitedRooms: [],
+    sightings: [],
+    vouchedClearIds: [],
     lastEventId: 0,
     shaftPlan: 0,
     scapegoatBeeped: false,
     reportDelaySec: null,
     meetingChatAtSec: null,
     meetingVoteAtSec: null,
-    meetingChatDone: false
+    meetingChatDone: false,
+    meetingDefenseDone: false
   };
+}
+
+function getRoomAt(room: ManagedRoom, x: number, y: number): { id: string; name: string } | null {
+  const found = room.arena.rooms.find(
+    r => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+  );
+  return found ? { id: found.id, name: found.name } : null;
+}
+
+function recordBotObservations(
+  room: ManagedRoom,
+  bot: ServerPlayer,
+  allWalls: readonly WallSegment[]
+): void {
+  const brain = bot.brain;
+  if (!brain) return;
+
+  // 1. Track room-visit alibi history (last 6 distinct consecutive rooms)
+  const curRoom = getRoomAt(room, bot.x, bot.y);
+  if (curRoom) {
+    const lastVisit = brain.visitedRooms[brain.visitedRooms.length - 1];
+    if (!lastVisit || lastVisit.roomId !== curRoom.id) {
+      brain.visitedRooms.push({
+        roomId: curRoom.id,
+        roomName: curRoom.name,
+        enteredAtSec: room.elapsedSec
+      });
+      if (brain.visitedRooms.length > 6) brain.visitedRooms.shift();
+    }
+  }
+
+  // 2. Track LOS sightings of other living Shift-Bots + visual/repair vouches
+  for (const other of room.players.values()) {
+    if (other.id === bot.id || !other.alive || other.inShaftId) continue;
+    const d = Math.hypot(other.x - bot.x, other.y - bot.y);
+    if (d > 420 || !hasLineOfSight(bot.x, bot.y, other.x, other.y, allWalls)) continue;
+
+    // Respect Badge Mimic disguise: bots perceive the disguised identity!
+    let perceivedId = other.id;
+    let perceivedName = other.name;
+    if (other.disguisedName) {
+      perceivedName = other.disguisedName;
+      const impersonated = [...room.players.values()].find(p => p.name === other.disguisedName);
+      if (impersonated) perceivedId = impersonated.id;
+    }
+
+    const otherRoom = getRoomAt(room, other.x, other.y) ?? curRoom;
+    const roomId = otherRoom?.id ?? 'hall';
+    const roomName = otherRoom?.name ?? room.arena.name;
+
+    // Throttle duplicate sightings of the same player in the same room to once every 4s
+    const recentSame = brain.sightings.find(
+      s => s.playerId === perceivedId && s.roomId === roomId && room.elapsedSec - s.atSec < 4
+    );
+    if (!recentSame) {
+      brain.sightings.push({
+        playerId: perceivedId,
+        playerName: perceivedName,
+        roomId,
+        roomName,
+        atSec: room.elapsedSec,
+        workingTask: Boolean(other.activeTask) || other.repairActive
+      });
+      if (brain.sightings.length > 16) brain.sightings.shift();
+    }
+
+    // Vouch clear if we physically saw them repairing a sabotage or triggering a Visual Proof!
+    if (bot.faction === 'protagonist' && !brain.vouchedClearIds.includes(perceivedId)) {
+      const doingVisualProof = room.visualProofs.some(vp => {
+        const node = room.arena.taskNodes.find(n => n.id === vp.nodeId);
+        return node ? Math.hypot(other.x - node.x, other.y - node.y) <= 95 : false;
+      });
+      if (other.repairActive || doingVisualProof) {
+        brain.vouchedClearIds.push(perceivedId);
+      }
+    }
+  }
 }
 
 function pickRandomWaypoint(room: ManagedRoom): Vec2 {
@@ -335,7 +416,13 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       if (ev.actorId !== bot.id) {
         const d = Math.hypot(ev.x - bot.x, ev.y - bot.y);
         if (d <= POWER_CONSTANTS.WITNESS_RADIUS && hasLineOfSight(bot.x, bot.y, ev.x, ev.y, allWalls)) {
-          brain.memory.push({ suspectId: ev.actorId, kind: ev.kind, atSec: ev.atSec });
+          const evRoom = getRoomAt(room, ev.x, ev.y);
+          brain.memory.push({
+            suspectId: ev.actorId,
+            kind: ev.kind,
+            atSec: ev.atSec,
+            roomName: evRoom?.name
+          });
           if (brain.memory.length > 12) brain.memory.shift();
         }
       }
@@ -700,6 +787,9 @@ function runBotRoleThink(
   const brain = bot.brain;
   if (!brain) return;
 
+  // Record room-visit alibis, LOS player sightings, and visual/repair vouches
+  recordBotObservations(room, bot, allWalls);
+
   // Body sight check for living non-antagonist bots
   if (
     bot.faction !== 'antagonist' &&
@@ -733,13 +823,17 @@ function runBotRoleThink(
       }
       if (bot.secondaryCooldownSec <= 0 && (bot.secondaryCharges ?? 0) > 0) {
         const res = useSecondary(room, bot);
-        if (res.ok && bot.lastAudit?.flagged) {
-          brain.memory.push({
-            suspectId: bot.lastAudit.targetId,
-            kind: 'audit',
-            atSec: room.elapsedSec
-          });
-          if (brain.memory.length > 12) brain.memory.shift();
+        if (res.ok && bot.lastAudit) {
+          if (bot.lastAudit.flagged) {
+            brain.memory.push({
+              suspectId: bot.lastAudit.targetId,
+              kind: 'audit',
+              atSec: room.elapsedSec
+            });
+            if (brain.memory.length > 12) brain.memory.shift();
+          } else if (!brain.vouchedClearIds.includes(bot.lastAudit.targetId)) {
+            brain.vouchedClearIds.push(bot.lastAudit.targetId);
+          }
           bot.lastAudit = null;
         }
       }
@@ -820,7 +914,7 @@ function runBotRoleThink(
 function pickTopMemorySuspect(
   room: ManagedRoom,
   bot: ServerPlayer
-): { suspect: ServerPlayer; kind: 'takedown' | 'audit' | 'shaft' } | null {
+): { suspect: ServerPlayer; kind: 'takedown' | 'audit' | 'shaft'; roomName?: string } | null {
   const brain = bot.brain;
   if (!brain) return null;
 
@@ -834,64 +928,351 @@ function pickTopMemorySuspect(
       const cand = room.players.get(m.suspectId);
       if (!cand || !cand.alive || cand.id === bot.id) continue;
       if (isAntag && cand.faction === 'antagonist') continue;
-      return { suspect: cand, kind };
+      return { suspect: cand, kind, roomName: m.roomName };
     }
   }
   return null;
 }
 
+function pickPlausibleFakeRoom(room: ManagedRoom, excludeRoomId: string | null): string {
+  const safeRooms = room.arena.rooms.filter(r => r.id !== excludeRoomId);
+  const pool = safeRooms.length > 0 ? safeRooms : room.arena.rooms;
+  if (pool.length === 0) return 'the main hall';
+  return pool[cryptoRandomInt(pool.length)].name;
+}
+
+function findRecentSightingNearBody(room: ManagedRoom, bot: ServerPlayer): { player: ServerPlayer; roomName: string } | null {
+  const brain = bot.brain;
+  const m = room.meeting;
+  if (!brain || !m || !m.reportedBodyRoomId) return null;
+  const isAntag = bot.faction === 'antagonist';
+
+  for (let i = brain.sightings.length - 1; i >= 0; i--) {
+    const s = brain.sightings[i];
+    if (room.elapsedSec - s.atSec > 18) break;
+    if (s.roomId !== m.reportedBodyRoomId) continue;
+    if (brain.vouchedClearIds.includes(s.playerId)) continue;
+    const cand = room.players.get(s.playerId);
+    if (!cand || !cand.alive || cand.id === bot.id) continue;
+    if (isAntag && cand.faction === 'antagonist') continue;
+    return { player: cand, roomName: s.roomName };
+  }
+  return null;
+}
+
+function findRecentSafeBuddy(room: ManagedRoom, bot: ServerPlayer): { player: ServerPlayer; roomName: string } | null {
+  const brain = bot.brain;
+  const m = room.meeting;
+  if (!brain) return null;
+
+  for (let i = brain.sightings.length - 1; i >= 0; i--) {
+    const s = brain.sightings[i];
+    if (room.elapsedSec - s.atSec > 18) break;
+    if (m?.reportedBodyRoomId && s.roomId === m.reportedBodyRoomId) continue;
+    const cand = room.players.get(s.playerId);
+    if (!cand || !cand.alive || cand.id === bot.id) continue;
+    return { player: cand, roomName: s.roomName };
+  }
+  return null;
+}
+
 function composeBotChat(room: ManagedRoom, bot: ServerPlayer): string {
-  const top = pickTopMemorySuspect(room, bot);
-  if (top) {
-    if (top.kind === 'takedown') return `I saw ${top.suspect.name} take someone down!`;
-    if (top.kind === 'audit') return `${top.suspect.name} audited FLAGGED.`;
-    return `${top.suspect.name} used a service shaft!`;
+  const m = room.meeting;
+  const brain = bot.brain;
+  if (!m || !brain) return 'Anyone have info?';
+
+  const bodyRoom = m.reportedBodyRoomName;
+  const victim = m.reportedVictimName;
+  const isCaller = m.callerId === bot.id;
+  const isAntag = bot.faction === 'antagonist';
+  const isKiller = isAntag || bot.role === 'rogue_agent';
+  const topHard = pickTopMemorySuspect(room, bot);
+
+  // 1. Caller speaks first: exact body room callout + any suspect seen fleeing!
+  if (isCaller) {
+    if (m.kind === 'report') {
+      const loc = bodyRoom ? `in ${bodyRoom}` : 'near the corridor';
+      if (topHard) {
+        m.claims.push({
+          speakerId: bot.id,
+          kind: 'accuse',
+          targetId: topHard.suspect.id,
+          roomName: topHard.roomName ?? bodyRoom ?? undefined,
+          hardProof: true
+        });
+        const verb =
+          topHard.kind === 'takedown'
+            ? 'strike them'
+            : topHard.kind === 'shaft'
+              ? 'use a shaft right there'
+              : 'audit FLAGGED';
+        return `Found ${victim ?? 'a body'} ${loc} — and I saw ${topHard.suspect.name} ${verb}!`;
+      }
+      const nearBody = !isKiller ? findRecentSightingNearBody(room, bot) : null;
+      if (nearBody) {
+        m.claims.push({
+          speakerId: bot.id,
+          kind: 'accuse',
+          targetId: nearBody.player.id,
+          roomName: nearBody.roomName,
+          hardProof: false
+        });
+        return `Found ${victim ?? 'a body'} ${loc}! Saw ${nearBody.player.name} leaving ${nearBody.roomName}.`;
+      }
+      return `Found ${victim ?? 'a body'} ${loc}! Where was everyone?`;
+    }
+
+    // Emergency bell caller explains why they rang the bell
+    if (topHard) {
+      m.claims.push({
+        speakerId: bot.id,
+        kind: 'accuse',
+        targetId: topHard.suspect.id,
+        roomName: topHard.roomName,
+        hardProof: true
+      });
+      if (topHard.kind === 'audit') {
+        return `Emergency! My Detective Audit flagged ${topHard.suspect.name}!`;
+      }
+      return `Emergency! I saw ${topHard.suspect.name} ${topHard.kind === 'shaft' ? 'vent' : 'attack someone'}!`;
+    }
+    return 'Called a meeting to check alibis — where was everyone?';
   }
 
-  if (bot.faction === 'antagonist' && chance(0.25)) {
-    const nonAllies = [...room.players.values()].filter(
-      p => p.alive && p.id !== bot.id && p.faction !== 'antagonist'
-    );
-    if (nonAllies.length > 0) {
-      const pick = nonAllies[cryptoRandomInt(nonAllies.length)];
-      return `I think ${pick.name} was acting weird.`;
+  // 2. Hard witness / Detective FLAGGED accusation (highest priority)
+  if (topHard) {
+    m.claims.push({
+      speakerId: bot.id,
+      kind: 'accuse',
+      targetId: topHard.suspect.id,
+      roomName: topHard.roomName,
+      hardProof: true
+    });
+    if (topHard.kind === 'takedown') {
+      return `I literally saw ${topHard.suspect.name} take someone down${topHard.roomName ? ` in ${topHard.roomName}` : ''}! Vote ${topHard.suspect.name}!`;
+    }
+    if (topHard.kind === 'audit') {
+      return `Detective Audit on ${topHard.suspect.name} came back FLAGGED!`;
+    }
+    return `Caught ${topHard.suspect.name} using a service shaft${topHard.roomName ? ` in ${topHard.roomName}` : ''}!`;
+  }
+
+  // 3. Corroboration: defend someone accused in chat if we vouched or saw them away from the body!
+  // Cap at 2 vouches per target so chat stays varied and other bots share their own alibis.
+  if (!isKiller) {
+    const activeAccusation = [...m.claims].reverse().find(c => c.kind === 'accuse' && c.targetId);
+    if (activeAccusation && activeAccusation.targetId && activeAccusation.targetId !== bot.id) {
+      const targetId = activeAccusation.targetId;
+      const existingVouches = m.claims.filter(c => c.kind === 'vouch' && c.targetId === targetId).length;
+      const target = room.players.get(targetId);
+      if (target && target.alive && existingVouches < 2) {
+        if (brain.vouchedClearIds.includes(targetId)) {
+          m.claims.push({ speakerId: bot.id, kind: 'vouch', targetId });
+          return existingVouches === 0
+            ? `Hold on — ${target.name} is safe! I verified them earlier.`
+            : `Agreed, ${target.name} is clean — I can vouch too.`;
+        }
+        const safeSight = [...brain.sightings]
+          .reverse()
+          .find(
+            s =>
+              s.playerId === targetId &&
+              room.elapsedSec - s.atSec <= 16 &&
+              (!m.reportedBodyRoomId || s.roomId !== m.reportedBodyRoomId)
+          );
+        if (safeSight) {
+          m.claims.push({ speakerId: bot.id, kind: 'vouch', targetId, roomName: safeSight.roomName });
+          const lines = [
+            `Wait, I was just with ${target.name} in ${safeSight.roomName} — couldn't be them.`,
+            `I can vouch for ${target.name}, we crossed paths in ${safeSight.roomName}.`,
+            `${target.name} seems clear — I saw them in ${safeSight.roomName}.`
+          ];
+          return lines[cryptoRandomInt(lines.length)];
+        }
+      }
     }
   }
 
-  const randomRoom =
-    room.arena.rooms.length > 0
-      ? room.arena.rooms[cryptoRandomInt(room.arena.rooms.length)].name
-      : 'the hall';
-  const generic = [
-    'Where was the body?',
-    `I was in ${randomRoom}.`,
-    'No info, skipping.',
-    'Anyone see anything?'
-  ];
-  return generic[cryptoRandomInt(generic.length)];
+  // 4. Scapegoat subtle baiting (try to draw suspicion without throwing blatantly)
+  if (bot.role === 'scapegoat') {
+    const fakeRoom = pickPlausibleFakeRoom(room, m.reportedBodyRoomId);
+    return bodyRoom
+      ? `Wait why is everyone asking? I was totally in ${fakeRoom}, nowhere near ${bodyRoom}...`
+      : `Don't look at me, I was definitely just walking past ${fakeRoom}.`;
+  }
+
+  // 5. Antagonist / Rogue Agent bluffing & deflection
+  if (isKiller) {
+    const fakeRoom = pickPlausibleFakeRoom(room, m.reportedBodyRoomId);
+    // Pile gently onto an existing non-ally accusation if present
+    const acc = [...m.claims].reverse().find(c => {
+      if (c.kind !== 'accuse' || !c.targetId) return false;
+      const cand = room.players.get(c.targetId);
+      if (!cand || !cand.alive || cand.id === bot.id) return false;
+      return !(isAntag && cand.faction === 'antagonist');
+    });
+    if (acc && acc.targetId && chance(0.55)) {
+      const cand = room.players.get(acc.targetId);
+      if (cand) {
+        m.claims.push({ speakerId: bot.id, kind: 'accuse', targetId: cand.id, hardProof: false });
+        return `Yeah I was in ${fakeRoom} and didn't see ${cand.name} anywhere — seems sus.`;
+      }
+    }
+    const bluffs = [
+      `I was over in ${fakeRoom} doing tasks.`,
+      `I was in ${fakeRoom} — anyone else near ${bodyRoom ?? 'there'}?`,
+      `No solid proof yet, maybe skip? I was in ${fakeRoom}.`
+    ];
+    m.claims.push({ speakerId: bot.id, kind: 'alibi', roomName: fakeRoom });
+    return bluffs[cryptoRandomInt(bluffs.length)];
+  }
+
+  // 6. Protagonist soft sighting near the body's room
+  const nearBody = findRecentSightingNearBody(room, bot);
+  if (nearBody) {
+    m.claims.push({
+      speakerId: bot.id,
+      kind: 'accuse',
+      targetId: nearBody.player.id,
+      roomName: nearBody.roomName,
+      hardProof: false
+    });
+    return `I saw ${nearBody.player.name} hanging around ${nearBody.roomName} right before the report.`;
+  }
+
+  // 7. Detective CLEAN vouch
+  if (bot.role === 'detective' && brain.vouchedClearIds.length > 0) {
+    const cleanId = brain.vouchedClearIds[brain.vouchedClearIds.length - 1];
+    const cleanP = room.players.get(cleanId);
+    if (cleanP && cleanP.alive) {
+      m.claims.push({ speakerId: bot.id, kind: 'vouch', targetId: cleanP.id });
+      return `My Detective Audit confirmed ${cleanP.name} is CLEAN.`;
+    }
+  }
+
+  // 8. Genuine room-visit path alibi + buddy corroboration
+  const buddy = findRecentSafeBuddy(room, bot);
+  const lastVisit = brain.visitedRooms[brain.visitedRooms.length - 1];
+  const prevVisit = brain.visitedRooms[brain.visitedRooms.length - 2];
+
+  if (buddy) {
+    m.claims.push({ speakerId: bot.id, kind: 'vouch', targetId: buddy.player.id, roomName: buddy.roomName });
+    return `I was in ${buddy.roomName} with ${buddy.player.name} — they can vouch for me.`;
+  }
+
+  if (prevVisit && lastVisit && prevVisit.roomId !== lastVisit.roomId) {
+    m.claims.push({ speakerId: bot.id, kind: 'alibi', roomName: lastVisit.roomName });
+    return `I walked from ${prevVisit.roomName} to ${lastVisit.roomName} doing tasks.`;
+  }
+
+  if (lastVisit) {
+    m.claims.push({ speakerId: bot.id, kind: 'alibi', roomName: lastVisit.roomName });
+    return `I was in ${lastVisit.roomName} working on tasks.`;
+  }
+
+  return bodyRoom ? `Anyone else near ${bodyRoom}? No leads from me.` : 'No leads yet — skipping unless someone has proof.';
+}
+
+function composeBotDefense(room: ManagedRoom, bot: ServerPlayer, accuserName: string): string {
+  const m = room.meeting;
+  const brain = bot.brain;
+  if (!m || !brain) return 'That was not me!';
+
+  const isKiller = bot.faction === 'antagonist' || bot.role === 'rogue_agent';
+  if (isKiller) {
+    const fakeRoom = pickPlausibleFakeRoom(room, m.reportedBodyRoomId);
+    return `No way! I was in ${fakeRoom} — ${accuserName} is trying to frame me!`;
+  }
+
+  const buddy = findRecentSafeBuddy(room, bot);
+  if (buddy) {
+    return `Not me! Ask ${buddy.player.name}, they just saw me in ${buddy.roomName}!`;
+  }
+  const lastVisit = brain.visitedRooms[brain.visitedRooms.length - 1];
+  if (lastVisit) {
+    return `Not me! I was doing tasks in ${lastVisit.roomName} the whole time.`;
+  }
+  return `Why me, ${accuserName}? Check my tasks, I'm clean!`;
 }
 
 function decideBotVote(room: ManagedRoom, bot: ServerPlayer): string {
-  const top = pickTopMemorySuspect(room, bot);
-  if (top) return top.suspect.id;
+  const m = room.meeting;
+  const brain = bot.brain;
+  if (!m || !brain) return 'skip';
 
-  if (bot.faction === 'antagonist' && room.meeting && chance(0.5)) {
-    const counts = new Map<string, number>();
-    for (const targetId of room.meeting.votes.values()) {
-      if (targetId === 'skip') continue;
-      const cand = room.players.get(targetId);
-      if (!cand || !cand.alive || cand.faction === 'antagonist') continue;
-      counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
+  const isAntag = bot.faction === 'antagonist';
+  const isKiller = isAntag || bot.role === 'rogue_agent';
+
+  // Hard personal witness always wins first
+  const topHard = pickTopMemorySuspect(room, bot);
+  if (topHard) return topHard.suspect.id;
+
+  // Multi-signal suspicion scoring across all living candidates
+  const scores = new Map<string, number>();
+  for (const cand of room.players.values()) {
+    if (!cand.alive || cand.id === bot.id) continue;
+    scores.set(cand.id, 0);
+  }
+
+  // Signal 1: Personal vouches protect innocents
+  for (const clearId of brain.vouchedClearIds) {
+    if (scores.has(clearId)) {
+      scores.set(clearId, (scores.get(clearId) ?? 0) - 4.0);
     }
-    let bestId: string | null = null;
-    let bestCount = 0;
-    for (const [id, c] of counts.entries()) {
-      if (c > bestCount) {
-        bestCount = c;
-        bestId = id;
+  }
+
+  // Signal 2: Personal sighting near body room
+  if (!isKiller) {
+    const nearBody = findRecentSightingNearBody(room, bot);
+    if (nearBody && scores.has(nearBody.player.id)) {
+      scores.set(nearBody.player.id, (scores.get(nearBody.player.id) ?? 0) + 2.2);
+    }
+  }
+
+  // Signal 3: Structured claims made in this meeting (hard accusations, soft leads, vouches)
+  for (const claim of m.claims) {
+    if (!claim.targetId || !scores.has(claim.targetId)) continue;
+    if (claim.speakerId === bot.id) continue;
+    const cur = scores.get(claim.targetId) ?? 0;
+    if (claim.kind === 'accuse') {
+      scores.set(claim.targetId, cur + (claim.hardProof ? 3.5 : 1.6));
+    } else if (claim.kind === 'vouch') {
+      scores.set(claim.targetId, cur - 1.8);
+    }
+  }
+
+  // Signal 4: Existing live votes (bandwagon factor for killers, mild tie-breaker for crew)
+  for (const targetId of m.votes.values()) {
+    if (targetId === 'skip' || !scores.has(targetId)) continue;
+    const cur = scores.get(targetId) ?? 0;
+    scores.set(targetId, cur + (isKiller ? 1.5 : 0.45));
+  }
+
+  // Antagonists strongly protect fellow Antagonists unless overwhelmingly exposed
+  if (isAntag) {
+    for (const cand of room.players.values()) {
+      if (cand.faction === 'antagonist' && scores.has(cand.id)) {
+        const cur = scores.get(cand.id) ?? 0;
+        if (cur < 6.0) {
+          scores.set(cand.id, -10);
+        }
       }
     }
-    if (bestId) return bestId;
+  }
+
+  let bestId: string | null = null;
+  let bestScore = -Infinity;
+  for (const [id, score] of scores.entries()) {
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = id;
+    }
+  }
+
+  // Skip discipline: Protagonists only vote out when real suspicion >= 3.0; killers jump on >= 1.6
+  const threshold = isKiller ? 1.6 : 3.0;
+  if (bestId && bestScore >= threshold) {
+    return bestId;
   }
 
   return 'skip';
@@ -917,6 +1298,25 @@ export function tickMeetingBots(
       ) {
         brain.meetingChatDone = true;
         deps.sendChat(room, bot, composeBotChat(room, bot), true);
+      } else if (
+        brain.meetingChatDone &&
+        !brain.meetingDefenseDone &&
+        room.realSec - bot.lastChatAtSec >= MEETING_CONSTANTS.CHAT_RATE_SEC + 0.5
+      ) {
+        // If another player accused this bot in chat, fire back with a defense alibi!
+        const accusationAgainstMe = [...m.claims]
+          .reverse()
+          .find(c => c.kind === 'accuse' && c.targetId === bot.id && c.speakerId !== bot.id);
+        if (accusationAgainstMe) {
+          const accuser = room.players.get(accusationAgainstMe.speakerId);
+          brain.meetingDefenseDone = true;
+          deps.sendChat(
+            room,
+            bot,
+            composeBotDefense(room, bot, accuser?.name ?? 'someone'),
+            true
+          );
+        }
       }
     } else if (m.stage === 'voting') {
       if (

@@ -14,6 +14,13 @@ import { chance } from './rng.js';
 import { clearSabotage } from './SabotageEngine.js';
 import type { ManagedRoom, ServerBody, ServerMeeting, ServerPlayer } from './serverTypes.js';
 
+function findRoomAt(room: ManagedRoom, x: number, y: number): { id: string; name: string } | null {
+  const found = room.arena.rooms.find(
+    r => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+  );
+  return found ? { id: found.id, name: found.name } : null;
+}
+
 export function startMeeting(
   room: ManagedRoom,
   kind: MeetingKind,
@@ -22,6 +29,8 @@ export function startMeeting(
 ): void {
   room.phase = 'meeting';
   clearSabotage(room);
+
+  const bodyRoom = body ? findRoomAt(room, body.x, body.y) : null;
 
   let seatIdx = 0;
   const spawns = room.arena.spawnPoints;
@@ -73,12 +82,29 @@ export function startMeeting(
       p.brain.goal = null;
       p.brain.reportDelaySec = null;
       p.brain.meetingChatDone = false;
-      const discMax = Math.max(1.5, room.settings.discussionSec * 0.8);
-      p.brain.meetingChatAtSec = chance(0.5)
-        ? 1 + Math.random() * Math.max(0.5, discMax - 1)
-        : null;
-      const voteMax = Math.max(1.5, room.settings.votingSec * 0.6);
-      p.brain.meetingVoteAtSec = 1 + Math.random() * Math.max(0.5, voteMax - 1);
+      p.brain.meetingDefenseDone = false;
+
+      const discMax = Math.max(2.0, room.settings.discussionSec * 0.85);
+      const isCaller = p.id === caller.id;
+      const hasHardProof = p.brain.memory.some(
+        m => m.kind === 'takedown' || m.kind === 'audit' || m.kind === 'shaft'
+      );
+
+      if (isCaller) {
+        // Reporter / Emergency caller always speaks first with the body location!
+        p.brain.meetingChatAtSec = 0.8 + Math.random() * 0.6;
+      } else if (hasHardProof) {
+        // Direct witnesses / Detectives with FLAGGED audits always speak up early
+        p.brain.meetingChatAtSec = 1.8 + Math.random() * Math.min(2.2, Math.max(0.5, discMax - 2));
+      } else {
+        // Other living bots stagger alibis, corroborations, and soft leads organically
+        p.brain.meetingChatAtSec = chance(0.78)
+          ? 2.4 + Math.random() * Math.max(0.8, discMax - 2.4)
+          : null;
+      }
+
+      const voteMax = Math.max(1.5, room.settings.votingSec * 0.55);
+      p.brain.meetingVoteAtSec = 1.2 + Math.random() * Math.max(0.5, voteMax - 1.2);
     }
   }
 
@@ -95,6 +121,9 @@ export function startMeeting(
     reportedVictimId: body?.victimId ?? null,
     reportedVictimName: body?.victimName ?? null,
     reportedVictimBotId: body?.victimBotId ?? null,
+    reportedBodyRoomId: bodyRoom?.id ?? null,
+    reportedBodyRoomName: bodyRoom?.name ?? null,
+    claims: [],
     stage: 'discussion',
     stageRemainingSec: duration,
     stageDurationSec: duration,
@@ -408,6 +437,31 @@ export function sendChat(
   };
 
   room.outbox.chat.push(msg);
+
+  // Let bots react to living human accusations & vouches in meeting chat!
+  if (!actor.isBot && actor.alive && room.phase === 'meeting' && room.meeting) {
+    const lower = text.toLowerCase();
+    const isVouch = /\b(safe|clean|clear|vouch|innocent|with me)\b/.test(lower);
+    const isHard = /\b(vent|vented|shaft|kill|killed|flagged|downed|murder|strike)\b/.test(lower);
+    const isSoftAccuse = /\b(sus|vote|saw|impostor|saboteur|killer|framing|lied|lying)\b/.test(lower);
+
+    if (isVouch || isHard || isSoftAccuse) {
+      for (const p of room.players.values()) {
+        if (!p.alive || p.id === actor.id) continue;
+        const pname = p.name.toLowerCase();
+        if (pname.length >= 2 && lower.includes(pname)) {
+          room.meeting.claims.push({
+            speakerId: actor.id,
+            kind: isVouch ? 'vouch' : 'accuse',
+            targetId: p.id,
+            hardProof: !isVouch && isHard
+          });
+          break;
+        }
+      }
+    }
+  }
+
   return { ok: true };
 }
 
