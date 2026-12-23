@@ -1,0 +1,14 @@
+import type { ActionAck, SabotageKind } from '@ns13/shared';
+
+export interface GameActions {
+  q: () => void;
+  primary: () => void;
+  secondary: () => void;
+  shaftToggle: () => void;
+  shaftMove: (toShaftId: string) => void;
+  taskStart: (nodeId: string) => Promise<ActionAck>;
+  taskComplete: (nodeId: string, pin?: string) => Promise<ActionAck>;
+  taskCancel: () => void;
+  sabotageTrigger: (kind: SabotageKind, roomId?: string) => void;
+  sabotageRepair: (active: boolean) => void;
+}

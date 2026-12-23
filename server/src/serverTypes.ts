@@ -1,0 +1,226 @@
+import type {
+  ArenaBlueprint,
+  AssignedTaskView,
+  CctvPrivateState,
+  CctvSource,
+  DownedBody,
+  Faction,
+  FxEvent,
+  HostSettings,
+  IntelEntry,
+  MatchOutcome,
+  PlayerPrivateState,
+  PrivateRolePacket,
+  RoleId,
+  RoomPhase,
+  RoomSnapshot,
+  RoomSummaryState,
+  SabotageState,
+  ShiftBotId,
+  TaskType,
+  Vec2,
+  WallSegment
+} from '@ns13/shared';
+
+export interface AssignedTask {
+  taskType: TaskType;
+  nodeIds: string[];
+  stepIndex: number;
+  completed: boolean;
+  pin: string | null;
+  pinRevealed: boolean;
+  fake: boolean;
+}
+
+export type BotGoal =
+  | { kind: 'task'; nodeId: string }
+  | { kind: 'fake_task'; nodeId: string }
+  | { kind: 'wander'; x: number; y: number }
+  | { kind: 'hunt'; targetId: string }
+  | { kind: 'repair'; nodeId: string }
+  | null;
+
+export interface BotMemoryEntry {
+  suspectId: string;
+  kind: 'takedown' | 'stun' | 'shaft';
+  atSec: number;
+}
+
+export interface BotBrain {
+  route: Vec2[];
+  goal: BotGoal;
+  pauseSec: number;
+  waitSec: number;
+  stuckSec: number;
+  stuckCount: number;
+  lastX: number;
+  lastY: number;
+  repathSec: number;
+  thinkSec: number;
+  memory: BotMemoryEntry[];
+  lastEventId: number;
+  shaftPlan: number;
+  scapegoatBeeped: boolean;
+}
+
+export interface ServerPlayer {
+  id: string;
+  socketId: string | null;
+  reconnectToken: string;
+  disconnectTimer: ReturnType<typeof setTimeout> | null;
+  name: string;
+  botId: ShiftBotId;
+  isBot: boolean;
+  connected: boolean;
+  alive: boolean;
+  role: RoleId;
+  faction: Faction;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  aimAngle: number;
+  moveX: number;
+  moveY: number;
+  lastSeq: number;
+  watchingCctv: boolean;
+  cctvSource: CctvSource | null;
+  cctvCameraId: string | null;
+  cctvRemainingSec: number;
+  cctvDeskCooldownSec: number;
+  cctvPortableCooldownSec: number;
+  disguisedAsBotId: ShiftBotId | null;
+  disguisedName: string | null;
+  disguiseRemainingSec: number;
+  tasks: AssignedTask[];
+  activeTask: { nodeId: string; startedAtSec: number } | null;
+  takedownCooldownSec: number;
+  primaryCooldownSec: number;
+  primaryCharges: number | null;
+  secondaryCooldownSec: number;
+  secondaryCharges: number | null;
+  stunShotAvailable: boolean;
+  shieldTargetId: string | null;
+  leakTags: string[];
+  inShaftId: string | null;
+  repairActive: boolean;
+  intel: IntelEntry[];
+  privateDirty: boolean;
+  lastFootprintAtSec: number;
+  lastFootprintX: number;
+  lastFootprintY: number;
+  brain: BotBrain | null;
+}
+
+export interface ServerBody extends DownedBody {
+  atSec: number;
+  killerId: string;
+}
+
+export interface ServerFootprint {
+  x: number;
+  y: number;
+  angle: number;
+  atSec: number;
+}
+
+export interface ShaftLogEntry {
+  shaftId: string;
+  x: number;
+  y: number;
+  atSec: number;
+}
+
+export interface ServerVisualProof {
+  nodeId: string;
+  roomId: string;
+  kind: 'fuse' | 'server' | 'scan';
+  untilSec: number;
+}
+
+export interface PendingFxEntry {
+  atSec: number;
+  playerId: string;
+  fx: FxEvent;
+}
+
+export interface WorldEventEntry {
+  id: number;
+  kind: 'takedown' | 'stun' | 'shaft';
+  actorId: string;
+  x: number;
+  y: number;
+  atSec: number;
+}
+
+export interface RoomOutbox {
+  notices: Array<{ kind: 'info' | 'warn' | 'error'; message: string }>;
+  fx: Array<{ playerIds: string[] | 'all'; fx: FxEvent }>;
+}
+
+export interface ManagedRoom {
+  code: string;
+  phase: RoomPhase;
+  hostId: string;
+  settings: HostSettings;
+  arena: ArenaBlueprint;
+  powerOutage: boolean;
+  tick: number;
+  elapsedSec: number;
+  outcome: MatchOutcome | null;
+  sabotage: SabotageState;
+  sabotageCooldownSec: number;
+  lockdownWalls: WallSegment[];
+  bodies: ServerBody[];
+  footprints: ServerFootprint[];
+  shaftLog: ShaftLogEntry[];
+  visualProofs: ServerVisualProof[];
+  pendingFx: PendingFxEntry[];
+  worldEvents: WorldEventEntry[];
+  nextEventId: number;
+  nextIntelId: number;
+  leakTagTarget: number;
+  lastEjectedPlayerId: string | null;
+  outbox: RoomOutbox;
+  players: Map<string, ServerPlayer>;
+}
+
+export interface RoomBroadcaster {
+  emitRoomState: (roomCode: string, state: RoomSummaryState) => void;
+  emitSnapshot: (socketId: string, snapshot: RoomSnapshot) => void;
+  emitNotice: (roomCode: string, kind: 'info' | 'warn' | 'error', message: string) => void;
+  emitCctvState: (socketId: string, state: CctvPrivateState) => void;
+  emitPrivateRole: (socketId: string, packet: PrivateRolePacket) => void;
+  emitPrivateState: (socketId: string, state: PlayerPrivateState) => void;
+  emitFx: (socketId: string, fx: FxEvent) => void;
+}
+
+export interface RoomDebugPlayer {
+  id: string;
+  name: string;
+  isBot: boolean;
+  role: RoleId;
+  alive: boolean;
+  x: number;
+  y: number;
+  inShaftId: string | null;
+  disguisedAsBotId: ShiftBotId | null;
+  tasks: AssignedTaskView[];
+  takedownCooldownSec: number;
+  primaryCooldownSec: number;
+  primaryCharges: number | null;
+  secondaryCharges: number | null;
+  shieldTargetId: string | null;
+  leakTags: string[];
+}
+
+export interface RoomDebugState {
+  phase: RoomPhase;
+  outcome: MatchOutcome | null;
+  elapsedSec: number;
+  taskBarPct: number;
+  sabotage: SabotageState;
+  powerOutage: boolean;
+  bodies: DownedBody[];
+  players: RoomDebugPlayer[];
+}

@@ -24,9 +24,12 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server
 
 const rooms = new RoomManager({
   emitRoomState: (code, state) => io.to(code).emit('room:state', state),
-  emitSnapshot: (code, snapshot) => io.to(code).emit('game:snapshot', snapshot),
+  emitSnapshot: (socketId, snapshot) => io.to(socketId).emit('game:snapshot', snapshot),
   emitNotice: (code, kind, message) => io.to(code).emit('room:notice', { kind, message }),
-  emitCctvState: (socketId, state) => io.to(socketId).emit('cctv:privateState', state)
+  emitCctvState: (socketId, state) => io.to(socketId).emit('cctv:privateState', state),
+  emitPrivateRole: (socketId, packet) => io.to(socketId).emit('game:privateRole', packet),
+  emitPrivateState: (socketId, state) => io.to(socketId).emit('game:privateState', state),
+  emitFx: (socketId, fx) => io.to(socketId).emit('game:fx', fx)
 });
 
 fastify.get('/health', async () => ({
@@ -103,6 +106,46 @@ io.on('connection', socket => {
 
   socket.on('cctv:close', ack => {
     ack?.(rooms.closeCctv(socket.id));
+  });
+
+  socket.on('action:q', ack => {
+    ack?.(rooms.actionQ(socket.id));
+  });
+
+  socket.on('action:primary', ack => {
+    ack?.(rooms.actionPrimary(socket.id));
+  });
+
+  socket.on('action:secondary', ack => {
+    ack?.(rooms.actionSecondary(socket.id));
+  });
+
+  socket.on('shaft:toggle', ack => {
+    ack?.(rooms.shaftToggle(socket.id));
+  });
+
+  socket.on('shaft:move', (payload, ack) => {
+    ack?.(rooms.shaftMove(socket.id, payload.toShaftId));
+  });
+
+  socket.on('task:start', (payload, ack) => {
+    ack?.(rooms.taskStart(socket.id, payload.nodeId));
+  });
+
+  socket.on('task:complete', (payload, ack) => {
+    ack?.(rooms.taskComplete(socket.id, payload.nodeId, payload.pin));
+  });
+
+  socket.on('task:cancel', ack => {
+    ack?.(rooms.taskCancel(socket.id));
+  });
+
+  socket.on('sabotage:trigger', (payload, ack) => {
+    ack?.(rooms.sabotageTrigger(socket.id, payload.kind, payload.roomId));
+  });
+
+  socket.on('sabotage:repair', payload => {
+    rooms.sabotageRepair(socket.id, payload.active);
   });
 
   socket.on('player:input', packet => {

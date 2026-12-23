@@ -15,7 +15,7 @@ import {
   UserPlus,
   Users
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type MutableRefObject } from 'react';
 import {
   MAP_CATALOG,
   SHIFT_BOTS,
@@ -24,11 +24,15 @@ import {
   type HostSettings,
   type MapId,
   type PlayerInputPacket,
+  type PlayerPrivateState,
+  type PrivateRolePacket,
   type RoomSummaryState,
   type ShiftBotId
 } from '@ns13/shared';
-import { GameCanvas } from '../engine/GameCanvas';
+import { GameCanvas, type HudSnapshotState } from '../engine/GameCanvas';
 import type { SnapshotInterpolator } from '../engine/Interpolator';
+import type { ActiveFx, WorldDynamicState } from '../engine/Renderer';
+import type { GameActions } from '../net/gameActions';
 
 interface ElevatorLobbyProps {
   room: RoomSummaryState;
@@ -37,6 +41,14 @@ interface ElevatorLobbyProps {
   powerOutage: boolean;
   cctvCamerasActive: boolean;
   cctvState: CctvPrivateState;
+  rolePacket: PrivateRolePacket | null;
+  roleRevealOpen: boolean;
+  privateState: PlayerPrivateState | null;
+  hudState: HudSnapshotState;
+  worldRef: MutableRefObject<WorldDynamicState>;
+  fxRef: MutableRefObject<ActiveFx[]>;
+  glitchActive: boolean;
+  actions: GameActions;
   onSelectBot: (botId: ShiftBotId) => void;
   onUpdateSettings: (patch: Partial<HostSettings>) => void;
   onAddBot: () => void;
@@ -48,6 +60,7 @@ interface ElevatorLobbyProps {
   onOpenCctvDesk: () => void;
   onSwitchCctvCamera: (cameraId: string) => void;
   onCloseCctv: () => void;
+  onDismissRoleReveal: () => void;
 }
 
 export function ElevatorLobby({
@@ -57,6 +70,14 @@ export function ElevatorLobby({
   powerOutage,
   cctvCamerasActive,
   cctvState,
+  rolePacket,
+  roleRevealOpen,
+  privateState,
+  hudState,
+  worldRef,
+  fxRef,
+  glitchActive,
+  actions,
   onSelectBot,
   onUpdateSettings,
   onAddBot,
@@ -67,7 +88,8 @@ export function ElevatorLobby({
   onSendInput,
   onOpenCctvDesk,
   onSwitchCctvCamera,
-  onCloseCctv
+  onCloseCctv,
+  onDismissRoleReveal
 }: ElevatorLobbyProps) {
   const [copied, setCopied] = useState(false);
   const [currentRoomName, setCurrentRoomName] = useState(room.arena.name);
@@ -172,16 +194,29 @@ export function ElevatorLobby({
           <GameCanvas
             arena={room.arena}
             phase={room.phase}
+            outcome={room.outcome}
+            roomPlayers={room.players}
+            isHost={isHost}
             visionStyle={room.settings.visionStyle}
             powerOutage={powerOutage}
             cctvCamerasActive={cctvCamerasActive}
             cctvState={cctvState}
+            rolePacket={rolePacket}
+            roleRevealOpen={roleRevealOpen}
+            privateState={privateState}
+            hudState={hudState}
+            worldRef={worldRef}
+            fxRef={fxRef}
+            glitchActive={glitchActive}
             localPlayerId={localPlayerId}
             interpolator={interpolator}
+            actions={actions}
             onSendInput={onSendInput}
             onOpenCctvDesk={onOpenCctvDesk}
             onSwitchCctvCamera={onSwitchCctvCamera}
             onCloseCctv={onCloseCctv}
+            onDismissRoleReveal={onDismissRoleReveal}
+            onReturnToLobby={onReturnToLobby}
             onRoomNameChange={setCurrentRoomName}
           />
         </div>

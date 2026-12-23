@@ -1,12 +1,15 @@
 import type {
   CctvPrivateState,
   CctvSource,
+  FxEvent,
   HostSettings,
   JoinSuccessPayload,
   PlayerInputPacket,
+  PlayerPrivateState,
   PrivateRolePacket,
   RoomSnapshot,
   RoomSummaryState,
+  SabotageKind,
   ShiftBotId
 } from './types.js';
 
@@ -34,12 +37,24 @@ export interface ClientToServerEvents {
   'cctv:open': (payload: { source: CctvSource }, ack?: (res: ActionAck) => void) => void;
   'cctv:switchCamera': (payload: { cameraId: string }, ack?: (res: ActionAck) => void) => void;
   'cctv:close': (ack?: (res: ActionAck) => void) => void;
+  'action:q': (ack?: (res: ActionAck) => void) => void;
+  'action:primary': (ack?: (res: ActionAck) => void) => void;
+  'action:secondary': (ack?: (res: ActionAck) => void) => void;
+  'shaft:toggle': (ack?: (res: ActionAck) => void) => void;
+  'shaft:move': (payload: { toShaftId: string }, ack?: (res: ActionAck) => void) => void;
+  'task:start': (payload: { nodeId: string }, ack?: (res: ActionAck) => void) => void;
+  'task:complete': (payload: { nodeId: string; pin?: string }, ack?: (res: ActionAck) => void) => void;
+  'task:cancel': (ack?: (res: ActionAck) => void) => void;
+  'sabotage:trigger': (payload: { kind: SabotageKind; roomId?: string }, ack?: (res: ActionAck) => void) => void;
+  'sabotage:repair': (payload: { active: boolean }) => void;
 }
 
 export interface ServerToClientEvents {
   'room:state': (room: RoomSummaryState) => void;
   'game:snapshot': (snapshot: RoomSnapshot) => void;
   'game:privateRole': (packet: PrivateRolePacket) => void;
+  'game:privateState': (state: PlayerPrivateState) => void;
+  'game:fx': (fx: FxEvent) => void;
   'cctv:privateState': (state: CctvPrivateState) => void;
   'room:notice': (payload: { kind: 'info' | 'warn' | 'error'; message: string }) => void;
 }

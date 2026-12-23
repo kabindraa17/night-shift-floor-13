@@ -87,13 +87,24 @@ export const BASEMENT_B2_MAP: ArenaBlueprint = {
   ],
   taskNodes: [
     { id: 't_b2_keycard', taskType: 'keycard_swipe', roomId: 'dispatch_hub', x: 640, y: 455, label: 'Keycard Swipe' },
+    { id: 't_b2_cable_1', taskType: 'patch_wall_cables', roomId: 'cold_storage', x: 420, y: 330, step: 0, label: 'Cold Vault Cable Box' },
+    { id: 't_b2_cable_2', taskType: 'patch_wall_cables', roomId: 'evidence_darkroom', x: 1100, y: 330, step: 1, label: 'Darkroom Cable Box' },
+    { id: 't_b2_cable_3', taskType: 'patch_wall_cables', roomId: 'freight_elevator', x: 1100, y: 1080, step: 2, label: 'Freight Cable Box' },
     { id: 't_b2_shred', taskType: 'doc_shred', roomId: 'shredding_mail', x: 1350, y: 465, label: 'Shred Confidential Files' },
+    { id: 't_b2_espresso', taskType: 'espresso_cal', roomId: 'dispatch_hub', x: 1170, y: 460, label: 'Dispatch Coffee Station' },
+    { id: 't_b2_printer', taskType: 'printer_jam', roomId: 'shredding_mail', x: 1480, y: 720, label: 'Mail Room Printer' },
+    { id: 't_b2_thermo', taskType: 'ac_thermostat', roomId: 'boiler_fuse', x: 460, y: 720, label: 'Boiler Thermostat' },
     { id: 't_b2_mail', taskType: 'sort_mail', roomId: 'shredding_mail', x: 1350, y: 730, label: 'Sort Mail Intake' },
-    { id: 't_b2_fuse', taskType: 'fuse_align', roomId: 'boiler_fuse', x: 145, y: 590, label: 'Align Fuse Strip' },
-    { id: 't_b2_server', taskType: 'server_ping', roomId: 'server_closet', x: 1540, y: 200, label: 'Backup Server Ping' },
     { id: 't_b2_vent', taskType: 'clean_vent_filter', roomId: 'pump_hazmat', x: 470, y: 990, label: 'Clean Vent Filter' },
-    { id: 't_b2_backup', taskType: 'data_backup', roomId: 'evidence_darkroom', x: 740, y: 140, label: 'Archive Data Backup' },
-    { id: 't_b2_delivery', taskType: 'supply_delivery', roomId: 'cold_storage', x: 310, y: 145, label: 'Cold Vault Crate' }
+    { id: 't_b2_radar', taskType: 'align_radar', roomId: 'pump_hazmat', x: 760, y: 1080, label: 'Hazmat Radio Mast' },
+    { id: 't_b2_backup', taskType: 'data_backup', roomId: 'evidence_darkroom', x: 740, y: 140, step: 0, label: 'Download Archive Data' },
+    { id: 't_b2_upload', taskType: 'data_backup', roomId: 'server_closet', x: 1320, y: 330, step: 1, label: 'Upload to Backup Server' },
+    { id: 't_b2_pin_read', taskType: 'reboot_code', roomId: 'evidence_darkroom', x: 1150, y: 140, step: 0, label: 'Read Reboot PIN' },
+    { id: 't_b2_pin_enter', taskType: 'reboot_code', roomId: 'freight_elevator', x: 1500, y: 870, step: 1, label: 'Terminal B: Enter PIN' },
+    { id: 't_b2_delivery', taskType: 'supply_delivery', roomId: 'cold_storage', x: 310, y: 145, step: 0, label: 'Pick Up Cold Vault Crate' },
+    { id: 't_b2_dropoff', taskType: 'supply_delivery', roomId: 'freight_elevator', x: 1200, y: 900, step: 1, label: 'Freight Dropoff Dock' },
+    { id: 't_b2_fuse', taskType: 'fuse_align', roomId: 'boiler_fuse', x: 145, y: 590, label: 'Align Fuse Strip' },
+    { id: 't_b2_server', taskType: 'server_ping', roomId: 'server_closet', x: 1540, y: 200, label: 'Backup Server Ping' }
   ],
   sabotageNodes: [
     { id: 'sab_b2_power', kind: 'power', roomId: 'boiler_fuse', x: 155, y: 475, label: 'Power Breakers' },

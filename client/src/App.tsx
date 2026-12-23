@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CCTV_CONSTANTS,
+  EMPTY_SABOTAGE,
+  type ActionAck,
   type CctvPrivateState,
   type HostSettings,
   type PlayerInputPacket,
+  type PlayerPrivateState,
+  type PrivateRolePacket,
   type RoomSummaryState,
+  type SabotageKind,
   type ShiftBotId
 } from '@ns13/shared';
 import { ElevatorLobby } from './components/ElevatorLobby';
 import { LandingScreen } from './components/LandingScreen';
+import type { HudSnapshotState } from './engine/GameCanvas';
 import { SnapshotInterpolator } from './engine/Interpolator';
+import type { ActiveFx, WorldDynamicState } from './engine/Renderer';
+import type { GameActions } from './net/gameActions';
 import {
   clearSessionSeat,
   createGameSocket,
@@ -29,9 +37,25 @@ const INITIAL_CCTV_STATE: CctvPrivateState = {
   blackoutStatic: false
 };
 
+const INITIAL_WORLD: WorldDynamicState = {
+  bodies: [],
+  footprints: [],
+  lockdownWalls: [],
+  visualProofs: [],
+  sabotage: { ...EMPTY_SABOTAGE }
+};
+
+const INITIAL_HUD: HudSnapshotState = {
+  taskBarPct: 0,
+  sabotage: { ...EMPTY_SABOTAGE }
+};
+
 export default function App() {
   const socketRef = useRef<GameSocket | null>(null);
   const interpolator = useMemo(() => new SnapshotInterpolator(), []);
+  const worldRef = useRef<WorldDynamicState>({ ...INITIAL_WORLD });
+  const fxRef = useRef<ActiveFx[]>([]);
+  const lastHudJsonRef = useRef<string>(JSON.stringify(INITIAL_HUD));
 
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,6 +66,11 @@ export default function App() {
   const [powerOutage, setPowerOutage] = useState(false);
   const [cctvCamerasActive, setCctvCamerasActive] = useState(false);
   const [cctvState, setCctvState] = useState<CctvPrivateState>(INITIAL_CCTV_STATE);
+  const [rolePacket, setRolePacket] = useState<PrivateRolePacket | null>(null);
+  const [roleRevealOpen, setRoleRevealOpen] = useState(false);
+  const [privateState, setPrivateState] = useState<PlayerPrivateState | null>(null);
+  const [hudState, setHudState] = useState<HudSnapshotState>(INITIAL_HUD);
+  const [glitchActive, setGlitchActive] = useState(false);
 
   const initialRoomCode = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -54,6 +83,20 @@ export default function App() {
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
     window.setTimeout(() => setNotice(prev => (prev === msg ? null : prev)), 2800);
+  }, []);
+
+  const resetMatchClientState = useCallback(() => {
+    setCctvState(INITIAL_CCTV_STATE);
+    setRolePacket(null);
+    setRoleRevealOpen(false);
+    setPrivateState(null);
+    setHudState(INITIAL_HUD);
+    setPowerOutage(false);
+    setCctvCamerasActive(false);
+    setGlitchActive(false);
+    worldRef.current = { ...INITIAL_WORLD };
+    fxRef.current = [];
+    lastHudJsonRef.current = JSON.stringify(INITIAL_HUD);
   }, []);
 
   useEffect(() => {
@@ -86,11 +129,55 @@ export default function App() {
 
     socket.on('room:state', nextRoom => {
       setRoom(nextRoom);
+      if (nextRoom.phase === 'lobby') {
+        resetMatchClientState();
+      }
+    });
+
+    socket.on('game:privateRole', pkt => {
+      setRolePacket(pkt);
+      setRoleRevealOpen(true);
+    });
+
+    socket.on('game:privateState', nextPriv => {
+      setPrivateState(nextPriv);
+    });
+
+    socket.on('game:fx', fx => {
+      if (fx.kind === 'glitch') {
+        setGlitchActive(true);
+        window.setTimeout(() => setGlitchActive(false), 1000);
+      } else {
+        fxRef.current.push({ fx, startedAtMs: performance.now() });
+      }
     });
 
     socket.on('game:snapshot', snapshot => {
       setPowerOutage(snapshot.powerOutage);
       setCctvCamerasActive(snapshot.cctvCamerasActive);
+
+      worldRef.current = {
+        bodies: snapshot.bodies,
+        footprints: snapshot.footprints,
+        lockdownWalls: snapshot.lockdownWalls,
+        visualProofs: snapshot.visualProofs,
+        sabotage: snapshot.sabotage
+      };
+
+      const nextHud: HudSnapshotState = {
+        taskBarPct: Math.round(snapshot.taskBarPct * 100) / 100,
+        sabotage: {
+          ...snapshot.sabotage,
+          remainingSec: Math.ceil(snapshot.sabotage.remainingSec),
+          repairProgress: Math.round(snapshot.sabotage.repairProgress * 100) / 100
+        }
+      };
+      const json = JSON.stringify(nextHud);
+      if (json !== lastHudJsonRef.current) {
+        lastHudJsonRef.current = json;
+        setHudState(nextHud);
+      }
+
       if (localPlayerIdRef.current) {
         interpolator.pushSnapshot(snapshot, localPlayerIdRef.current, performance.now());
       }
@@ -108,7 +195,63 @@ export default function App() {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [interpolator, showNotice]);
+  }, [interpolator, showNotice, resetMatchClientState]);
+
+  const actions = useMemo<GameActions>(() => {
+    const notifyErr = (res: ActionAck) => {
+      if (!res.ok && res.error) showNotice(res.error);
+    };
+    return {
+      q: () => {
+        socketRef.current?.emit('action:q', notifyErr);
+      },
+      primary: () => {
+        socketRef.current?.emit('action:primary', notifyErr);
+      },
+      secondary: () => {
+        socketRef.current?.emit('action:secondary', notifyErr);
+      },
+      shaftToggle: () => {
+        socketRef.current?.emit('shaft:toggle', notifyErr);
+      },
+      shaftMove: (toShaftId: string) => {
+        socketRef.current?.emit('shaft:move', { toShaftId }, notifyErr);
+      },
+      taskStart: (nodeId: string) =>
+        new Promise<ActionAck>(resolve => {
+          const sock = socketRef.current;
+          if (!sock) {
+            resolve({ ok: false, error: 'Not connected.' });
+            return;
+          }
+          sock.emit('task:start', { nodeId }, res => {
+            notifyErr(res);
+            resolve(res);
+          });
+        }),
+      taskComplete: (nodeId: string, pin?: string) =>
+        new Promise<ActionAck>(resolve => {
+          const sock = socketRef.current;
+          if (!sock) {
+            resolve({ ok: false, error: 'Not connected.' });
+            return;
+          }
+          sock.emit('task:complete', { nodeId, pin }, res => {
+            if (!res.ok && res.error) showNotice(res.error);
+            resolve(res);
+          });
+        }),
+      taskCancel: () => {
+        socketRef.current?.emit('task:cancel');
+      },
+      sabotageTrigger: (kind: SabotageKind, roomId?: string) => {
+        socketRef.current?.emit('sabotage:trigger', { kind, roomId }, notifyErr);
+      },
+      sabotageRepair: (active: boolean) => {
+        socketRef.current?.emit('sabotage:repair', { active });
+      }
+    };
+  }, [showNotice]);
 
   const handleCreateRoom = useCallback(
     (playerName: string, botId: ShiftBotId) => {
@@ -123,7 +266,7 @@ export default function App() {
           return;
         }
         interpolator.reset();
-        setCctvState(INITIAL_CCTV_STATE);
+        resetMatchClientState();
         saveSessionSeat({
           roomCode: res.data.roomCode,
           playerId: res.data.playerId,
@@ -133,7 +276,7 @@ export default function App() {
         setRoom(res.data.room);
       });
     },
-    [interpolator]
+    [interpolator, resetMatchClientState]
   );
 
   const handleJoinRoom = useCallback(
@@ -149,7 +292,7 @@ export default function App() {
           return;
         }
         interpolator.reset();
-        setCctvState(INITIAL_CCTV_STATE);
+        resetMatchClientState();
         saveSessionSeat({
           roomCode: res.data.roomCode,
           playerId: res.data.playerId,
@@ -159,29 +302,35 @@ export default function App() {
         setRoom(res.data.room);
       });
     },
-    [interpolator]
+    [interpolator, resetMatchClientState]
   );
 
   const handleLeaveRoom = useCallback(() => {
     socketRef.current?.emit('room:leave');
     clearSessionSeat();
     interpolator.reset();
-    setCctvState(INITIAL_CCTV_STATE);
+    resetMatchClientState();
     setRoom(null);
     setLocalPlayerId(null);
-  }, [interpolator]);
+  }, [interpolator, resetMatchClientState]);
 
-  const handleSelectBot = useCallback((botId: ShiftBotId) => {
-    socketRef.current?.emit('lobby:selectBot', { botId }, res => {
-      if (!res.ok && res.error) showNotice(res.error);
-    });
-  }, [showNotice]);
+  const handleSelectBot = useCallback(
+    (botId: ShiftBotId) => {
+      socketRef.current?.emit('lobby:selectBot', { botId }, res => {
+        if (!res.ok && res.error) showNotice(res.error);
+      });
+    },
+    [showNotice]
+  );
 
-  const handleUpdateSettings = useCallback((patch: Partial<HostSettings>) => {
-    socketRef.current?.emit('lobby:updateSettings', patch, res => {
-      if (!res.ok && res.error) showNotice(res.error);
-    });
-  }, [showNotice]);
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<HostSettings>) => {
+      socketRef.current?.emit('lobby:updateSettings', patch, res => {
+        if (!res.ok && res.error) showNotice(res.error);
+      });
+    },
+    [showNotice]
+  );
 
   const handleAddBot = useCallback(() => {
     socketRef.current?.emit('lobby:addBot', res => {
@@ -213,11 +362,14 @@ export default function App() {
     });
   }, [showNotice]);
 
-  const handleSwitchCctvCamera = useCallback((cameraId: string) => {
-    socketRef.current?.emit('cctv:switchCamera', { cameraId }, res => {
-      if (!res.ok && res.error) showNotice(res.error);
-    });
-  }, [showNotice]);
+  const handleSwitchCctvCamera = useCallback(
+    (cameraId: string) => {
+      socketRef.current?.emit('cctv:switchCamera', { cameraId }, res => {
+        if (!res.ok && res.error) showNotice(res.error);
+      });
+    },
+    [showNotice]
+  );
 
   const handleCloseCctv = useCallback(() => {
     socketRef.current?.emit('cctv:close');
@@ -225,6 +377,10 @@ export default function App() {
 
   const handleSendInput = useCallback((packet: PlayerInputPacket) => {
     socketRef.current?.emit('player:input', packet);
+  }, []);
+
+  const handleDismissRoleReveal = useCallback(() => {
+    setRoleRevealOpen(false);
   }, []);
 
   return (
@@ -243,6 +399,14 @@ export default function App() {
           powerOutage={powerOutage}
           cctvCamerasActive={cctvCamerasActive}
           cctvState={cctvState}
+          rolePacket={rolePacket}
+          roleRevealOpen={roleRevealOpen}
+          privateState={privateState}
+          hudState={hudState}
+          worldRef={worldRef}
+          fxRef={fxRef}
+          glitchActive={glitchActive}
+          actions={actions}
           onSelectBot={handleSelectBot}
           onUpdateSettings={handleUpdateSettings}
           onAddBot={handleAddBot}
@@ -254,6 +418,7 @@ export default function App() {
           onOpenCctvDesk={handleOpenCctvDesk}
           onSwitchCctvCamera={handleSwitchCctvCamera}
           onCloseCctv={handleCloseCctv}
+          onDismissRoleReveal={handleDismissRoleReveal}
         />
       ) : (
         <LandingScreen

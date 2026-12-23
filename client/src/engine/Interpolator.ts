@@ -2,7 +2,8 @@ import {
   stepCircleMovement,
   type ArenaBlueprint,
   type PlayerPublicState,
-  type RoomSnapshot
+  type RoomSnapshot,
+  type WallSegment
 } from '@ns13/shared';
 
 export const INTERPOLATION_DELAY_MS = 100;
@@ -81,16 +82,19 @@ export class SnapshotInterpolator {
     moveY: number,
     aimAngle: number,
     dtSec: number,
-    arena: ArenaBlueprint
+    arena: ArenaBlueprint,
+    extraWalls?: readonly WallSegment[]
   ): void {
     if (!this.localPredicted) return;
+    const walls =
+      extraWalls && extraWalls.length > 0 ? [...arena.walls, ...extraWalls] : arena.walls;
     const next = stepCircleMovement(
       this.localPredicted.x,
       this.localPredicted.y,
       moveX,
       moveY,
       dtSec,
-      arena.walls,
+      walls,
       arena.width,
       arena.height
     );

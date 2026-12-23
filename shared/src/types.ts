@@ -59,13 +59,33 @@ export interface ShaftNode {
   linksTo: string[];
 }
 
+export type TaskType =
+  | 'keycard_swipe'
+  | 'patch_wall_cables'
+  | 'doc_shred'
+  | 'espresso_cal'
+  | 'printer_jam'
+  | 'ac_thermostat'
+  | 'sort_mail'
+  | 'clean_vent_filter'
+  | 'align_radar'
+  | 'data_backup'
+  | 'reboot_code'
+  | 'supply_delivery'
+  | 'fuse_align'
+  | 'server_ping'
+  | 'clinic_scan';
+
+export type TaskTier = 'common' | 'short' | 'long';
+
 export interface TaskNode {
   id: string;
-  taskType: string;
+  taskType: TaskType;
   roomId: string;
   x: number;
   y: number;
   label: string;
+  step?: number;
 }
 
 export interface SabotageNode {
@@ -237,6 +257,122 @@ export interface PlayerPublicState {
   watchingCctv: boolean;
   disguisedAsBotId: ShiftBotId | null;
   disguisedName: string | null;
+  inShaft: boolean;
+  shieldedForViewer: boolean;
+  allyForViewer: boolean;
+}
+
+export type SabotageKind = 'power' | 'meltdown' | 'lockdown';
+
+export interface SabotageState {
+  kind: SabotageKind | null;
+  remainingSec: number;
+  lockedRoomId: string | null;
+  meltdownA: boolean;
+  meltdownB: boolean;
+  repairProgress: number;
+}
+
+export const EMPTY_SABOTAGE: SabotageState = {
+  kind: null,
+  remainingSec: 0,
+  lockedRoomId: null,
+  meltdownA: false,
+  meltdownB: false,
+  repairProgress: 0
+};
+
+export interface DownedBody {
+  id: string;
+  victimId: string;
+  victimBotId: ShiftBotId;
+  victimName: string;
+  x: number;
+  y: number;
+}
+
+export interface Footprint {
+  x: number;
+  y: number;
+  angle: number;
+  ageSec: number;
+}
+
+export interface VisualProofFx {
+  nodeId: string;
+  roomId: string;
+  kind: 'fuse' | 'server' | 'scan';
+  remainingSec: number;
+}
+
+export interface FxEvent {
+  kind: 'clang' | 'stun' | 'takedown' | 'glitch' | 'alert_beep' | 'sweep';
+  x: number;
+  y: number;
+}
+
+export interface IntelEntry {
+  id: string;
+  atSec: number;
+  kind: 'forensics' | 'audit' | 'shield_alert' | 'stun' | 'leak' | 'system';
+  text: string;
+  tone: 'info' | 'good' | 'bad';
+}
+
+export interface AssignedTaskView {
+  taskType: TaskType;
+  name: string;
+  tier: TaskTier;
+  steps: number;
+  stepIndex: number;
+  completed: boolean;
+  nextNodeId: string | null;
+  nextNodeLabel: string | null;
+  nextRoomId: string | null;
+  pin: string | null;
+  fake: boolean;
+}
+
+export interface PlayerPrivateState {
+  role: RoleId;
+  faction: Faction;
+  alive: boolean;
+  fellowAntagonistIds: string[];
+  takedownCooldownSec: number | null;
+  primaryCooldownSec: number;
+  primaryCharges: number | null;
+  primaryActiveSec: number;
+  secondaryCooldownSec: number;
+  secondaryCharges: number | null;
+  stunShotAvailable: boolean;
+  shieldedPlayerId: string | null;
+  leakTaggedIds: string[];
+  leakTagTarget: number;
+  inShaftId: string | null;
+  shaftLinks: string[];
+  sabotageCooldownSec: number | null;
+  activeTaskNodeId: string | null;
+  tasks: AssignedTaskView[];
+  intel: IntelEntry[];
+}
+
+export type MatchWinner =
+  | 'protagonists'
+  | 'antagonists'
+  | 'scapegoat'
+  | 'whistleblower'
+  | 'rogue_agent';
+
+export interface MatchOutcome {
+  winner: MatchWinner;
+  reason: string;
+  winnerIds: string[];
+  roleReveal: Array<{
+    playerId: string;
+    name: string;
+    botId: ShiftBotId;
+    role: RoleId;
+  }>;
 }
 
 export type CctvSource = 'desk' | 'portable';
@@ -267,6 +403,12 @@ export interface RoomSnapshot {
   phase: RoomPhase;
   powerOutage: boolean;
   cctvCamerasActive: boolean;
+  taskBarPct: number;
+  sabotage: SabotageState;
+  bodies: DownedBody[];
+  footprints: Footprint[];
+  lockdownWalls: WallSegment[];
+  visualProofs: VisualProofFx[];
   players: PlayerPublicState[];
 }
 
@@ -277,6 +419,7 @@ export interface RoomSummaryState {
   settings: HostSettings;
   players: PlayerPublicState[];
   arena: ArenaBlueprint;
+  outcome: MatchOutcome | null;
 }
 
 export interface PrivateRolePacket {

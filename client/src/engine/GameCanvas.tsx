@@ -1,48 +1,94 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
-  CCTV_CONSTANTS,
+  ROLE_SPECS,
   SERVER_TICK_MS,
   type ArenaBlueprint,
   type CctvPrivateState,
+  type MatchOutcome,
   type PlayerInputPacket,
+  type PlayerPrivateState,
+  type PlayerPublicState,
+  type PrivateRolePacket,
   type RoomPhase,
+  type SabotageState,
   type Vec2,
   type VisionStyleOption
 } from '@ns13/shared';
+import { AbilityHud } from '../components/AbilityHud';
 import { CctvHud } from '../components/CctvHud';
+import { IntelFeed } from '../components/IntelFeed';
+import { MatchOutcomeOverlay } from '../components/MatchOutcomeOverlay';
 import { Minimap } from '../components/Minimap';
+import { RoleRevealOverlay } from '../components/RoleRevealOverlay';
+import { SabotageBanner } from '../components/SabotageBanner';
+import { SabotageMenu } from '../components/SabotageMenu';
+import { TaskListPanel } from '../components/TaskListPanel';
+import { TaskModal } from '../components/tasks/TaskModal';
+import type { GameActions } from '../net/gameActions';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
-import { GameRenderer } from './Renderer';
+import { computeInteraction } from './interactions';
+import { GameRenderer, type ActiveFx, type WorldDynamicState } from './Renderer';
+
+export interface HudSnapshotState {
+  taskBarPct: number;
+  sabotage: SabotageState;
+}
 
 interface GameCanvasProps {
   arena: ArenaBlueprint;
   phase: RoomPhase;
+  outcome: MatchOutcome | null;
+  roomPlayers: PlayerPublicState[];
+  isHost: boolean;
   visionStyle: VisionStyleOption;
   powerOutage: boolean;
   cctvCamerasActive: boolean;
   cctvState: CctvPrivateState;
+  rolePacket: PrivateRolePacket | null;
+  roleRevealOpen: boolean;
+  privateState: PlayerPrivateState | null;
+  hudState: HudSnapshotState;
+  worldRef: MutableRefObject<WorldDynamicState>;
+  fxRef: MutableRefObject<ActiveFx[]>;
+  glitchActive: boolean;
   localPlayerId: string;
   interpolator: SnapshotInterpolator;
+  actions: GameActions;
   onSendInput: (packet: PlayerInputPacket) => void;
   onOpenCctvDesk: () => void;
   onSwitchCctvCamera: (cameraId: string) => void;
   onCloseCctv: () => void;
+  onDismissRoleReveal: () => void;
+  onReturnToLobby: () => void;
   onRoomNameChange?: (roomName: string) => void;
 }
 
 export function GameCanvas({
   arena,
   phase,
+  outcome,
+  roomPlayers,
+  isHost,
   visionStyle,
   powerOutage,
   cctvCamerasActive,
   cctvState,
+  rolePacket,
+  roleRevealOpen,
+  privateState,
+  hudState,
+  worldRef,
+  fxRef,
+  glitchActive,
   localPlayerId,
   interpolator,
+  actions,
   onSendInput,
   onOpenCctvDesk,
   onSwitchCctvCamera,
   onCloseCctv,
+  onDismissRoleReveal,
+  onReturnToLobby,
   onRoomNameChange
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -51,15 +97,22 @@ export function GameCanvas({
   const mouseWorldRef = useRef<Vec2>({ x: arena.width / 2, y: arena.height / 2 });
   const cameraRef = useRef<Vec2>({ x: arena.width / 2, y: arena.height / 2 });
   const seqRef = useRef(0);
-  const localPosRef = useRef<Vec2 | null>(null);
+  const localPlayerRef = useRef<RenderedPlayer | undefined>(undefined);
   const aimAngleRef = useRef(0);
   const lastRoomNameRef = useRef('');
+  const repairingKeyRef = useRef(false);
 
   const [minimapOpen, setMinimapOpen] = useState(phase === 'playing');
   const [minimapPos, setMinimapPos] = useState<Vec2 | null>(null);
   const [minimapAim, setMinimapAim] = useState(0);
+  const [sabotageMenuOpen, setSabotageMenuOpen] = useState(false);
 
-  // Latest props ref for keyboard listener without re-binding RAF loop
+  const activeTaskNodeId = privateState?.activeTaskNodeId ?? null;
+  const activeTask = useMemo(() => {
+    if (!privateState || !activeTaskNodeId) return null;
+    return privateState.tasks.find(t => !t.completed && t.nextNodeId === activeTaskNodeId) ?? null;
+  }, [privateState, activeTaskNodeId]);
+
   const propsRef = useRef({
     arena,
     phase,
@@ -67,6 +120,9 @@ export function GameCanvas({
     powerOutage,
     cctvCamerasActive,
     cctvState,
+    privateState,
+    sabotageMenuOpen,
+    actions,
     onOpenCctvDesk,
     onSwitchCctvCamera,
     onCloseCctv,
@@ -79,6 +135,9 @@ export function GameCanvas({
     powerOutage,
     cctvCamerasActive,
     cctvState,
+    privateState,
+    sabotageMenuOpen,
+    actions,
     onOpenCctvDesk,
     onSwitchCctvCamera,
     onCloseCctv,
@@ -87,7 +146,23 @@ export function GameCanvas({
 
   useEffect(() => {
     setMinimapOpen(phase === 'playing');
-  }, [phase]);
+    if (phase !== 'playing') {
+      setSabotageMenuOpen(false);
+      if (repairingKeyRef.current) {
+        repairingKeyRef.current = false;
+        actions.sabotageRepair(false);
+      }
+    }
+  }, [phase, actions]);
+
+  const handleTaskComplete = useCallback(
+    (nodeId: string, pin?: string) => actions.taskComplete(nodeId, pin),
+    [actions]
+  );
+
+  const handleTaskCancel = useCallback(() => {
+    actions.taskCancel();
+  }, [actions]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -95,42 +170,106 @@ export function GameCanvas({
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
         return;
       }
-      keysRef.current.add(e.code);
 
       const cur = propsRef.current;
+
+      if (e.code === 'Tab' && cur.phase === 'playing') {
+        e.preventDefault();
+        if (!e.repeat && cur.privateState && ROLE_SPECS[cur.privateState.role].canSabotage && cur.privateState.alive) {
+          setSabotageMenuOpen(prev => !prev);
+        }
+        return;
+      }
+
+      keysRef.current.add(e.code);
+
       if (e.code === 'KeyM' && !e.repeat) {
         setMinimapOpen(prev => !prev);
         return;
       }
-      if (e.code === 'Escape' && cur.cctvState.active) {
-        cur.onCloseCctv();
-        return;
-      }
-      if (e.code === 'KeyE' && !e.repeat && cur.phase === 'playing') {
+
+      if (e.code === 'Escape') {
+        if (cur.sabotageMenuOpen) {
+          setSabotageMenuOpen(false);
+          return;
+        }
         if (cur.cctvState.active) {
           cur.onCloseCctv();
-        } else if (cur.arena.cctvDeskPos && localPosRef.current) {
-          const dist = Math.hypot(
-            localPosRef.current.x - cur.arena.cctvDeskPos.x,
-            localPosRef.current.y - cur.arena.cctvDeskPos.y
-          );
-          if (dist <= CCTV_CONSTANTS.DESK_INTERACT_RADIUS) {
-            cur.onOpenCctvDesk();
+          return;
+        }
+      }
+
+      if (cur.phase !== 'playing') return;
+
+      // Active task modal blocks other hotkeys
+      if (cur.privateState?.activeTaskNodeId) return;
+
+      // Number keys: CCTV cameras (1-4) OR Shaft links (1-3)
+      if (!e.repeat) {
+        const idx =
+          e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : e.code === 'Digit4' ? 3 : -1;
+        if (idx >= 0) {
+          if (cur.cctvState.active && cur.arena.cctvCameras[idx]) {
+            cur.onSwitchCctvCamera(cur.arena.cctvCameras[idx].id);
+            return;
           }
+          if (cur.privateState?.inShaftId && cur.privateState.shaftLinks[idx]) {
+            cur.actions.shaftMove(cur.privateState.shaftLinks[idx]);
+            return;
+          }
+        }
+      }
+
+      if (e.code === 'KeyE' && !e.repeat) {
+        const inter = computeInteraction(
+          localPlayerRef.current,
+          cur.arena,
+          cur.privateState,
+          worldRef.current.sabotage,
+          cur.cctvState
+        );
+        if (!inter) return;
+        if (inter.kind === 'cctv_close') {
+          cur.onCloseCctv();
+        } else if (inter.kind === 'repair') {
+          repairingKeyRef.current = true;
+          cur.actions.sabotageRepair(true);
+        } else if (inter.kind === 'task' && inter.nodeId) {
+          void cur.actions.taskStart(inter.nodeId);
+        } else if (inter.kind === 'cctv_desk') {
+          cur.onOpenCctvDesk();
         }
         return;
       }
-      if (cur.cctvState.active && !e.repeat) {
-        const idx =
-          e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : e.code === 'Digit4' ? 3 : -1;
-        if (idx >= 0 && cur.arena.cctvCameras[idx]) {
-          cur.onSwitchCctvCamera(cur.arena.cctvCameras[idx].id);
-        }
+
+      if (e.repeat) return;
+
+      if (e.code === 'KeyQ') {
+        cur.actions.q();
+      } else if (e.code === 'KeyF') {
+        cur.actions.primary();
+      } else if (e.code === 'KeyG') {
+        cur.actions.secondary();
+      } else if (e.code === 'KeyV') {
+        cur.actions.shaftToggle();
       }
     };
 
-    const onKeyUp = (e: KeyboardEvent) => keysRef.current.delete(e.code);
-    const onBlur = () => keysRef.current.clear();
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.code);
+      if (e.code === 'KeyE' && repairingKeyRef.current) {
+        repairingKeyRef.current = false;
+        propsRef.current.actions.sabotageRepair(false);
+      }
+    };
+
+    const onBlur = () => {
+      keysRef.current.clear();
+      if (repairingKeyRef.current) {
+        repairingKeyRef.current = false;
+        propsRef.current.actions.sabotageRepair(false);
+      }
+    };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -140,7 +279,7 @@ export function GameCanvas({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, []);
+  }, [worldRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -149,7 +288,16 @@ export function GameCanvas({
     if (!ctx) return;
 
     const getMoveVec = () => {
-      if (propsRef.current.cctvState.active) return { mx: 0, my: 0 };
+      const cur = propsRef.current;
+      if (
+        cur.cctvState.active ||
+        Boolean(cur.privateState?.inShaftId) ||
+        Boolean(cur.privateState?.activeTaskNodeId) ||
+        cur.sabotageMenuOpen ||
+        cur.phase === 'ended'
+      ) {
+        return { mx: 0, my: 0 };
+      }
       const k = keysRef.current;
       let mx = 0;
       let my = 0;
@@ -165,7 +313,6 @@ export function GameCanvas({
       return Math.atan2(mouseWorldRef.current.y - localPlayer.y, mouseWorldRef.current.x - localPlayer.x);
     };
 
-    // 20Hz input loop synced to authoritative server tick
     const inputTimer = window.setInterval(() => {
       const { mx, my } = getMoveVec();
       seqRef.current += 1;
@@ -177,10 +324,9 @@ export function GameCanvas({
       });
     }, SERVER_TICK_MS);
 
-    // 10Hz minimap React state sync
     const minimapTimer = window.setInterval(() => {
-      if (localPosRef.current) {
-        setMinimapPos({ x: localPosRef.current.x, y: localPosRef.current.y });
+      if (localPlayerRef.current) {
+        setMinimapPos({ x: localPlayerRef.current.x, y: localPlayerRef.current.y });
         setMinimapAim(aimAngleRef.current);
       }
     }, 100);
@@ -207,13 +353,19 @@ export function GameCanvas({
       const localBefore = sampledBefore.find(p => p.isLocal);
       aimAngleRef.current = getAimAngle(localBefore);
 
-      interpolator.predictLocal(mx, my, aimAngleRef.current, dtSec, cur.arena);
+      interpolator.predictLocal(
+        mx,
+        my,
+        aimAngleRef.current,
+        dtSec,
+        cur.arena,
+        worldRef.current.lockdownWalls
+      );
       const players = interpolator.samplePlayers(localPlayerId, nowMs);
       const local = players.find(p => p.isLocal);
+      localPlayerRef.current = local;
 
       if (local) {
-        localPosRef.current = { x: local.x, y: local.y };
-        // Track current room name for HUD
         const foundRoom = cur.arena.rooms.find(
           r => local.x >= r.x && local.x <= r.x + r.width && local.y >= r.y && local.y <= r.y + r.height
         );
@@ -224,7 +376,6 @@ export function GameCanvas({
         }
       }
 
-      // Camera target: watched CCTV camera OR local player
       const watchedCam =
         cur.cctvState.active && cur.cctvState.activeCameraId
           ? cur.arena.cctvCameras.find(c => c.id === cur.cctvState.activeCameraId)
@@ -236,6 +387,16 @@ export function GameCanvas({
       cameraRef.current.x += (camTargetX - cameraRef.current.x) * Math.min(1, dtSec * 11);
       cameraRef.current.y += (camTargetY - cameraRef.current.y) * Math.min(1, dtSec * 11);
 
+      const interaction =
+        cur.phase === 'playing'
+          ? computeInteraction(local, cur.arena, cur.privateState, worldRef.current.sabotage, cur.cctvState)
+          : null;
+
+      // Trim expired FX bursts
+      if (fxRef.current.length > 0) {
+        fxRef.current = fxRef.current.filter(item => nowMs - item.startedAtMs <= 1000);
+      }
+
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       renderer.render({
         ctx,
@@ -244,10 +405,15 @@ export function GameCanvas({
         cameraX: cameraRef.current.x,
         cameraY: cameraRef.current.y,
         timeSec: nowMs / 1000,
+        nowMs,
         arena: cur.arena,
         phase: cur.phase,
         players,
         localPlayer: local,
+        privateState: cur.privateState,
+        world: worldRef.current,
+        interaction,
+        fxList: fxRef.current,
         visionStyle: cur.visionStyle,
         powerOutage: cur.powerOutage,
         cctvCamerasActive: cur.cctvCamerasActive,
@@ -276,24 +442,60 @@ export function GameCanvas({
       cancelAnimationFrame(rafId);
       canvas.removeEventListener('pointermove', onPointerMove);
     };
-  }, [localPlayerId, interpolator, renderer, onSendInput]);
+  }, [localPlayerId, interpolator, renderer, onSendInput, worldRef, fxRef]);
 
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full overflow-hidden rounded-xl">
       <canvas
         ref={canvasRef}
         className="h-full w-full cursor-crosshair rounded-xl border border-night-border bg-[#070A12]"
       />
 
       {phase === 'playing' && (
-        <Minimap
-          open={minimapOpen}
-          arena={arena}
-          playerPos={minimapPos}
-          aimAngle={minimapAim}
-          cctvCamerasActive={cctvCamerasActive}
-          onToggle={() => setMinimapOpen(prev => !prev)}
-        />
+        <>
+          <TaskListPanel
+            arena={arena}
+            privateState={privateState}
+            taskBarPct={hudState.taskBarPct}
+          />
+
+          <SabotageBanner arena={arena} sabotage={hudState.sabotage} />
+
+          <Minimap
+            open={minimapOpen}
+            arena={arena}
+            playerPos={minimapPos}
+            aimAngle={minimapAim}
+            cctvCamerasActive={cctvCamerasActive}
+            onToggle={() => setMinimapOpen(prev => !prev)}
+          />
+
+          <IntelFeed intel={privateState?.intel ?? []} />
+
+          <AbilityHud
+            arena={arena}
+            privateState={privateState}
+            cctvState={cctvState}
+            actions={actions}
+            onToggleSabotageMenu={() => setSabotageMenuOpen(prev => !prev)}
+          />
+
+          <SabotageMenu
+            open={sabotageMenuOpen}
+            arena={arena}
+            cooldownSec={privateState?.sabotageCooldownSec ?? 0}
+            activeSabotage={hudState.sabotage.kind}
+            onTrigger={actions.sabotageTrigger}
+            onClose={() => setSabotageMenuOpen(false)}
+          />
+
+          <TaskModal
+            task={activeTask}
+            nodeId={activeTaskNodeId}
+            onComplete={handleTaskComplete}
+            onCancel={handleTaskCancel}
+          />
+        </>
       )}
 
       <CctvHud
@@ -303,8 +505,28 @@ export function GameCanvas({
         onClose={onCloseCctv}
       />
 
+      <RoleRevealOverlay
+        rolePacket={rolePacket}
+        players={roomPlayers}
+        visible={phase === 'playing' && roleRevealOpen}
+        onDismiss={onDismissRoleReveal}
+      />
+
+      {phase === 'ended' && (
+        <MatchOutcomeOverlay
+          outcome={outcome}
+          isHost={isHost}
+          onReturnToLobby={onReturnToLobby}
+        />
+      )}
+
+      {glitchActive && (
+        <div className="ns13-glitch-overlay pointer-events-none fixed inset-0 z-50" />
+      )}
+
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-lg bg-[#0B0F19]/80 px-2.5 py-1 font-mono text-[10.5px] text-slate-400">
-        WASD: Move · Mouse: Aim{phase === 'playing' ? ' · E: CCTV · M: Map' : ''}
+        WASD: Move · Mouse: Aim
+        {phase === 'playing' ? ' · E: Interact · Q/F/G/V: Powers · Tab: Sabotage · M: Map' : ''}
       </div>
     </div>
   );

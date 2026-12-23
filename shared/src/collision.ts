@@ -172,3 +172,79 @@ export function castLightRay(
     y: oy + dirY * best
   };
 }
+
+function segmentsIntersect(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): boolean {
+  const denom = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (Math.abs(denom) < 1e-9) return false;
+  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / denom;
+  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / denom;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const vx = x2 - x1;
+  const vy = y2 - y1;
+  const lenSq = vx * vx + vy * vy;
+  const t = lenSq > 1e-8 ? Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / lenSq)) : 0;
+  return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
+}
+
+/**
+ * Returns minimum distance between segment AB and any wall segment (0 if intersecting).
+ */
+export function segmentClearance(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  walls: readonly WallSegment[]
+): number {
+  let minDist = Infinity;
+  for (let i = 0; i < walls.length; i++) {
+    const w = walls[i];
+    if (segmentsIntersect(ax, ay, bx, by, w.x1, w.y1, w.x2, w.y2)) {
+      return 0;
+    }
+    const d1 = pointToSegmentDist(ax, ay, w.x1, w.y1, w.x2, w.y2);
+    const d2 = pointToSegmentDist(bx, by, w.x1, w.y1, w.x2, w.y2);
+    const d3 = pointToSegmentDist(w.x1, w.y1, ax, ay, bx, by);
+    const d4 = pointToSegmentDist(w.x2, w.y2, ax, ay, bx, by);
+    const d = Math.min(d1, d2, d3, d4);
+    if (d < minDist) minDist = d;
+  }
+  return minDist;
+}
+
+/**
+ * Checks line-of-sight from A to B against SOLID walls only (GLASS is transparent).
+ */
+export function hasLineOfSight(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  walls: readonly WallSegment[]
+): boolean {
+  const dist = Math.hypot(bx - ax, by - ay);
+  if (dist < 1e-4) return true;
+  const angle = Math.atan2(by - ay, bx - ax);
+  const hit = castLightRay(ax, ay, angle, dist, walls);
+  const hitDist = Math.hypot(hit.x - ax, hit.y - ay);
+  return hitDist >= dist - 1;
+}

@@ -3,81 +3,66 @@ import {
   CCTV_CONSTANTS,
   DEFAULT_HOST_SETTINGS,
   ELEVATOR_LOBBY_ARENA,
+  EMPTY_SABOTAGE,
+  POWER_CONSTANTS,
+  ROLE_SPECS,
   SHIFT_BOTS,
   getPlayableArena,
+  leakTagTargetFor,
+  roleCanTakedown,
   stepCircleMovement,
-  type ArenaBlueprint,
+  type ActionAck,
   type CctvPrivateState,
   type CctvSource,
   type HostSettings,
   type JoinSuccessPayload,
+  type MatchOutcome,
   type PlayerInputPacket,
+  type PlayerPrivateState,
   type PlayerPublicState,
-  type RoomPhase,
+  type PrivateRolePacket,
+  type RoleId,
   type RoomSnapshot,
   type RoomSummaryState,
-  type ShiftBotId
+  type SabotageKind,
+  type ShiftBotId,
+  type TaskType
 } from '@ns13/shared';
+import { createBotBrain, tickBots } from './BotController.js';
+import {
+  initRoleStateForMatch,
+  moveShaft,
+  toggleShaft,
+  usePrimary,
+  useQ,
+  useSecondary
+} from './PowerEngine.js';
+import { assignRoles, assignTasks, buildSingleAssignedTask } from './RoleAssigner.js';
+import { clearSabotage, tickSabotage, triggerSabotage } from './SabotageEngine.js';
+import type {
+  ManagedRoom,
+  RoomBroadcaster,
+  RoomDebugState,
+  ServerPlayer
+} from './serverTypes.js';
+import {
+  cancelTask,
+  completeTask,
+  computeTaskBar,
+  startTask,
+  tickAutoCancelTasks,
+  toAssignedTaskView
+} from './TaskEngine.js';
+import { evaluateWinCondition } from './WinChecker.js';
+
+export type { RoomBroadcaster, RoomDebugState };
 
 export const MIN_PLAYERS = 6;
 export const MAX_PLAYERS = 12;
 export const RECONNECT_GRACE_MS = 30_000;
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-interface BotWanderState {
-  waypointId: string | null;
-  targetX: number;
-  targetY: number;
-  pauseSec: number;
-}
-
-interface ServerPlayer {
-  id: string;
-  socketId: string | null;
-  reconnectToken: string;
-  disconnectTimer: ReturnType<typeof setTimeout> | null;
-  name: string;
-  botId: ShiftBotId;
-  isBot: boolean;
-  connected: boolean;
-  alive: boolean;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  aimAngle: number;
-  moveX: number;
-  moveY: number;
-  lastSeq: number;
-  watchingCctv: boolean;
-  cctvSource: CctvSource | null;
-  cctvCameraId: string | null;
-  cctvRemainingSec: number;
-  cctvDeskCooldownSec: number;
-  cctvPortableCooldownSec: number;
-  disguisedAsBotId: ShiftBotId | null;
-  disguisedName: string | null;
-  wander: BotWanderState | null;
-}
-
-interface ManagedRoom {
-  code: string;
-  phase: RoomPhase;
-  hostId: string;
-  settings: HostSettings;
-  arena: ArenaBlueprint;
-  powerOutage: boolean;
-  tick: number;
-  players: Map<string, ServerPlayer>;
-}
-
-export interface RoomBroadcaster {
-  emitRoomState: (roomCode: string, state: RoomSummaryState) => void;
-  emitSnapshot: (roomCode: string, snapshot: RoomSnapshot) => void;
-  emitNotice: (roomCode: string, kind: 'info' | 'warn' | 'error', message: string) => void;
-  emitCctvState: (socketId: string, state: CctvPrivateState) => void;
-}
+const MAX_FOOTPRINTS = 400;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
@@ -131,7 +116,7 @@ export class RoomManager {
     return { x: pt.x, y: pt.y };
   }
 
-  private toPublicPlayer(room: ManagedRoom, p: ServerPlayer): PlayerPublicState {
+  private toSummaryPlayer(room: ManagedRoom, p: ServerPlayer): PlayerPublicState {
     return {
       id: p.id,
       name: p.name,
@@ -139,22 +124,25 @@ export class RoomManager {
       isBot: p.isBot,
       isHost: p.id === room.hostId,
       connected: p.connected,
-      alive: p.alive,
+      alive: room.phase === 'ended' ? p.alive : true,
       x: Math.round(p.x * 10) / 10,
       y: Math.round(p.y * 10) / 10,
       vx: Math.round(p.vx * 10) / 10,
       vy: Math.round(p.vy * 10) / 10,
       aimAngle: Math.round(p.aimAngle * 1000) / 1000,
       watchingCctv: p.watchingCctv,
-      disguisedAsBotId: p.disguisedAsBotId,
-      disguisedName: p.disguisedName
+      disguisedAsBotId: null,
+      disguisedName: null,
+      inShaft: false,
+      shieldedForViewer: false,
+      allyForViewer: false
     };
   }
 
   private buildRoomSummary(room: ManagedRoom): RoomSummaryState {
     const players: PlayerPublicState[] = [];
     for (const p of room.players.values()) {
-      players.push(this.toPublicPlayer(room, p));
+      players.push(this.toSummaryPlayer(room, p));
     }
     return {
       code: room.code,
@@ -162,8 +150,73 @@ export class RoomManager {
       hostId: room.hostId,
       settings: { ...room.settings },
       players,
-      arena: room.arena
+      arena: room.arena,
+      outcome: room.outcome
     };
+  }
+
+  private buildPrivateRolePacket(room: ManagedRoom, p: ServerPlayer): PrivateRolePacket {
+    const fellowAntagonistIds: string[] = [];
+    if (p.faction === 'antagonist') {
+      for (const other of room.players.values()) {
+        if (other.id !== p.id && other.faction === 'antagonist') {
+          fellowAntagonistIds.push(other.id);
+        }
+      }
+    }
+    return {
+      role: p.role,
+      faction: p.faction,
+      fellowAntagonistIds
+    };
+  }
+
+  private buildPrivateState(room: ManagedRoom, p: ServerPlayer): PlayerPrivateState {
+    const rolePacket = this.buildPrivateRolePacket(room, p);
+    const currentShaft = p.inShaftId
+      ? room.arena.shafts.find(s => s.id === p.inShaftId)
+      : undefined;
+
+    return {
+      role: p.role,
+      faction: p.faction,
+      alive: p.alive,
+      fellowAntagonistIds: rolePacket.fellowAntagonistIds,
+      takedownCooldownSec: roleCanTakedown(p.role) ? Math.round(p.takedownCooldownSec * 10) / 10 : null,
+      primaryCooldownSec: Math.round(p.primaryCooldownSec * 10) / 10,
+      primaryCharges: p.primaryCharges,
+      primaryActiveSec: Math.round(p.disguiseRemainingSec * 10) / 10,
+      secondaryCooldownSec: Math.round(p.secondaryCooldownSec * 10) / 10,
+      secondaryCharges: p.secondaryCharges,
+      stunShotAvailable: p.stunShotAvailable,
+      shieldedPlayerId: p.role === 'medic' ? p.shieldTargetId : null,
+      leakTaggedIds: p.role === 'whistleblower' ? [...p.leakTags] : [],
+      leakTagTarget: room.leakTagTarget,
+      inShaftId: p.inShaftId,
+      shaftLinks: currentShaft ? [...currentShaft.linksTo] : [],
+      sabotageCooldownSec: ROLE_SPECS[p.role].canSabotage
+        ? Math.round(
+            Math.max(
+              room.sabotageCooldownSec,
+              Math.max(0, 15 - room.elapsedSec)
+            ) * 10
+          ) / 10
+        : null,
+      activeTaskNodeId: p.activeTask?.nodeId ?? null,
+      tasks: p.tasks.map(t => toAssignedTaskView(room, t)),
+      intel: p.intel
+    };
+  }
+
+  private emitPrivateRole(room: ManagedRoom, p: ServerPlayer): void {
+    if (!p.socketId || p.isBot) return;
+    this.broadcaster.emitPrivateRole(p.socketId, this.buildPrivateRolePacket(room, p));
+  }
+
+  private emitPrivateState(room: ManagedRoom, p: ServerPlayer): void {
+    if (!p.socketId || p.isBot) return;
+    this.broadcaster.emitPrivateState(p.socketId, this.buildPrivateState(room, p));
+    p.privateDirty = false;
   }
 
   private buildCctvState(room: ManagedRoom, p: ServerPlayer): CctvPrivateState {
@@ -192,6 +245,177 @@ export class RoomManager {
     this.broadcaster.emitRoomState(room.code, this.buildRoomSummary(room));
   }
 
+  private flushOutbox(room: ManagedRoom): void {
+    while (room.outbox.notices.length > 0) {
+      const n = room.outbox.notices.shift();
+      if (n) this.broadcaster.emitNotice(room.code, n.kind, n.message);
+    }
+
+    while (room.outbox.fx.length > 0) {
+      const item = room.outbox.fx.shift();
+      if (!item) continue;
+      if (item.playerIds === 'all') {
+        for (const p of room.players.values()) {
+          if (p.socketId && !p.isBot) {
+            this.broadcaster.emitFx(p.socketId, item.fx);
+          }
+        }
+      } else {
+        for (const pid of item.playerIds) {
+          const p = room.players.get(pid);
+          if (p?.socketId && !p.isBot) {
+            this.broadcaster.emitFx(p.socketId, item.fx);
+          }
+        }
+      }
+    }
+
+    for (const p of room.players.values()) {
+      if (p.privateDirty && p.socketId && !p.isBot) {
+        this.emitPrivateState(room, p);
+      }
+    }
+  }
+
+  private applyMatchEnd(room: ManagedRoom, outcome: MatchOutcome): void {
+    room.phase = 'ended';
+    room.outcome = outcome;
+    clearSabotage(room);
+
+    for (const p of room.players.values()) {
+      p.activeTask = null;
+      p.moveX = 0;
+      p.moveY = 0;
+      p.vx = 0;
+      p.vy = 0;
+      if (p.watchingCctv) {
+        this.stopPlayerCctv(room, p, false);
+      }
+      p.privateDirty = true;
+    }
+
+    this.flushOutbox(room);
+    this.broadcastState(room);
+    this.broadcaster.emitNotice(room.code, 'info', outcome.reason);
+  }
+
+  private checkWin(room: ManagedRoom): boolean {
+    if (room.phase !== 'playing') return false;
+    const outcome = evaluateWinCondition(room);
+    if (!outcome) return false;
+    this.applyMatchEnd(room, outcome);
+    return true;
+  }
+
+  private buildSnapshotFor(
+    room: ManagedRoom,
+    viewer: ServerPlayer,
+    now: number,
+    cctvCamerasActive: boolean,
+    taskBarPct: number
+  ): RoomSnapshot {
+    const isPlaying = room.phase === 'playing';
+    const players: PlayerPublicState[] = [];
+
+    for (const p of room.players.values()) {
+      if (isPlaying) {
+        const isSelf = p.id === viewer.id;
+        if (!isSelf) {
+          if (p.inShaftId) continue;
+          if (!p.alive && viewer.alive) continue;
+        }
+      }
+
+      const isSelf = p.id === viewer.id;
+      const viewerIsFellowAntag =
+        isPlaying &&
+        viewer.faction === 'antagonist' &&
+        p.faction === 'antagonist' &&
+        !isSelf;
+
+      let outBotId: ShiftBotId = p.botId;
+      let outName = p.name;
+      let outDisguiseBot: ShiftBotId | null = null;
+      let outDisguiseName: string | null = null;
+
+      if (isPlaying && p.disguisedAsBotId) {
+        if (isSelf || viewerIsFellowAntag) {
+          outDisguiseBot = p.disguisedAsBotId;
+          outDisguiseName = p.disguisedName;
+        } else {
+          outBotId = p.disguisedAsBotId;
+          outName = p.disguisedName ?? p.name;
+        }
+      }
+
+      players.push({
+        id: p.id,
+        name: outName,
+        botId: outBotId,
+        isBot: p.isBot,
+        isHost: p.id === room.hostId,
+        connected: p.connected,
+        alive: p.alive,
+        x: Math.round(p.x * 10) / 10,
+        y: Math.round(p.y * 10) / 10,
+        vx: Math.round(p.vx * 10) / 10,
+        vy: Math.round(p.vy * 10) / 10,
+        aimAngle: Math.round(p.aimAngle * 1000) / 1000,
+        watchingCctv: p.watchingCctv,
+        disguisedAsBotId: outDisguiseBot,
+        disguisedName: outDisguiseName,
+        inShaft: isPlaying && isSelf && Boolean(p.inShaftId),
+        shieldedForViewer: isPlaying && viewer.role === 'medic' && viewer.shieldTargetId === p.id,
+        allyForViewer: viewerIsFellowAntag
+      });
+    }
+
+    const footprints =
+      isPlaying && viewer.alive && viewer.role === 'detective'
+        ? room.footprints.map(fp => ({
+            x: fp.x,
+            y: fp.y,
+            angle: fp.angle,
+            ageSec: Math.round((room.elapsedSec - fp.atSec) * 10) / 10
+          }))
+        : [];
+
+    const bodies = room.bodies.map(b => ({
+      id: b.id,
+      victimId: b.victimId,
+      victimBotId: b.victimBotId,
+      victimName: b.victimName,
+      x: b.x,
+      y: b.y
+    }));
+
+    const visualProofs = room.visualProofs.map(vp => ({
+      nodeId: vp.nodeId,
+      roomId: vp.roomId,
+      kind: vp.kind,
+      remainingSec: Math.max(0, Math.round((vp.untilSec - room.elapsedSec) * 10) / 10)
+    }));
+
+    return {
+      tick: room.tick,
+      serverTime: now,
+      phase: room.phase,
+      powerOutage: room.powerOutage,
+      cctvCamerasActive,
+      taskBarPct: Math.round(taskBarPct * 100) / 100,
+      sabotage: {
+        ...room.sabotage,
+        remainingSec: Math.round(room.sabotage.remainingSec * 10) / 10,
+        repairProgress: Math.round(room.sabotage.repairProgress * 100) / 100
+      },
+      bodies,
+      footprints,
+      lockdownWalls: room.lockdownWalls,
+      visualProofs,
+      players
+    };
+  }
+
   private createPlayerRecord(params: {
     id: string;
     socketId: string | null;
@@ -212,6 +436,8 @@ export class RoomManager {
       isBot: params.isBot,
       connected: true,
       alive: true,
+      role: 'employee',
+      faction: 'protagonist',
       x: params.x,
       y: params.y,
       vx: 0,
@@ -228,14 +454,25 @@ export class RoomManager {
       cctvPortableCooldownSec: 0,
       disguisedAsBotId: null,
       disguisedName: null,
-      wander: params.isBot
-        ? {
-            waypointId: null,
-            targetX: params.x,
-            targetY: params.y,
-            pauseSec: 0.5 + Math.random() * 1.4
-          }
-        : null
+      disguiseRemainingSec: 0,
+      tasks: [],
+      activeTask: null,
+      takedownCooldownSec: 0,
+      primaryCooldownSec: 0,
+      primaryCharges: null,
+      secondaryCooldownSec: 0,
+      secondaryCharges: null,
+      stunShotAvailable: false,
+      shieldTargetId: null,
+      leakTags: [],
+      inShaftId: null,
+      repairActive: false,
+      intel: [],
+      privateDirty: false,
+      lastFootprintAtSec: 0,
+      lastFootprintX: params.x,
+      lastFootprintY: params.y,
+      brain: params.isBot ? createBotBrain(params.x, params.y) : null
     };
   }
 
@@ -276,6 +513,22 @@ export class RoomManager {
       arena: ELEVATOR_LOBBY_ARENA,
       powerOutage: false,
       tick: 0,
+      elapsedSec: 0,
+      outcome: null,
+      sabotage: { ...EMPTY_SABOTAGE },
+      sabotageCooldownSec: 0,
+      lockdownWalls: [],
+      bodies: [],
+      footprints: [],
+      shaftLog: [],
+      visualProofs: [],
+      pendingFx: [],
+      worldEvents: [],
+      nextEventId: 0,
+      nextIntelId: 0,
+      leakTagTarget: 3,
+      lastEjectedPlayerId: null,
+      outbox: { notices: [], fx: [] },
       players: new Map()
     };
 
@@ -387,6 +640,10 @@ export class RoomManager {
     this.socketToSeat.set(socketId, { roomCode: code, playerId: match.id });
     this.broadcastState(room);
     this.emitPlayerCctv(room, match);
+    if (room.phase !== 'lobby') {
+      this.emitPrivateRole(room, match);
+      this.emitPrivateState(room, match);
+    }
     this.broadcaster.emitNotice(code, 'info', `${match.name} reconnected to Floor 13.`);
 
     return {
@@ -418,6 +675,7 @@ export class RoomManager {
     player.socketId = null;
     player.moveX = 0;
     player.moveY = 0;
+    player.repairActive = false;
 
     if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
     player.disconnectTimer = setTimeout(() => {
@@ -469,7 +727,7 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
-  selectBot(socketId: string, botId: ShiftBotId): { ok: boolean; error?: string } {
+  selectBot(socketId: string, botId: ShiftBotId): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
@@ -486,7 +744,7 @@ export class RoomManager {
     return { ok: true };
   }
 
-  updateSettings(socketId: string, patch: Partial<HostSettings>): { ok: boolean; error?: string } {
+  updateSettings(socketId: string, patch: Partial<HostSettings>): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
@@ -512,7 +770,7 @@ export class RoomManager {
     return { ok: true };
   }
 
-  addBot(socketId: string): { ok: boolean; error?: string } {
+  addBot(socketId: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
@@ -525,7 +783,7 @@ export class RoomManager {
     return { ok: true };
   }
 
-  removeBot(socketId: string): { ok: boolean; error?: string } {
+  removeBot(socketId: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
@@ -541,7 +799,7 @@ export class RoomManager {
     return { ok: true };
   }
 
-  startMatch(socketId: string): { ok: boolean; error?: string } {
+  startMatch(socketId: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
@@ -563,52 +821,25 @@ export class RoomManager {
 
     room.arena = getPlayableArena(room.settings.mapId);
     room.phase = 'playing';
+    room.elapsedSec = 0;
+    room.outcome = null;
     room.powerOutage = false;
+    room.sabotage = { ...EMPTY_SABOTAGE };
+    room.sabotageCooldownSec = 0;
+    room.lockdownWalls = [];
+    room.bodies = [];
+    room.footprints = [];
+    room.shaftLog = [];
+    room.visualProofs = [];
+    room.pendingFx = [];
+    room.worldEvents = [];
+    room.lastEjectedPlayerId = null;
+    room.outbox = { notices: [], fx: [] };
+    room.leakTagTarget = leakTagTargetFor(room.players.size);
 
-    let idx = 0;
-    for (const p of room.players.values()) {
-      const pt = this.getSpawnPoint(room, idx++);
-      p.x = pt.x;
-      p.y = pt.y;
-      p.vx = 0;
-      p.vy = 0;
-      p.alive = true;
-      p.watchingCctv = false;
-      p.cctvSource = null;
-      p.cctvCameraId = null;
-      p.cctvRemainingSec = 0;
-      p.cctvDeskCooldownSec = 0;
-      p.cctvPortableCooldownSec = 0;
-
-      if (p.isBot && p.wander) {
-        const nearest = this.findNearestWaypoint(room.arena, p.x, p.y);
-        p.wander.waypointId = nearest?.id ?? null;
-        p.wander.targetX = nearest?.x ?? p.x;
-        p.wander.targetY = nearest?.y ?? p.y;
-        p.wander.pauseSec = 0.5 + Math.random() * 1.2;
-      }
-
-      this.emitPlayerCctv(room, p);
-    }
-
-    this.broadcastState(room);
-    this.broadcaster.emitNotice(
-      room.code,
-      'info',
-      `Shift started on ${room.arena.name} with ${room.players.size} Shift-Bots.`
-    );
-    return { ok: true };
-  }
-
-  returnToLobby(socketId: string): { ok: boolean; error?: string } {
-    const ctx = this.getSeatContext(socketId);
-    if (!ctx) return { ok: false, error: 'Not in a room.' };
-    const { room, player } = ctx;
-    if (room.hostId !== player.id) return { ok: false, error: 'Only the Host can return to the lobby.' };
-
-    room.arena = ELEVATOR_LOBBY_ARENA;
-    room.phase = 'lobby';
-    room.powerOutage = false;
+    const playerIds = [...room.players.keys()];
+    const roleMap = assignRoles(playerIds, room.settings.gameMode);
+    const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
 
     let idx = 0;
     for (const p of room.players.values()) {
@@ -626,11 +857,91 @@ export class RoomManager {
       p.cctvRemainingSec = 0;
       p.cctvDeskCooldownSec = 0;
       p.cctvPortableCooldownSec = 0;
-      if (p.isBot && p.wander) {
-        p.wander.waypointId = null;
-        p.wander.targetX = pt.x;
-        p.wander.targetY = pt.y;
-        p.wander.pauseSec = 0.8;
+      p.lastFootprintAtSec = 0;
+      p.lastFootprintX = pt.x;
+      p.lastFootprintY = pt.y;
+
+      p.role = roleMap.get(p.id) ?? 'employee';
+      initRoleStateForMatch(p);
+      p.tasks = taskMap.get(p.id) ?? [];
+      if (p.isBot) {
+        p.brain = createBotBrain(pt.x, pt.y);
+      }
+    }
+
+    this.broadcastState(room);
+    for (const p of room.players.values()) {
+      this.emitPlayerCctv(room, p);
+      this.emitPrivateRole(room, p);
+      this.emitPrivateState(room, p);
+    }
+
+    this.broadcaster.emitNotice(
+      room.code,
+      'info',
+      `Shift started on ${room.arena.name} with ${room.players.size} Shift-Bots.`
+    );
+    return { ok: true };
+  }
+
+  returnToLobby(socketId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const { room, player } = ctx;
+    if (room.hostId !== player.id) return { ok: false, error: 'Only the Host can return to the lobby.' };
+
+    room.arena = ELEVATOR_LOBBY_ARENA;
+    room.phase = 'lobby';
+    room.elapsedSec = 0;
+    room.outcome = null;
+    clearSabotage(room);
+    room.sabotageCooldownSec = 0;
+    room.bodies = [];
+    room.footprints = [];
+    room.shaftLog = [];
+    room.visualProofs = [];
+    room.pendingFx = [];
+    room.worldEvents = [];
+    room.lastEjectedPlayerId = null;
+    room.outbox = { notices: [], fx: [] };
+
+    let idx = 0;
+    for (const p of room.players.values()) {
+      const pt = this.getSpawnPoint(room, idx++);
+      p.x = pt.x;
+      p.y = pt.y;
+      p.vx = 0;
+      p.vy = 0;
+      p.moveX = 0;
+      p.moveY = 0;
+      p.alive = true;
+      p.role = 'employee';
+      p.faction = 'protagonist';
+      p.watchingCctv = false;
+      p.cctvSource = null;
+      p.cctvCameraId = null;
+      p.cctvRemainingSec = 0;
+      p.cctvDeskCooldownSec = 0;
+      p.cctvPortableCooldownSec = 0;
+      p.disguisedAsBotId = null;
+      p.disguisedName = null;
+      p.disguiseRemainingSec = 0;
+      p.tasks = [];
+      p.activeTask = null;
+      p.takedownCooldownSec = 0;
+      p.primaryCooldownSec = 0;
+      p.primaryCharges = null;
+      p.secondaryCooldownSec = 0;
+      p.secondaryCharges = null;
+      p.stunShotAvailable = false;
+      p.shieldTargetId = null;
+      p.leakTags = [];
+      p.inShaftId = null;
+      p.repairActive = false;
+      p.intel = [];
+      p.privateDirty = false;
+      if (p.isBot) {
+        p.brain = createBotBrain(pt.x, pt.y);
       }
       this.emitPlayerCctv(room, p);
     }
@@ -639,21 +950,15 @@ export class RoomManager {
     return { ok: true };
   }
 
-  /**
-   * Server-enforced Anti-Camp CCTV opening:
-   * - 'desk': requires living player within 95px of arena.cctvDeskPos, 10s max view / 25s personal cooldown.
-   * - 'portable': 6s max view / 35s independent personal cooldown.
-   */
-  openCctv(socketId: string, source: CctvSource): { ok: boolean; error?: string } {
-    const ctx = this.getSeatContext(socketId);
-    if (!ctx) return { ok: false, error: 'Not in a room.' };
-    const { room, player } = ctx;
-
+  private openCctvForPlayer(room: ManagedRoom, player: ServerPlayer, source: CctvSource): ActionAck {
     if (room.phase !== 'playing') {
       return { ok: false, error: 'CCTV is only available during an active shift.' };
     }
     if (!player.alive) {
       return { ok: false, error: 'Eliminated players cannot operate CCTV.' };
+    }
+    if (player.inShaftId) {
+      return { ok: false, error: 'Exit the service shaft before opening CCTV.' };
     }
     if (room.arena.cctvCameras.length === 0) {
       return { ok: false, error: 'No CCTV cameras installed on this floor.' };
@@ -675,23 +980,35 @@ export class RoomManager {
       }
       player.cctvRemainingSec = CCTV_CONSTANTS.DESK_MAX_SEC;
     } else {
+      if (player.role !== 'security_lead') {
+        return { ok: false, error: 'Only the Security Lead can use Portable CCTV.' };
+      }
       if (player.cctvPortableCooldownSec > 0) {
         return { ok: false, error: `Portable CCTV cooling down (${Math.ceil(player.cctvPortableCooldownSec)}s).` };
       }
       player.cctvRemainingSec = CCTV_CONSTANTS.PORTABLE_MAX_SEC;
     }
 
+    player.activeTask = null;
+    player.repairActive = false;
     player.watchingCctv = true;
     player.cctvSource = source;
     player.cctvCameraId = room.arena.cctvCameras[0].id;
     player.moveX = 0;
     player.moveY = 0;
+    player.privateDirty = true;
 
     this.emitPlayerCctv(room, player);
     return { ok: true };
   }
 
-  switchCctvCamera(socketId: string, cameraId: string): { ok: boolean; error?: string } {
+  openCctv(socketId: string, source: CctvSource): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    return this.openCctvForPlayer(ctx.room, ctx.player, source);
+  }
+
+  switchCctvCamera(socketId: string, cameraId: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
@@ -704,7 +1021,7 @@ export class RoomManager {
     return { ok: true };
   }
 
-  closeCctv(socketId: string): { ok: boolean; error?: string } {
+  closeCctv(socketId: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
@@ -724,11 +1041,112 @@ export class RoomManager {
     if (applyCooldown) {
       if (prevSource === 'portable') {
         player.cctvPortableCooldownSec = CCTV_CONSTANTS.PORTABLE_COOLDOWN_SEC;
+        player.primaryCooldownSec = CCTV_CONSTANTS.PORTABLE_COOLDOWN_SEC;
       } else if (prevSource === 'desk') {
         player.cctvDeskCooldownSec = CCTV_CONSTANTS.DESK_COOLDOWN_SEC;
       }
     }
     this.emitPlayerCctv(room, player);
+    player.privateDirty = true;
+  }
+
+  private closeAllCctvInRoom(room: ManagedRoom): void {
+    for (const p of room.players.values()) {
+      if (p.watchingCctv) {
+        this.stopPlayerCctv(room, p, true);
+      }
+    }
+  }
+
+  // =========================================================================
+  // Phase 3 Action Façades
+  // =========================================================================
+
+  actionQ(socketId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = useQ(ctx.room, ctx.player);
+    this.flushOutbox(ctx.room);
+    this.checkWin(ctx.room);
+    return res;
+  }
+
+  actionPrimary(socketId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = usePrimary(ctx.room, ctx.player, (r, p) => this.openCctvForPlayer(r, p, 'portable'));
+    this.flushOutbox(ctx.room);
+    this.checkWin(ctx.room);
+    return res;
+  }
+
+  actionSecondary(socketId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = useSecondary(ctx.room, ctx.player);
+    this.flushOutbox(ctx.room);
+    this.checkWin(ctx.room);
+    return res;
+  }
+
+  shaftToggle(socketId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = toggleShaft(ctx.room, ctx.player);
+    this.flushOutbox(ctx.room);
+    return res;
+  }
+
+  shaftMove(socketId: string, toShaftId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = moveShaft(ctx.room, ctx.player, toShaftId);
+    this.flushOutbox(ctx.room);
+    return res;
+  }
+
+  taskStart(socketId: string, nodeId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = startTask(ctx.room, ctx.player, nodeId);
+    this.flushOutbox(ctx.room);
+    return res;
+  }
+
+  taskComplete(socketId: string, nodeId: string, pin?: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = completeTask(ctx.room, ctx.player, nodeId, pin);
+    this.flushOutbox(ctx.room);
+    this.checkWin(ctx.room);
+    return res;
+  }
+
+  taskCancel(socketId: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = cancelTask(ctx.player);
+    this.flushOutbox(ctx.room);
+    return res;
+  }
+
+  sabotageTrigger(socketId: string, kind: SabotageKind, roomId?: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const res = triggerSabotage(ctx.room, ctx.player, kind, roomId, r => this.closeAllCctvInRoom(r));
+    this.flushOutbox(ctx.room);
+    this.checkWin(ctx.room);
+    return res;
+  }
+
+  sabotageRepair(socketId: string, active: boolean): void {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return;
+    if (ctx.room.phase !== 'playing' || !ctx.player.alive) {
+      ctx.player.repairActive = false;
+      return;
+    }
+    ctx.player.repairActive = active;
   }
 
   applyPlayerInput(socketId: string, packet: PlayerInputPacket): void {
@@ -738,8 +1156,7 @@ export class RoomManager {
     if (packet.seq < player.lastSeq) return;
 
     player.lastSeq = packet.seq;
-    // Freeze character movement while actively watching CCTV
-    if (player.watchingCctv) {
+    if (player.watchingCctv || player.inShaftId || player.activeTask) {
       player.moveX = 0;
       player.moveY = 0;
       return;
@@ -752,25 +1169,19 @@ export class RoomManager {
     }
   }
 
-  /**
-   * Utility for tests & upcoming Phase 3 sabotages to toggle power outage state.
-   */
+  // =========================================================================
+  // Debug / Test Utilities
+  // =========================================================================
+
   setPowerOutage(roomCode: string, active: boolean): void {
     const room = this.rooms.get(roomCode);
     if (!room) return;
     room.powerOutage = active;
     if (active) {
-      for (const p of room.players.values()) {
-        if (p.watchingCctv) {
-          this.stopPlayerCctv(room, p, true);
-        }
-      }
+      this.closeAllCctvInRoom(room);
     }
   }
 
-  /**
-   * Utility for tests to inspect or position a player cleanly on the authoritative server.
-   */
   getPlayerPosition(socketId: string): { x: number; y: number } | null {
     const ctx = this.getSeatContext(socketId);
     return ctx ? { x: ctx.player.x, y: ctx.player.y } : null;
@@ -781,6 +1192,107 @@ export class RoomManager {
     if (!ctx) return;
     ctx.player.x = x;
     ctx.player.y = y;
+    ctx.player.lastFootprintX = x;
+    ctx.player.lastFootprintY = y;
+  }
+
+  debugSetRoles(roomCode: string, roles: Record<string, RoleId>): void {
+    const room = this.rooms.get(roomCode);
+    if (!room) return;
+
+    for (const [playerId, role] of Object.entries(roles)) {
+      const p = room.players.get(playerId);
+      if (!p) continue;
+      p.role = role;
+      initRoleStateForMatch(p);
+      p.takedownCooldownSec = 0;
+      p.primaryCooldownSec = 0;
+      p.secondaryCooldownSec = 0;
+      const fake = !ROLE_SPECS[role].countsTowardTaskBar;
+      for (const t of p.tasks) {
+        t.fake = fake;
+      }
+    }
+
+    for (const p of room.players.values()) {
+      this.emitPrivateRole(room, p);
+      this.emitPrivateState(room, p);
+    }
+  }
+
+  debugResetCooldowns(roomCode: string, playerId: string): void {
+    const room = this.rooms.get(roomCode);
+    if (!room) return;
+    room.sabotageCooldownSec = 0;
+    const p = room.players.get(playerId);
+    if (!p) return;
+    p.takedownCooldownSec = 0;
+    p.primaryCooldownSec = 0;
+    p.secondaryCooldownSec = 0;
+    p.cctvDeskCooldownSec = 0;
+    p.cctvPortableCooldownSec = 0;
+    p.privateDirty = true;
+    this.emitPrivateState(room, p);
+    this.emitPlayerCctv(room, p);
+  }
+
+  debugGiveTask(roomCode: string, playerId: string, taskType: TaskType): void {
+    const room = this.rooms.get(roomCode);
+    if (!room) return;
+    const p = room.players.get(playerId);
+    if (!p) return;
+    const fake = !ROLE_SPECS[p.role].countsTowardTaskBar;
+    const built = buildSingleAssignedTask(room.arena, taskType, fake);
+    if (!built) return;
+    p.tasks = [built, ...p.tasks.filter(t => t.taskType !== taskType)];
+    p.privateDirty = true;
+    this.emitPrivateState(room, p);
+  }
+
+  debugAdvanceElapsed(roomCode: string, sec: number): void {
+    const room = this.rooms.get(roomCode);
+    if (!room) return;
+    room.elapsedSec += sec;
+  }
+
+  getDebugState(roomCode: string): RoomDebugState | null {
+    const room = this.rooms.get(roomCode);
+    if (!room) return null;
+    const taskBar = computeTaskBar(room);
+    return {
+      phase: room.phase,
+      outcome: room.outcome,
+      elapsedSec: room.elapsedSec,
+      taskBarPct: taskBar.pct,
+      sabotage: { ...room.sabotage },
+      powerOutage: room.powerOutage,
+      bodies: room.bodies.map(b => ({
+        id: b.id,
+        victimId: b.victimId,
+        victimBotId: b.victimBotId,
+        victimName: b.victimName,
+        x: b.x,
+        y: b.y
+      })),
+      players: [...room.players.values()].map(p => ({
+        id: p.id,
+        name: p.name,
+        isBot: p.isBot,
+        role: p.role,
+        alive: p.alive,
+        x: p.x,
+        y: p.y,
+        inShaftId: p.inShaftId,
+        disguisedAsBotId: p.disguisedAsBotId,
+        tasks: p.tasks.map(t => toAssignedTaskView(room, t)),
+        takedownCooldownSec: p.takedownCooldownSec,
+        primaryCooldownSec: p.primaryCooldownSec,
+        primaryCharges: p.primaryCharges,
+        secondaryCharges: p.secondaryCharges,
+        shieldTargetId: p.shieldTargetId,
+        leakTags: [...p.leakTags]
+      }))
+    };
   }
 
   private getSeatContext(socketId: string): { room: ManagedRoom; player: ServerPlayer } | null {
@@ -794,19 +1306,24 @@ export class RoomManager {
   }
 
   /**
-   * Authoritative 20Hz physics & CCTV timer tick for all active rooms.
+   * Authoritative 20Hz simulation loop for all active rooms.
    */
   tickAllRooms(dtSec: number): void {
     const now = Date.now();
+
     for (const room of this.rooms.values()) {
       room.tick += 1;
-      const snapshotPlayers: PlayerPublicState[] = [];
+
+      if (room.phase === 'playing') {
+        room.elapsedSec += dtSec;
+      }
+
       let cctvCamerasActive = false;
 
+      // 1. Player timers (CCTV, role cooldowns, disguise expiry)
       for (const p of room.players.values()) {
         let shouldEmitCctv = false;
 
-        // Tick personal CCTV cooldowns
         if (p.cctvDeskCooldownSec > 0) {
           p.cctvDeskCooldownSec = Math.max(0, p.cctvDeskCooldownSec - dtSec);
           if (room.tick % 5 === 0 || p.cctvDeskCooldownSec === 0) shouldEmitCctv = true;
@@ -816,7 +1333,26 @@ export class RoomManager {
           if (room.tick % 5 === 0 || p.cctvPortableCooldownSec === 0) shouldEmitCctv = true;
         }
 
-        // Tick active CCTV session and enforce auto-close rules
+        if (room.phase === 'playing') {
+          if (p.takedownCooldownSec > 0) {
+            p.takedownCooldownSec = Math.max(0, p.takedownCooldownSec - dtSec);
+          }
+          if (p.primaryCooldownSec > 0) {
+            p.primaryCooldownSec = Math.max(0, p.primaryCooldownSec - dtSec);
+          }
+          if (p.secondaryCooldownSec > 0) {
+            p.secondaryCooldownSec = Math.max(0, p.secondaryCooldownSec - dtSec);
+          }
+          if (p.disguiseRemainingSec > 0) {
+            p.disguiseRemainingSec = Math.max(0, p.disguiseRemainingSec - dtSec);
+            if (p.disguiseRemainingSec === 0) {
+              p.disguisedAsBotId = null;
+              p.disguisedName = null;
+              p.privateDirty = true;
+            }
+          }
+        }
+
         if (p.watchingCctv) {
           p.moveX = 0;
           p.moveY = 0;
@@ -840,18 +1376,60 @@ export class RoomManager {
         if (shouldEmitCctv) {
           this.emitPlayerCctv(room, p);
         }
+      }
 
-        if (p.isBot && p.wander) {
-          this.updateBotWander(room, p, dtSec);
+      // 2. Playing-phase subsystems: pending FX, footprints expiry, visual proof expiry, sabotage, bots
+      if (room.phase === 'playing') {
+        // Delayed FX (e.g. Whistleblower 5s glitch)
+        for (let i = room.pendingFx.length - 1; i >= 0; i--) {
+          const pf = room.pendingFx[i];
+          if (room.elapsedSec >= pf.atSec) {
+            room.pendingFx.splice(i, 1);
+            const target = room.players.get(pf.playerId);
+            if (target?.socketId && !target.isBot) {
+              this.broadcaster.emitFx(target.socketId, {
+                ...pf.fx,
+                x: target.x,
+                y: target.y
+              });
+            }
+          }
         }
+
+        // Expire old footprints & visual proofs
+        room.footprints = room.footprints.filter(
+          fp => room.elapsedSec - fp.atSec <= POWER_CONSTANTS.FOOTPRINT_LIFETIME_SEC
+        );
+        room.visualProofs = room.visualProofs.filter(vp => vp.untilSec > room.elapsedSec);
+
+        // Sabotage timers & repair progress
+        tickSabotage(room, dtSec);
+      }
+
+      // 3. Bot AI (lobby wander + playing AI)
+      tickBots(room, dtSec, {
+        openPortableCctv: (r, p) => this.openCctvForPlayer(r, p, 'portable'),
+        closeAllCctv: r => this.closeAllCctvInRoom(r)
+      });
+
+      // 4. Authoritative movement + footprint trail generation
+      const collisionWalls =
+        room.lockdownWalls.length > 0
+          ? [...room.arena.walls, ...room.lockdownWalls]
+          : room.arena.walls;
+
+      for (const p of room.players.values()) {
+        const frozen = p.watchingCctv || Boolean(p.inShaftId) || Boolean(p.activeTask) || room.phase === 'ended';
+        const mx = frozen ? 0 : p.moveX;
+        const my = frozen ? 0 : p.moveY;
 
         const next = stepCircleMovement(
           p.x,
           p.y,
-          p.moveX,
-          p.moveY,
+          mx,
+          my,
           dtSec,
-          room.arena.walls,
+          collisionWalls,
           room.arena.width,
           room.arena.height
         );
@@ -861,77 +1439,47 @@ export class RoomManager {
         p.vx = next.vx;
         p.vy = next.vy;
 
-        snapshotPlayers.push(this.toPublicPlayer(room, p));
+        if (room.phase === 'playing' && p.alive && !p.inShaftId) {
+          const moved = Math.hypot(p.x - p.lastFootprintX, p.y - p.lastFootprintY);
+          if (
+            moved >= POWER_CONSTANTS.FOOTPRINT_MIN_STEP &&
+            room.elapsedSec - p.lastFootprintAtSec >= POWER_CONSTANTS.FOOTPRINT_INTERVAL_SEC
+          ) {
+            room.footprints.push({
+              x: Math.round(p.x * 10) / 10,
+              y: Math.round(p.y * 10) / 10,
+              angle: Math.atan2(p.y - p.lastFootprintY, p.x - p.lastFootprintX),
+              atSec: room.elapsedSec
+            });
+            if (room.footprints.length > MAX_FOOTPRINTS) {
+              room.footprints.splice(0, room.footprints.length - MAX_FOOTPRINTS);
+            }
+            p.lastFootprintAtSec = room.elapsedSec;
+            p.lastFootprintX = p.x;
+            p.lastFootprintY = p.y;
+          }
+        }
       }
 
-      this.broadcaster.emitSnapshot(room.code, {
-        tick: room.tick,
-        serverTime: now,
-        phase: room.phase,
-        powerOutage: room.powerOutage,
-        cctvCamerasActive,
-        players: snapshotPlayers
-      });
-    }
-  }
+      // 5. Auto-cancel tasks if player walked out of range, flush outbox, evaluate wins
+      if (room.phase === 'playing') {
+        tickAutoCancelTasks(room);
+        this.flushOutbox(room);
+        this.checkWin(room);
+      }
 
-  private findNearestWaypoint(arena: ArenaBlueprint, x: number, y: number) {
-    let best = arena.botWaypoints[0] ?? null;
-    let bestDist = Infinity;
-    for (const wp of arena.botWaypoints) {
-      const d = Math.hypot(wp.x - x, wp.y - y);
-      if (d < bestDist) {
-        bestDist = d;
-        best = wp;
+      // 6. Emit per-viewer fog-of-war snapshots & periodic private states to humans
+      const taskBarPct = computeTaskBar(room).pct;
+      for (const viewer of room.players.values()) {
+        if (!viewer.socketId || viewer.isBot) continue;
+        this.broadcaster.emitSnapshot(
+          viewer.socketId,
+          this.buildSnapshotFor(room, viewer, now, cctvCamerasActive, taskBarPct)
+        );
+        if (room.phase === 'playing' && (viewer.privateDirty || room.tick % 5 === 0)) {
+          this.emitPrivateState(room, viewer);
+        }
       }
     }
-    return best;
-  }
-
-  private updateBotWander(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void {
-    const w = bot.wander;
-    if (!w) return;
-
-    if (w.pauseSec > 0) {
-      w.pauseSec -= dtSec;
-      bot.moveX = 0;
-      bot.moveY = 0;
-      return;
-    }
-
-    const dx = w.targetX - bot.x;
-    const dy = w.targetY - bot.y;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist < 22) {
-      const waypoints = room.arena.botWaypoints;
-      if (waypoints.length > 0) {
-        const curWp = waypoints.find(wp => wp.id === w.waypointId) ?? this.findNearestWaypoint(room.arena, bot.x, bot.y);
-        const neighborIds = curWp && curWp.neighbors.length > 0 ? curWp.neighbors : [];
-        const nextId =
-          neighborIds.length > 0
-            ? neighborIds[crypto.randomInt(neighborIds.length)]
-            : waypoints[crypto.randomInt(waypoints.length)].id;
-        const nextWp = waypoints.find(wp => wp.id === nextId) ?? waypoints[0];
-        w.waypointId = nextWp.id;
-        w.targetX = nextWp.x + (Math.random() * 40 - 20);
-        w.targetY = nextWp.y + (Math.random() * 40 - 20);
-      } else {
-        const pts = room.arena.spawnPoints;
-        const pick = pts[crypto.randomInt(pts.length)];
-        w.targetX = pick.x;
-        w.targetY = pick.y;
-      }
-      w.pauseSec = 0.6 + Math.random() * 1.4;
-      bot.moveX = 0;
-      bot.moveY = 0;
-      return;
-    }
-
-    const nx = dx / dist;
-    const ny = dy / dist;
-    bot.moveX = nx * 0.72;
-    bot.moveY = ny * 0.72;
-    bot.aimAngle = Math.atan2(ny, nx);
   }
 }

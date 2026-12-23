@@ -14,9 +14,12 @@
 - [x] Collapsible `M`-toggle Minimap + server-enforced Anti-Camp CCTV (`10s` view / `25s` desk cooldown, `6s` / `35s` portable cooldown, movement freeze, blackout auto-close, and live blinking camera LEDs).
 - [x] Verified `pnpm build`, `pnpm typecheck`, zero `any`/`TODO`, and automated Phase 2 map, `GLASS` raycast, waypoint connectivity, and CCTV lifecycle tests.
 
-## Phase 3 — Roles, Powers, Sabotages, 14 Tasks & Bot AI ⏳
-- [ ] `RoleAssigner` (Vanilla + partial-power Power Mode, max 2 Antagonists, 7+ hidden `rogue_agent`).
-- [ ] `PowerEngine`, 3 Sabotages, 14 tiered tasks, and `BotController` waypoint AI.
+## Phase 3 — Roles, Powers, Sabotages, 14 Tasks & Bot AI ✅
+- [x] `shared/`: 14 core tiered tasks (`tasks.ts`), power/sabotage constants (`powers.ts`), `segmentClearance`/`hasLineOfSight` (`collision.ts`), magnetic doorway generator (`doors.ts`), and full 14-task node coverage + clean waypoint clearance on `basement_b2` and `skybridge_13`.
+- [x] `server/`: `RoleAssigner` (Vanilla + partial-power Power Mode, max 2 Antagonists, 7+ hidden `rogue_agent`, shared Common + tiered Short/Long tasks), `PowerEngine` (all 11 role powers, takedowns, Medic clang bounce, Night Guard stun, Mimic disguise, Cleaner sweep, Detective footprints/forensics/audit, Scapegoat beep, Whistleblower leak tags + 5s glitch, Service Shafts), `TaskEngine` (min-duration anti-cheat, reboot PIN, visual proofs), `SabotageEngine` (Power Outage, dual-scanner Server Meltdown, 10s Magnetic Door Lockdown), `WinChecker` (ordered 5-tier evaluation), per-viewer fog-of-war snapshots, and Dijkstra waypoint `BotController`.
+- [x] `client/`: `RoleRevealOverlay`, `TaskListPanel` + Staff Task bar, `AbilityHud` + shaft travel controls, `IntelFeed`, `SabotageBanner` + `Tab` `SabotageMenu`, 3-primitive `TaskModal` (`DragToTarget`, `TimingHoldBar`, `TwoStageProgress` with PIN keypad), `MatchOutcomeOverlay`, glitch FX overlay, and 4-layer renderer upgrades (footprints, visual proofs, lockdown doors, downed bodies, Q target ring, FX bursts).
+- [x] Verified `pnpm build`, `pnpm typecheck`, zero `any`/`TODO`, Phase 2 regression tests, and 15-suite Phase 3 verification (2,000-run role fuzz, map geometry/doorways, task flow, all role powers, sabotages, win tiers, and 4,800-tick 12-participant bot smoke tests on both maps).
+- _Note:_ Tier-1 Scapegoat ejection, body reporting, 12-seat Meetings, Ghost wall-pass, procedural Web Audio SFX, and the polished EndScreen land in Phase 4.
 
 ## Phase 4 — Meetings, Ghost Mode, 5-Tier Win Priority & Web Audio ⏳
 - [ ] 12-seat `MeetingModal`, quick-callout chips, anonymous voting, Elevator Ejection cutscene.
