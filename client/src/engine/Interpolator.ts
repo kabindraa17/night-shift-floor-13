@@ -40,6 +40,11 @@ export class SnapshotInterpolator {
     this.latestSnapshot = null;
   }
 
+  getLocalPosition(): { x: number; y: number } | null {
+    if (!this.localPredicted) return null;
+    return { x: this.localPredicted.x, y: this.localPredicted.y };
+  }
+
   pushSnapshot(snapshot: RoomSnapshot, localPlayerId: string, nowMs: number): void {
     this.latestSnapshot = snapshot;
     const map = new Map<string, PlayerPublicState>();

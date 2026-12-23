@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Bot,
   Camera,
   Check,
@@ -37,6 +38,7 @@ import type { SnapshotInterpolator } from '../engine/Interpolator';
 import type { ActiveFx, WorldDynamicState } from '../engine/Renderer';
 import type { GameActions } from '../net/gameActions';
 import type { EliminatedCutsceneData } from './EliminatedCutscene';
+import { HowToPlayModal } from './HowToPlayModal';
 import { VolumeControl } from './VolumeControl';
 
 interface ElevatorLobbyProps {
@@ -105,6 +107,7 @@ export function ElevatorLobby({
   onDismissEliminatedCutscene
 }: ElevatorLobbyProps) {
   const [copied, setCopied] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [currentRoomName, setCurrentRoomName] = useState(room.arena.name);
   const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -192,6 +195,15 @@ export function ElevatorLobby({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            title="Shift Handbook & Role Guide"
+            className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-bg px-2 py-1 font-mono text-[11px] font-bold text-slate-300 transition hover:border-cyan-400 hover:text-cyan-200"
+          >
+            <BookOpen className="h-3.5 w-3.5 text-cyan-300" />
+            <span className="hidden sm:inline">Guide</span>
+          </button>
           <button
             type="button"
             onClick={() => setTouchControlsEnabled(prev => !prev)}
@@ -610,6 +622,8 @@ export function ElevatorLobby({
         </aside>
         )}
       </div>
+
+      <HowToPlayModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

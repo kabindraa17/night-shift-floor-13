@@ -33,6 +33,7 @@ export function useGameAudio({
   const prevRevealKeyRef = useRef<string | null>(null);
   const prevPhaseRef = useRef<RoomPhase>(phase);
   const prevRealStepsRef = useRef<number | null>(null);
+  const lastVoteTickRef = useRef<number | null>(null);
 
   // Ambient AC hum while playing
   useEffect(() => {
@@ -70,16 +71,42 @@ export function useGameAudio({
     };
   }, [phase, sabotageKind]);
 
-  // Meeting chime & ejection whoosh
+  // Blackout tension heartbeat for living non-night-vision players walking in the dark
+  const hasNightVision =
+    privateState?.faction === 'antagonist' || privateState?.role === 'rogue_agent';
+  const localAlive = privateState?.alive ?? true;
+  useEffect(() => {
+    if (phase === 'playing' && powerOutage && localAlive && !hasNightVision) {
+      sound.startLoop('heartbeat');
+    } else {
+      sound.stopLoop('heartbeat');
+    }
+    return () => {
+      sound.stopLoop('heartbeat');
+    };
+  }, [phase, powerOutage, localAlive, hasNightVision]);
+
+  // Meeting chime, final-5s voting countdown ticks & ejection whoosh
   useEffect(() => {
     if (!meetingView) {
       prevMeetingIdRef.current = null;
       prevRevealKeyRef.current = null;
+      lastVoteTickRef.current = null;
       return;
     }
     if (meetingView.id !== prevMeetingIdRef.current) {
       prevMeetingIdRef.current = meetingView.id;
+      lastVoteTickRef.current = null;
       sound.play('meeting_chime');
+    }
+    if (meetingView.stage === 'voting') {
+      const secLeft = Math.ceil(meetingView.stageRemainingSec);
+      if (secLeft >= 1 && secLeft <= 5 && secLeft !== lastVoteTickRef.current) {
+        lastVoteTickRef.current = secLeft;
+        sound.play(secLeft <= 2 ? 'vote_tick_urgent' : 'vote_tick');
+      }
+    } else {
+      lastVoteTickRef.current = null;
     }
     if (meetingView.stage === 'reveal' && meetingView.result?.ejectedId) {
       const key = `${meetingView.id}:reveal`;

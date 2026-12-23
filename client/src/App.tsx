@@ -180,9 +180,18 @@ export default function App() {
     });
 
     socket.on('game:fx', fx => {
+      const localPos = interpolator.getLocalPosition();
+      const playPos = (sfx: 'medic_clang' | 'stun' | 'vent_open' | 'alert_beep' | 'task_click', maxDist = 560) => {
+        if (localPos) {
+          sound.playSpatial(sfx, fx.x - localPos.x, fx.y - localPos.y, maxDist);
+        } else {
+          sound.play(sfx);
+        }
+      };
+
       switch (fx.kind) {
         case 'clang':
-          sound.play('medic_clang');
+          playPos('medic_clang', 600);
           break;
         case 'takedown':
           if (
@@ -219,18 +228,18 @@ export default function App() {
               cause: fx.cause ?? 'stun'
             });
           } else {
-            sound.play('stun');
+            playPos('stun', 600);
           }
           break;
         case 'vent_enter':
         case 'vent_exit':
-          sound.play('vent_open');
+          playPos('vent_open', 560);
           break;
         case 'vent_move':
           sound.play('vent_move');
           return;
         case 'alert_beep':
-          sound.play('alert_beep');
+          playPos('alert_beep', 1200);
           break;
         case 'glitch':
           sound.play('glitch');
@@ -238,7 +247,7 @@ export default function App() {
           window.setTimeout(() => setGlitchActive(false), 1000);
           return;
         case 'sweep':
-          sound.play('task_click');
+          playPos('task_click', 480);
           break;
       }
       fxRef.current.push({ fx, startedAtMs: performance.now() });

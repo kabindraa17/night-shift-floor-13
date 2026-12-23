@@ -14,13 +14,15 @@ export type SfxName =
   | 'glitch'
   | 'meeting_chime'
   | 'vote'
+  | 'vote_tick'
+  | 'vote_tick_urgent'
   | 'eject_whoosh'
   | 'lockdown_slam'
   | 'chat_ping'
   | 'victory'
   | 'defeat';
 
-export type LoopName = 'ac_hum' | 'klaxon';
+export type LoopName = 'ac_hum' | 'klaxon' | 'heartbeat';
 
 export interface AudioSettings {
   volume: number;
@@ -138,7 +140,8 @@ class SoundEngine {
     durationSec: number,
     type: OscillatorType,
     gainVal: number,
-    delaySec = 0
+    delaySec = 0,
+    dest?: AudioNode
   ): void {
     if (!this.ctx || !this.masterGain) return;
     const t0 = this.ctx.currentTime + delaySec;
@@ -153,7 +156,7 @@ class SoundEngine {
     g.gain.linearRampToValueAtTime(gainVal, t0 + Math.min(0.01, durationSec * 0.2));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + durationSec);
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(dest ?? this.masterGain);
     osc.start(t0);
     osc.stop(t0 + durationSec + 0.02);
   }
@@ -164,7 +167,8 @@ class SoundEngine {
     freq: number,
     endFreq: number,
     gainVal: number,
-    delaySec = 0
+    delaySec = 0,
+    dest?: AudioNode
   ): void {
     if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
     const t0 = this.ctx.currentTime + delaySec;
@@ -181,12 +185,42 @@ class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + durationSec);
     src.connect(filter);
     filter.connect(g);
-    g.connect(this.masterGain);
+    g.connect(dest ?? this.masterGain);
     src.start(t0);
     src.stop(t0 + durationSec + 0.02);
   }
 
+  /**
+   * Plays a sound effect with distance-based volume attenuation and stereo left/right panning.
+   */
+  playSpatial(name: SfxName, dx: number, dy: number, maxDist = 560): void {
+    if (!this.ctx || !this.masterGain) return;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxDist * 1.15) return;
+    const atten = Math.max(0.14, 1 - (dist / maxDist) * 0.86);
+    const panVal = Math.max(-0.85, Math.min(0.85, dx / 360));
+
+    const gainNode = this.ctx.createGain();
+    gainNode.gain.value = atten;
+
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = panVal;
+      gainNode.connect(panner);
+      panner.connect(this.masterGain);
+    } else {
+      gainNode.connect(this.masterGain);
+    }
+
+    this.playTo(name, gainNode);
+  }
+
   play(name: SfxName): void {
+    if (!this.ctx || !this.masterGain) return;
+    this.playTo(name, this.masterGain);
+  }
+
+  private playTo(name: SfxName, dest: AudioNode): void {
     if (!this.ctx || !this.masterGain) return;
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -194,94 +228,98 @@ class SoundEngine {
 
     switch (name) {
       case 'footstep':
-        this.playNoise(0.02, 'bandpass', 580 + Math.random() * 140, 420, 0.06);
+        this.playNoise(0.02, 'bandpass', 580 + Math.random() * 140, 420, 0.06, 0, dest);
         break;
       case 'task_click':
-        this.playTone(1200, 1050, 0.045, 'sine', 0.12);
+        this.playTone(1200, 1050, 0.045, 'sine', 0.12, 0, dest);
         break;
       case 'task_complete':
-        this.playTone(587.33, 587.33, 0.12, 'triangle', 0.16, 0);
-        this.playTone(880, 880, 0.22, 'triangle', 0.18, 0.1);
+        this.playTone(587.33, 587.33, 0.12, 'triangle', 0.16, 0, dest);
+        this.playTone(880, 880, 0.22, 'triangle', 0.18, 0.1, dest);
         break;
       case 'blackout_drop':
-        this.playTone(400, 60, 0.55, 'sawtooth', 0.22);
-        this.playNoise(0.25, 'lowpass', 500, 90, 0.12, 0.05);
+        this.playTone(400, 60, 0.55, 'sawtooth', 0.22, 0, dest);
+        this.playNoise(0.25, 'lowpass', 500, 90, 0.12, 0.05, dest);
         break;
       case 'power_restore':
-        this.playTone(140, 540, 0.42, 'triangle', 0.18);
-        this.playTone(540, 810, 0.24, 'sine', 0.14, 0.22);
+        this.playTone(140, 540, 0.42, 'triangle', 0.18, 0, dest);
+        this.playTone(540, 810, 0.24, 'sine', 0.14, 0.22, dest);
         break;
       case 'medic_clang':
-        this.playTone(520, 500, 0.26, 'triangle', 0.22);
-        this.playTone(1380, 1320, 0.22, 'sine', 0.18);
-        this.playTone(2230, 2100, 0.18, 'sine', 0.14);
+        this.playTone(520, 500, 0.26, 'triangle', 0.22, 0, dest);
+        this.playTone(1380, 1320, 0.22, 'sine', 0.18, 0, dest);
+        this.playTone(2230, 2100, 0.18, 'sine', 0.14, 0, dest);
         break;
       case 'takedown':
-        this.playNoise(0.18, 'lowpass', 260, 55, 0.34);
-        this.playTone(130, 42, 0.22, 'sawtooth', 0.26);
-        this.playTone(480, 95, 0.14, 'triangle', 0.18, 0.02);
+        this.playNoise(0.18, 'lowpass', 260, 55, 0.34, 0, dest);
+        this.playTone(130, 42, 0.22, 'sawtooth', 0.26, 0, dest);
+        this.playTone(480, 95, 0.14, 'triangle', 0.18, 0.02, dest);
         break;
       case 'takedown_victim':
-        // Dramatic impact thud + electrical short + haunting bass drop
-        this.playNoise(0.26, 'lowpass', 340, 50, 0.42);
-        this.playTone(150, 34, 0.55, 'sawtooth', 0.32);
-        this.playNoise(0.22, 'bandpass', 2200, 480, 0.24, 0.04);
-        this.playTone(520, 110, 0.36, 'square', 0.14, 0.08);
-        this.playTone(92, 42, 0.85, 'sine', 0.24, 0.2);
+        this.playNoise(0.26, 'lowpass', 340, 50, 0.42, 0, dest);
+        this.playTone(150, 34, 0.55, 'sawtooth', 0.32, 0, dest);
+        this.playNoise(0.22, 'bandpass', 2200, 480, 0.24, 0.04, dest);
+        this.playTone(520, 110, 0.36, 'square', 0.14, 0.08, dest);
+        this.playTone(92, 42, 0.85, 'sine', 0.24, 0.2, dest);
         break;
       case 'vent_open':
-        // Crisp metallic vent grate clank + hollow duct echo
-        this.playNoise(0.09, 'bandpass', 1500, 420, 0.22);
-        this.playTone(410, 165, 0.13, 'triangle', 0.2);
-        this.playTone(860, 620, 0.11, 'sine', 0.12, 0.02);
+        this.playNoise(0.09, 'bandpass', 1500, 420, 0.22, 0, dest);
+        this.playTone(410, 165, 0.13, 'triangle', 0.2, 0, dest);
+        this.playTone(860, 620, 0.11, 'sine', 0.12, 0.02, dest);
         break;
       case 'vent_move':
-        // Subtle metallic duct slide when hopping between linked shafts
-        this.playNoise(0.14, 'bandpass', 920, 340, 0.14);
-        this.playTone(230, 140, 0.12, 'triangle', 0.11);
+        this.playNoise(0.14, 'bandpass', 920, 340, 0.14, 0, dest);
+        this.playTone(230, 140, 0.12, 'triangle', 0.11, 0, dest);
         break;
       case 'stun':
-        this.playTone(980, 220, 0.22, 'square', 0.18);
-        this.playNoise(0.15, 'highpass', 1800, 600, 0.12);
+        this.playTone(980, 220, 0.22, 'square', 0.18, 0, dest);
+        this.playNoise(0.15, 'highpass', 1800, 600, 0.12, 0, dest);
         break;
       case 'alert_beep':
-        this.playTone(880, 880, 0.11, 'square', 0.13, 0);
-        this.playTone(880, 880, 0.11, 'square', 0.13, 0.16);
+        this.playTone(880, 880, 0.11, 'square', 0.13, 0, dest);
+        this.playTone(880, 880, 0.11, 'square', 0.13, 0.16, dest);
         break;
       case 'glitch':
-        this.playNoise(0.28, 'bandpass', 2400, 650, 0.22);
-        this.playTone(320, 90, 0.14, 'sawtooth', 0.12, 0.04);
+        this.playNoise(0.28, 'bandpass', 2400, 650, 0.22, 0, dest);
+        this.playTone(320, 90, 0.14, 'sawtooth', 0.12, 0.04, dest);
         break;
       case 'meeting_chime':
-        this.playTone(523.25, 523.25, 0.35, 'triangle', 0.2, 0);
-        this.playTone(659.25, 659.25, 0.35, 'triangle', 0.2, 0.12);
-        this.playTone(783.99, 783.99, 0.5, 'triangle', 0.22, 0.24);
+        this.playTone(523.25, 523.25, 0.35, 'triangle', 0.2, 0, dest);
+        this.playTone(659.25, 659.25, 0.35, 'triangle', 0.2, 0.12, dest);
+        this.playTone(783.99, 783.99, 0.5, 'triangle', 0.22, 0.24, dest);
         break;
       case 'vote':
-        this.playTone(720, 860, 0.06, 'sine', 0.14);
+        this.playTone(720, 860, 0.06, 'sine', 0.14, 0, dest);
+        break;
+      case 'vote_tick':
+        this.playTone(840, 760, 0.045, 'triangle', 0.11, 0, dest);
+        break;
+      case 'vote_tick_urgent':
+        this.playTone(1080, 980, 0.055, 'triangle', 0.15, 0, dest);
+        this.playTone(1320, 1220, 0.045, 'sine', 0.09, 0.07, dest);
         break;
       case 'eject_whoosh':
-        this.playNoise(0.85, 'bandpass', 1200, 180, 0.24);
-        this.playTone(220, 75, 0.7, 'sine', 0.14);
+        this.playNoise(0.85, 'bandpass', 1200, 180, 0.24, 0, dest);
+        this.playTone(220, 75, 0.7, 'sine', 0.14, 0, dest);
         break;
       case 'lockdown_slam':
-        this.playNoise(0.22, 'lowpass', 320, 70, 0.28);
-        this.playTone(180, 52, 0.28, 'triangle', 0.24);
-        this.playTone(840, 780, 0.22, 'sine', 0.1, 0.03);
+        this.playNoise(0.22, 'lowpass', 320, 70, 0.28, 0, dest);
+        this.playTone(180, 52, 0.28, 'triangle', 0.24, 0, dest);
+        this.playTone(840, 780, 0.22, 'sine', 0.1, 0.03, dest);
         break;
       case 'chat_ping':
-        this.playTone(920, 1180, 0.07, 'sine', 0.09);
+        this.playTone(920, 1180, 0.07, 'sine', 0.09, 0, dest);
         break;
       case 'victory':
-        this.playTone(523.25, 523.25, 0.18, 'triangle', 0.18, 0);
-        this.playTone(659.25, 659.25, 0.18, 'triangle', 0.18, 0.12);
-        this.playTone(783.99, 783.99, 0.2, 'triangle', 0.18, 0.24);
-        this.playTone(1046.5, 1046.5, 0.48, 'triangle', 0.22, 0.36);
+        this.playTone(523.25, 523.25, 0.18, 'triangle', 0.18, 0, dest);
+        this.playTone(659.25, 659.25, 0.18, 'triangle', 0.18, 0.12, dest);
+        this.playTone(783.99, 783.99, 0.2, 'triangle', 0.18, 0.24, dest);
+        this.playTone(1046.5, 1046.5, 0.48, 'triangle', 0.22, 0.36, dest);
         break;
       case 'defeat':
-        this.playTone(392, 392, 0.22, 'sawtooth', 0.14, 0);
-        this.playTone(349.23, 349.23, 0.24, 'sawtooth', 0.14, 0.18);
-        this.playTone(311.13, 277.18, 0.55, 'sawtooth', 0.16, 0.38);
+        this.playTone(392, 392, 0.22, 'sawtooth', 0.14, 0, dest);
+        this.playTone(349.23, 349.23, 0.24, 'sawtooth', 0.14, 0.18, dest);
+        this.playTone(311.13, 277.18, 0.55, 'sawtooth', 0.16, 0.38, dest);
         break;
     }
   }
@@ -327,6 +365,20 @@ class SoundEngine {
             // Already stopped
           }
         }
+      });
+      return;
+    }
+
+    if (name === 'heartbeat') {
+      const pulseBeat = () => {
+        // Atmospheric low lub-dub tension heartbeat during Power Outage
+        this.playTone(64, 34, 0.15, 'sine', 0.2, 0);
+        this.playTone(54, 30, 0.14, 'sine', 0.14, 0.19);
+      };
+      pulseBeat();
+      const timer = window.setInterval(pulseBeat, 1050);
+      this.loops.set(name, {
+        stop: () => window.clearInterval(timer)
       });
       return;
     }
