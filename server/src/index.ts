@@ -10,15 +10,36 @@ import {
 import { RoomManager } from './RoomManager.js';
 
 const PORT = Number.parseInt(process.env.PORT ?? '3001', 10);
-const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN ?? '*';
+const HOST = process.env.HOST ?? '0.0.0.0';
+const RAW_ORIGINS = (process.env.CLIENT_ORIGIN ?? '*').trim();
 
-const fastify = Fastify({ logger: false });
-await fastify.register(cors, { origin: CLIENT_ORIGIN === '*' ? true : CLIENT_ORIGIN });
+function parseCorsOrigin(raw: string): true | string[] {
+  if (!raw || raw === '*') return true;
+  const list = raw
+    .split(',')
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+  return list.length > 0 ? list : true;
+}
+
+const corsOrigin = parseCorsOrigin(RAW_ORIGINS);
+const startedAtMs = Date.now();
+
+const fastify = Fastify({ logger: false, trustProxy: true });
+await fastify.register(cors, {
+  origin: corsOrigin,
+  methods: ['GET', 'POST', 'OPTIONS'],
+  credentials: corsOrigin !== true
+});
 
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(fastify.server, {
+  transports: ['websocket', 'polling'],
+  pingInterval: 15_000,
+  pingTimeout: 20_000,
   cors: {
-    origin: CLIENT_ORIGIN === '*' ? true : CLIENT_ORIGIN,
-    methods: ['GET', 'POST']
+    origin: corsOrigin,
+    methods: ['GET', 'POST'],
+    credentials: corsOrigin !== true
   }
 });
 
@@ -38,7 +59,9 @@ fastify.get('/health', async () => ({
   ok: true,
   service: 'night-shift-floor-13',
   tickHz: SERVER_TICK_HZ,
-  activeRooms: rooms.getRoomCount()
+  activeRooms: rooms.getRoomCount(),
+  uptimeSec: Math.round((Date.now() - startedAtMs) / 1000),
+  corsMode: corsOrigin === true ? 'wildcard' : 'allowlist'
 }));
 
 io.on('connection', socket => {
@@ -177,9 +200,24 @@ io.on('connection', socket => {
 
 // Authoritative 20Hz simulation loop (50ms fixed dt)
 const TICK_DT_SEC = SERVER_TICK_MS / 1000;
-setInterval(() => {
+const simTimer = setInterval(() => {
   rooms.tickAllRooms(TICK_DT_SEC);
 }, SERVER_TICK_MS);
 
-await fastify.listen({ port: PORT, host: '0.0.0.0' });
-console.log(`[Night Shift Floor 13] Authoritative server listening on http://localhost:${PORT} (${SERVER_TICK_HZ}Hz)`);
+const shutdown = async (signal: string) => {
+  console.log(`[Night Shift Floor 13] Received ${signal}, shutting down cleanly...`);
+  clearInterval(simTimer);
+  await io.close();
+  await fastify.close();
+  process.exit(0);
+};
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+await fastify.listen({ port: PORT, host: HOST });
+console.log(
+  `[Night Shift Floor 13] Authoritative server listening on http://${HOST}:${PORT} (${SERVER_TICK_HZ}Hz, CORS: ${
+    corsOrigin === true ? '*' : corsOrigin.join(', ')
+  })`
+);

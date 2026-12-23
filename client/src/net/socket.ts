@@ -13,15 +13,23 @@ export interface StoredSeat {
 
 export function getServerUrl(): string {
   const configured = import.meta.env.VITE_SERVER_URL as string | undefined;
-  return configured && configured.trim().length > 0 ? configured.trim() : 'http://localhost:3001';
+  if (configured && configured.trim().length > 0) {
+    return configured.trim();
+  }
+  if (import.meta.env.PROD && typeof window !== 'undefined') {
+    return window.location.origin;
+  }
+  return 'http://localhost:3001';
 }
 
 export function createGameSocket(): GameSocket {
   return io(getServerUrl(), {
     autoConnect: true,
+    transports: ['websocket', 'polling'],
     reconnection: true,
-    reconnectionAttempts: 10,
-    reconnectionDelay: 600
+    reconnectionAttempts: 15,
+    reconnectionDelay: 600,
+    reconnectionDelayMax: 4000
   });
 }
 

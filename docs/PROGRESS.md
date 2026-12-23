@@ -27,6 +27,9 @@
 - [x] `client/`: 12-seat `MeetingModal` (`2×6` mobile / `4×3` desktop) with `BotAvatar`, live `ChatPanel` + Quick-Callout chips, `EjectionCutscene` (CSS sliding elevator doors + typed reveal + voter avatars/anonymous counts), collapsible `GhostChatPanel`, full-vision Ghost client prediction & no-clip, polished `EndScreen` (personal VICTORY/DEFEAT banner, stats row, faction-grouped role reveal), and zero-asset procedural Web Audio `SoundEngine` + `useGameAudio` + `VolumeControl` (17 synthesized SFX + `ac_hum` & `klaxon` loops).
 - [x] Verified `pnpm build`, `pnpm typecheck`, zero `any`/`TODO`, Phase 2 & Phase 3 regression tests, and 10-suite Phase 4 verification (body reporting, meltdown block, voting/tie/skip/anonymous/confirm-ejects, Scapegoat Tier-1 win, emergency guards, chat routing/isolation/rate-limit, ghost wall-pass/tasks, and 4×12,000-tick bot meeting smoke runs across both maps).
 
-## Phase 5 — Large Maps, Mobile Touch & Production Deploy ⏳
-- [ ] `floor13` (12 rooms) + `penthouse14` (11 rooms) large maps.
-- [ ] Mobile virtual joystick + touch aim/action HUD and production CORS/WSS deploy config.
+## Phase 5 — Large Maps, Mobile Touch & Production Deploy ✅
+- [x] `floor13` (*Floor 13 — Corporate Wing*: 12 rooms, `2800×1800`, `≥160px` doorways, Solid walls, 4 CCTV, zero dead-end loops, all 14 core tasks + `clinic_scan`) + `penthouse14` (*Penthouse 14 — Rooftop Lab*: 11 rooms, `2600×1700`, `SOLID` + `GLASS` Atrium Hub, 4 CCTV, outer loop connectors, all 14 core tasks + `clinic_scan`).
+- [x] Dynamic `★ Recommended` / `⚠ Chaos Mode` badges + room/CCTV/`GLASS` tags in the Lobby Map Selector (`ElevatorLobby.tsx`).
+- [x] Auto-detected (and header-toggleable) `MobileTouchControls.tsx` with left analog movement joystick, right flashlight aim pad, and press/hold context `[E]` interact button.
+- [x] Production CORS/WSS deploy config: comma-separated `CLIENT_ORIGIN` allowlist, `trustProxy: true`, `transports: ['websocket', 'polling']`, graceful `SIGINT`/`SIGTERM` shutdown, `VITE_SERVER_URL` / `VITE_BASE_PATH` support, `Dockerfile`, `render.yaml`, `.env.example` templates, and updated `README.md`.
+- [x] Verified `pnpm build`, `pnpm typecheck`, zero `any`/`TODO`, and full Phase 2–5 automated verification suites (including large-map `GLASS` raycast passthrough, 45s Meltdown timer, dynamic recommendations, and 12-player bot smoke tests on `floor13` and `penthouse14`).

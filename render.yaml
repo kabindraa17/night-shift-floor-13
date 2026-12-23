@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: night-shift-floor-13-server
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "3001"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: CLIENT_ORIGIN
+        sync: false
+
+  - type: web
+    name: night-shift-floor-13-client
+    runtime: static
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @ns13/shared build && pnpm --filter @ns13/client build
+    staticPublishPath: client/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_SERVER_URL
+        sync: false

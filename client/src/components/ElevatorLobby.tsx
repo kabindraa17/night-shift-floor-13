@@ -7,6 +7,7 @@ import {
   Copy,
   Crown,
   Eye,
+  Gamepad2,
   LogOut,
   Play,
   SlidersHorizontal,
@@ -100,6 +101,13 @@ export function ElevatorLobby({
 }: ElevatorLobbyProps) {
   const [copied, setCopied] = useState(false);
   const [currentRoomName, setCurrentRoomName] = useState(room.arena.name);
+  const [touchControlsEnabled, setTouchControlsEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(pointer: coarse)').matches ||
+      'ontouchstart' in window
+    );
+  });
 
   const isHost = room.hostId === localPlayerId;
   const localPlayer = room.players.find(p => p.id === localPlayerId);
@@ -175,6 +183,19 @@ export function ElevatorLobby({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTouchControlsEnabled(prev => !prev)}
+            title={touchControlsEnabled ? 'Hide Touch Controls' : 'Show Mobile Touch Controls'}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] font-bold transition ${
+              touchControlsEnabled
+                ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                : 'border-night-border bg-night-bg text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Gamepad2 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Touch</span>
+          </button>
           <VolumeControl />
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-bg px-2.5 py-1 font-mono text-xs font-bold text-slate-200">
             <Users className="h-3.5 w-3.5 text-cyan-400" />
@@ -218,6 +239,7 @@ export function ElevatorLobby({
             worldRef={worldRef}
             fxRef={fxRef}
             glitchActive={glitchActive}
+            touchControlsEnabled={touchControlsEnabled}
             localPlayerId={localPlayerId}
             interpolator={interpolator}
             actions={actions}
@@ -404,15 +426,33 @@ export function ElevatorLobby({
                         } disabled:cursor-default`}
                       >
                         <div className="min-w-0">
-                          <p className="truncate font-bold text-white">{m.name}</p>
-                          <p className="truncate text-[10.5px] text-slate-400">{m.subtitle}</p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate font-bold text-white">{m.name}</p>
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-slate-300 uppercase">
+                              {m.sizeClass} · {m.roomCount}R · {m.cctvCount} Cam
+                            </span>
+                            {m.hasGlassWalls && (
+                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-sky-300">
+                                GLASS
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-[10.5px] text-slate-400">{m.subtitle}</p>
                         </div>
-                        {rec.recommended && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                            <Star className="h-2.5 w-2.5 fill-current" />
-                            Recommended
-                          </span>
-                        )}
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          {rec.recommended && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
+                              <Star className="h-2.5 w-2.5 fill-current" />
+                              Recommended
+                            </span>
+                          )}
+                          {rec.crowdedWarning && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                              <AlertTriangle className="h-2.5 w-2.5" />
+                              Chaos Mode
+                            </span>
+                          )}
+                        </div>
                       </button>
                     );
                   })}

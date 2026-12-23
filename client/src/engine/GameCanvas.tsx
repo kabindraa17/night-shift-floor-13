@@ -26,6 +26,7 @@ import { GhostChatPanel } from '../components/GhostChatPanel';
 import { IntelFeed } from '../components/IntelFeed';
 import { MeetingModal } from '../components/MeetingModal';
 import { Minimap } from '../components/Minimap';
+import { MobileTouchControls } from '../components/MobileTouchControls';
 import { RoleRevealOverlay } from '../components/RoleRevealOverlay';
 import { SabotageBanner } from '../components/SabotageBanner';
 import { SabotageMenu } from '../components/SabotageMenu';
@@ -33,7 +34,7 @@ import { TaskListPanel } from '../components/TaskListPanel';
 import { TaskModal } from '../components/tasks/TaskModal';
 import type { GameActions } from '../net/gameActions';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
-import { computeInteraction } from './interactions';
+import { computeInteraction, type InteractionTarget } from './interactions';
 import { GameRenderer, type ActiveFx, type WorldDynamicState } from './Renderer';
 
 export interface HudSnapshotState {
@@ -60,6 +61,7 @@ interface GameCanvasProps {
   worldRef: MutableRefObject<WorldDynamicState>;
   fxRef: MutableRefObject<ActiveFx[]>;
   glitchActive: boolean;
+  touchControlsEnabled: boolean;
   localPlayerId: string;
   interpolator: SnapshotInterpolator;
   actions: GameActions;
@@ -92,6 +94,7 @@ export function GameCanvas({
   worldRef,
   fxRef,
   glitchActive,
+  touchControlsEnabled,
   localPlayerId,
   interpolator,
   actions,
@@ -115,6 +118,8 @@ export function GameCanvas({
   const lastRoomNameRef = useRef(arena.name);
   const repairingKeyRef = useRef(false);
   const lastFootstepMsRef = useRef(0);
+  const touchMoveRef = useRef<{ mx: number; my: number }>({ mx: 0, my: 0 });
+  const touchAimRef = useRef<number | null>(null);
 
   const [minimapOpen, setMinimapOpen] = useState(phase === 'playing');
   const [minimapPos, setMinimapPos] = useState<Vec2 | null>(null);
@@ -123,6 +128,7 @@ export function GameCanvas({
   const [reportAvailable, setReportAvailable] = useState(false);
   const [emergencyAvailable, setEmergencyAvailable] = useState(false);
   const [currentRoomLabel, setCurrentRoomLabel] = useState(arena.name);
+  const [interactionUi, setInteractionUi] = useState<InteractionTarget | null>(null);
 
   useGameAudio({
     phase,
@@ -192,6 +198,45 @@ export function GameCanvas({
   const handleTaskCancel = useCallback(() => {
     actions.taskCancel();
   }, [actions]);
+
+  const handleTouchMoveChange = useCallback((mx: number, my: number) => {
+    touchMoveRef.current = { mx, my };
+  }, []);
+
+  const handleTouchAimChange = useCallback((angle: number | null) => {
+    touchAimRef.current = angle;
+  }, []);
+
+  const handleTouchInteractDown = useCallback(() => {
+    const cur = propsRef.current;
+    const inter = computeInteraction(
+      localPlayerRef.current,
+      cur.arena,
+      cur.privateState,
+      worldRef.current.sabotage,
+      cur.cctvState
+    );
+    if (!inter) return;
+    if (inter.kind === 'cctv_close') {
+      cur.onCloseCctv();
+    } else if (inter.kind === 'repair') {
+      repairingKeyRef.current = true;
+      cur.actions.sabotageRepair(true);
+    } else if (inter.kind === 'task' && inter.nodeId) {
+      void cur.actions.taskStart(inter.nodeId);
+    } else if (inter.kind === 'emergency') {
+      cur.actions.emergency();
+    } else if (inter.kind === 'cctv_desk') {
+      cur.onOpenCctvDesk();
+    }
+  }, [worldRef]);
+
+  const handleTouchInteractUp = useCallback(() => {
+    if (repairingKeyRef.current) {
+      repairingKeyRef.current = false;
+      propsRef.current.actions.sabotageRepair(false);
+    }
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -341,11 +386,20 @@ export function GameCanvas({
       if (k.has('KeyS') || k.has('ArrowDown')) my += 1;
       if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
       if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
+      if (mx === 0 && my === 0) {
+        mx = touchMoveRef.current.mx;
+        my = touchMoveRef.current.my;
+      }
       return { mx, my };
     };
 
     const getAimAngle = (localPlayer?: RenderedPlayer): number => {
-      if (!localPlayer) return 0;
+      if (touchAimRef.current !== null) return touchAimRef.current;
+      const tm = touchMoveRef.current;
+      if (Math.hypot(tm.mx, tm.my) > 0.2) {
+        return Math.atan2(tm.my, tm.mx);
+      }
+      if (!localPlayer) return aimAngleRef.current;
       return Math.atan2(mouseWorldRef.current.y - localPlayer.y, mouseWorldRef.current.x - localPlayer.x);
     };
 
@@ -385,6 +439,12 @@ export function GameCanvas({
           setReportAvailable(false);
           setEmergencyAvailable(false);
         }
+
+        const inter =
+          cur.phase === 'playing'
+            ? computeInteraction(local, cur.arena, cur.privateState, worldRef.current.sabotage, cur.cctvState)
+            : null;
+        setInteractionUi(inter);
       }
     }, 100);
 
@@ -521,7 +581,23 @@ export function GameCanvas({
     <div className="relative h-full w-full overflow-hidden rounded-xl">
       <canvas
         ref={canvasRef}
-        className="h-full w-full cursor-crosshair rounded-xl border border-night-border bg-[#070A12]"
+        className="h-full w-full touch-none cursor-crosshair rounded-xl border border-night-border bg-[#070A12]"
+      />
+
+      <MobileTouchControls
+        visible={
+          touchControlsEnabled &&
+          (phase === 'lobby' || phase === 'playing') &&
+          !cctvState.active &&
+          !activeTaskNodeId &&
+          !sabotageMenuOpen
+        }
+        isPlaying={phase === 'playing'}
+        interaction={interactionUi}
+        onMoveChange={handleTouchMoveChange}
+        onAimChange={handleTouchAimChange}
+        onInteractDown={handleTouchInteractDown}
+        onInteractUp={handleTouchInteractUp}
       />
 
       {phase === 'playing' && (
