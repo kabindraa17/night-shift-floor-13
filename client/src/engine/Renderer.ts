@@ -1012,10 +1012,11 @@ export class GameRenderer {
     for (const body of world.bodies) {
       ySorted.push({
         sortY: body.y + 8,
-        draw: () => drawDownedBot(ctx, body.x, body.y, body.victimBotId)
+        draw: () => drawDownedBot(ctx, body.x, body.y, body.victimBotId, timeSec)
       });
     }
 
+    const alertActive = powerOutage || sabKind === 'meltdown';
     for (const p of players) {
       if (p.inShaft) continue;
       ySorted.push({
@@ -1024,7 +1025,8 @@ export class GameRenderer {
           drawShiftBot(ctx, {
             player: p,
             timeSec,
-            shieldedForViewer: p.shieldedForViewer
+            shieldedForViewer: p.shieldedForViewer,
+            alertActive
           })
       });
     }
@@ -1064,6 +1066,7 @@ export class GameRenderer {
               vy: 0,
               aimAngle: 0,
               watchingCctv: false,
+              workingTask: false,
               disguisedAsBotId: null,
               disguisedName: null,
               inShaft: false,

@@ -267,6 +267,8 @@ export interface PlayerPublicState {
   vy: number;
   aimAngle: number;
   watchingCctv: boolean;
+  /** True while actively interacting with a task console or sabotage repair panel. */
+  workingTask: boolean;
   disguisedAsBotId: ShiftBotId | null;
   disguisedName: string | null;
   inShaft: boolean;

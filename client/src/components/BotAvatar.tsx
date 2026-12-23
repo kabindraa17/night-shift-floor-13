@@ -44,6 +44,7 @@ export function BotAvatar({ botId, size = 44, dead = false, className = '' }: Bo
       vy: 0,
       aimAngle: 0.2,
       watchingCctv: false,
+      workingTask: false,
       disguisedAsBotId: null,
       disguisedName: null,
       inShaft: false,
