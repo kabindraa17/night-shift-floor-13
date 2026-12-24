@@ -13,6 +13,7 @@ import {
   type PrivateRolePacket,
   type RoomSummaryState,
   type SabotageKind,
+  type SandboxCommand,
   type ShiftBotId
 } from '@ns13/shared';
 import { sound } from './audio/SoundEngine';
@@ -89,6 +90,10 @@ export default function App() {
 
   const localPlayerIdRef = useRef<string | null>(null);
   localPlayerIdRef.current = localPlayerId;
+  const gameModeRef = useRef<HostSettings['gameMode']>('power');
+  if (room) {
+    gameModeRef.current = room.settings.gameMode;
+  }
 
   // Unlock procedural Web Audio on first user gesture
   useEffect(() => {
@@ -157,6 +162,7 @@ export default function App() {
     });
 
     socket.on('room:state', nextRoom => {
+      gameModeRef.current = nextRoom.settings.gameMode;
       setRoom(nextRoom);
       if (nextRoom.phase === 'lobby') {
         resetMatchClientState();
@@ -167,8 +173,10 @@ export default function App() {
 
     socket.on('game:privateRole', pkt => {
       setRolePacket(pkt);
-      setRoleRevealOpen(true);
-      setChatLog([]);
+      if (gameModeRef.current !== 'sandbox') {
+        setRoleRevealOpen(true);
+        setChatLog([]);
+      }
     });
 
     socket.on('game:privateState', nextPriv => {
@@ -393,6 +401,16 @@ export default function App() {
       },
       sendChat: (text: string, quick = false) => {
         socketRef.current?.emit('chat:send', { text, quick }, notifyErr);
+      },
+      sandboxCmd: (cmd: SandboxCommand) => {
+        if (cmd.kind === 'launch_task') {
+          cancellingTaskRef.current = false;
+          if (cancelSafetyTimerRef.current !== null) {
+            window.clearTimeout(cancelSafetyTimerRef.current);
+            cancelSafetyTimerRef.current = null;
+          }
+        }
+        socketRef.current?.emit('sandbox:cmd', cmd, notifyErr);
       }
     };
   }, [showNotice]);
@@ -421,6 +439,52 @@ export default function App() {
       });
     },
     [interpolator, resetMatchClientState]
+  );
+
+  const handleQuickSandbox = useCallback(
+    (playerName: string, botId: ShiftBotId) => {
+      const socket = socketRef.current;
+      if (!socket) return;
+      const safeName = playerName.trim() || 'Tester';
+      setBusy(true);
+      setErrorMessage(null);
+      socket.emit('room:create', { playerName: safeName, botId }, res => {
+        if (!res.ok || !res.data) {
+          setBusy(false);
+          setErrorMessage(res.error ?? 'Failed to launch Tester Sandbox.');
+          return;
+        }
+        interpolator.reset();
+        resetMatchClientState();
+        saveSessionSeat({
+          roomCode: res.data.roomCode,
+          playerId: res.data.playerId,
+          reconnectToken: res.data.reconnectToken
+        });
+        gameModeRef.current = 'sandbox';
+        setLocalPlayerId(res.data.playerId);
+        setRoom(res.data.room);
+
+        socket.emit(
+          'lobby:updateSettings',
+          { gameMode: 'sandbox', autoFillBots: true },
+          settingsRes => {
+            if (!settingsRes.ok) {
+              setBusy(false);
+              if (settingsRes.error) showNotice(settingsRes.error);
+              return;
+            }
+            socket.emit('lobby:startMatch', startRes => {
+              setBusy(false);
+              if (!startRes.ok && startRes.error) {
+                showNotice(startRes.error);
+              }
+            });
+          }
+        );
+      });
+    },
+    [interpolator, resetMatchClientState, showNotice]
   );
 
   const handleJoinRoom = useCallback(
@@ -605,6 +669,7 @@ export default function App() {
           busy={busy}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
+          onQuickSandbox={handleQuickSandbox}
         />
       )}
     </>

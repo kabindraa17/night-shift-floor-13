@@ -268,6 +268,8 @@ export function ElevatorLobby({
             outcome={room.outcome}
             roomPlayers={room.players}
             isHost={isHost}
+            gameMode={room.settings.gameMode}
+            sandbox={room.sandbox}
             visionStyle={room.settings.visionStyle}
             powerOutage={powerOutage}
             cctvCamerasActive={cctvCamerasActive}
@@ -464,6 +466,7 @@ export function ElevatorLobby({
                   >
                     <option value="power">Power Mode (3 Factions)</option>
                     <option value="vanilla">Vanilla Mode</option>
+                    <option value="sandbox">Tester Sandbox (All Roles &amp; Tasks)</option>
                   </select>
                 </label>
 

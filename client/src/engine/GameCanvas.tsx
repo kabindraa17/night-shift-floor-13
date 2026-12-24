@@ -7,6 +7,7 @@ import {
   type ArenaBlueprint,
   type CctvPrivateState,
   type ChatMessage,
+  type GameModeOption,
   type MatchOutcome,
   type MeetingView,
   type PlayerInputPacket,
@@ -15,6 +16,7 @@ import {
   type PrivateRolePacket,
   type RoomPhase,
   type SabotageState,
+  type SandboxState,
   type Vec2,
   type VisionStyleOption
 } from '@ns13/shared';
@@ -32,6 +34,7 @@ import { MobileTouchControls } from '../components/MobileTouchControls';
 import { RoleRevealOverlay } from '../components/RoleRevealOverlay';
 import { SabotageBanner } from '../components/SabotageBanner';
 import { SabotageMenu } from '../components/SabotageMenu';
+import { SandboxPanel } from '../components/SandboxPanel';
 import { TaskListPanel } from '../components/TaskListPanel';
 import { TaskCompletedToast, type TaskToastData } from '../components/tasks/TaskCompletedToast';
 import { TaskModal } from '../components/tasks/TaskModal';
@@ -51,6 +54,8 @@ interface GameCanvasProps {
   outcome: MatchOutcome | null;
   roomPlayers: PlayerPublicState[];
   isHost: boolean;
+  gameMode: GameModeOption;
+  sandbox: SandboxState | null;
   visionStyle: VisionStyleOption;
   powerOutage: boolean;
   cctvCamerasActive: boolean;
@@ -86,6 +91,8 @@ export function GameCanvas({
   outcome,
   roomPlayers,
   isHost,
+  gameMode,
+  sandbox,
   visionStyle,
   powerOutage,
   cctvCamerasActive,
@@ -736,6 +743,16 @@ export function GameCanvas({
           />
 
           <TaskCompletedToast toast={taskToast} />
+
+          {isHost && gameMode === 'sandbox' && (
+            <SandboxPanel
+              arena={arena}
+              sandbox={sandbox}
+              privateState={privateState}
+              sabotage={hudState.sabotage}
+              onCommand={actions.sandboxCmd}
+            />
+          )}
 
           {localAlive && (privateState?.spawnProtectionSec ?? 0) > 0 && (
             <div className="pointer-events-none fixed top-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-sky-400/60 bg-sky-950/90 px-3.5 py-1 font-mono text-[11px] font-black tracking-wider text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.35)]">

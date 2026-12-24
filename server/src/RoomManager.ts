@@ -5,12 +5,17 @@ import {
   ELEVATOR_LOBBY_ARENA,
   EMPTY_SABOTAGE,
   MEETING_CONSTANTS,
+  PLAYER_RADIUS,
   POWER_CONSTANTS,
   ROLE_SPECS,
+  SABOTAGE_CONSTANTS,
   SHIFT_BOTS,
   SHIFT_BOT_MAP,
+  TASK_DEFS,
   getPlayableArena,
   leakTagTargetFor,
+  resolveCirclePropCollisions,
+  resolveCircleWallCollisions,
   roleCanTakedown,
   stepCircleMovement,
   type ActionAck,
@@ -28,6 +33,7 @@ import {
   type RoomSnapshot,
   type RoomSummaryState,
   type SabotageKind,
+  type SandboxCommand,
   type ShiftBotId,
   type TaskType
 } from '@ns13/shared';
@@ -38,6 +44,7 @@ import {
   castVote,
   reportBody,
   sendChat,
+  startMeeting,
   tickMeeting
 } from './MeetingEngine.js';
 import {
@@ -53,6 +60,7 @@ import { assignRoles, assignTasks, buildSingleAssignedTask } from './RoleAssigne
 import { clearSabotage, tickSabotage, triggerSabotage } from './SabotageEngine.js';
 import {
   applySpawnsToPlayers,
+  findRoomIdAt,
   resolveClassicHubSpawns,
   resolveScatteredSpawns
 } from './SpawnResolver.js';
@@ -170,7 +178,14 @@ export class RoomManager {
       settings: { ...room.settings },
       players,
       arena: room.arena,
-      outcome: room.outcome
+      outcome: room.outcome,
+      sandbox:
+        room.settings.gameMode === 'sandbox'
+          ? {
+              botsFrozen: room.sandboxBotsFrozen,
+              winChecksEnabled: room.sandboxWinChecks
+            }
+          : null
     };
   }
 
@@ -357,6 +372,7 @@ export class RoomManager {
 
   private checkWin(room: ManagedRoom): boolean {
     if (room.phase !== 'playing') return false;
+    if (room.settings.gameMode === 'sandbox' && !room.sandboxWinChecks) return false;
     const outcome = evaluateWinCondition(room);
     if (!outcome) return false;
     this.applyMatchEnd(room, outcome);
@@ -598,6 +614,8 @@ export class RoomManager {
       stats: { meetingsHeld: 0, takedowns: 0, ejectedNames: [] },
       leakTagTarget: 3,
       lastEjectedPlayerId: null,
+      sandboxBotsFrozen: true,
+      sandboxWinChecks: false,
       outbox: { notices: [], fx: [], chat: [] },
       players: new Map()
     };
@@ -921,9 +939,10 @@ export class RoomManager {
       }
     }
 
+    const isSandbox = room.settings.gameMode === 'sandbox';
     room.arena = getPlayableArena(room.settings.mapId);
     room.phase = 'playing';
-    room.elapsedSec = 0;
+    room.elapsedSec = isSandbox ? SABOTAGE_CONSTANTS.START_DELAY_SEC : 0;
     room.outcome = null;
     room.powerOutage = false;
     room.sabotage = { ...EMPTY_SABOTAGE };
@@ -939,11 +958,29 @@ export class RoomManager {
     room.emergencyCooldownSec = 0;
     room.stats = { meetingsHeld: 0, takedowns: 0, ejectedNames: [] };
     room.lastEjectedPlayerId = null;
+    room.sandboxBotsFrozen = true;
+    room.sandboxWinChecks = false;
     room.outbox = { notices: [], fx: [], chat: [] };
     room.leakTagTarget = leakTagTargetFor(room.players.size);
 
     const playerIds = [...room.players.keys()];
-    const roleMap = assignRoles(playerIds, room.settings.gameMode);
+    let roleMap: Map<string, RoleId>;
+    if (isSandbox) {
+      roleMap = new Map<string, RoleId>();
+      let assignedThreat = false;
+      for (const p of room.players.values()) {
+        if (p.id === room.hostId) {
+          roleMap.set(p.id, 'employee');
+        } else if (!assignedThreat && p.isBot) {
+          roleMap.set(p.id, 'saboteur');
+          assignedThreat = true;
+        } else {
+          roleMap.set(p.id, 'employee');
+        }
+      }
+    } else {
+      roleMap = assignRoles(playerIds, room.settings.gameMode);
+    }
     const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
 
     const allPlayers = [...room.players.values()];
@@ -968,6 +1005,11 @@ export class RoomManager {
 
       p.role = roleMap.get(p.id) ?? 'employee';
       initRoleStateForMatch(p);
+      if (isSandbox) {
+        p.takedownCooldownSec = 0;
+        p.primaryCooldownSec = 0;
+        p.secondaryCooldownSec = 0;
+      }
       p.tasks = taskMap.get(p.id) ?? [];
       if (p.isBot) {
         p.brain = createBotBrain(p.x, p.y);
@@ -978,7 +1020,7 @@ export class RoomManager {
       room.settings.spawnMode === 'scattered'
         ? resolveScatteredSpawns(room.arena, allPlayers)
         : resolveClassicHubSpawns(room.arena, allPlayers);
-    applySpawnsToPlayers(room, initialSpawns, true);
+    applySpawnsToPlayers(room, initialSpawns, !isSandbox);
 
     this.broadcastState(room);
     this.emitMeetingToAll(room);
@@ -991,7 +1033,9 @@ export class RoomManager {
     this.broadcaster.emitNotice(
       room.code,
       'info',
-      `Shift started on ${room.arena.name} with ${room.players.size} Shift-Bots.`
+      isSandbox
+        ? `Tester Sandbox active on ${room.arena.name} — bots frozen, win checks OFF.`
+        : `Shift started on ${room.arena.name} with ${room.players.size} Shift-Bots.`
     );
     return { ok: true };
   }
@@ -1018,6 +1062,8 @@ export class RoomManager {
     room.emergencyCooldownSec = 0;
     room.stats = { meetingsHeld: 0, takedowns: 0, ejectedNames: [] };
     room.lastEjectedPlayerId = null;
+    room.sandboxBotsFrozen = true;
+    room.sandboxWinChecks = false;
     room.outbox = { notices: [], fx: [], chat: [] };
 
     let idx = 0;
@@ -1304,6 +1350,455 @@ export class RoomManager {
     const res = sendChat(ctx.room, ctx.player, text, quick);
     this.flushOutbox(ctx.room);
     return res;
+  }
+
+  private resolveSafePos(room: ManagedRoom, x: number, y: number): { x: number; y: number } {
+    const walls =
+      room.lockdownWalls.length > 0
+        ? [...room.arena.walls, ...room.lockdownWalls]
+        : room.arena.walls;
+    let pos = resolveCircleWallCollisions(
+      x,
+      y,
+      PLAYER_RADIUS,
+      walls,
+      room.arena.width,
+      room.arena.height
+    );
+    if (room.arena.props.length > 0) {
+      pos = resolveCirclePropCollisions(pos.x, pos.y, PLAYER_RADIUS, room.arena.props);
+      pos = resolveCircleWallCollisions(
+        pos.x,
+        pos.y,
+        PLAYER_RADIUS,
+        walls,
+        room.arena.width,
+        room.arena.height
+      );
+    }
+    return pos;
+  }
+
+  handleSandboxCommand(socketId: string, cmd: SandboxCommand): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const { room, player } = ctx;
+
+    if (room.settings.gameMode !== 'sandbox') {
+      return { ok: false, error: 'Sandbox commands are only available in Tester Sandbox mode.' };
+    }
+    if (room.hostId !== player.id) {
+      return { ok: false, error: 'Only the Host can execute Sandbox commands.' };
+    }
+    if (room.phase !== 'playing') {
+      return { ok: false, error: 'Sandbox commands are only active during a shift.' };
+    }
+
+    switch (cmd.kind) {
+      case 'set_role': {
+        if (!ROLE_SPECS[cmd.role]) {
+          return { ok: false, error: 'Unknown role.' };
+        }
+        if (player.watchingCctv) {
+          this.stopPlayerCctv(room, player, false);
+        }
+        player.inShaftId = null;
+        player.activeTask = null;
+        player.repairActive = false;
+        player.role = cmd.role;
+        initRoleStateForMatch(player);
+        player.takedownCooldownSec = 0;
+        player.primaryCooldownSec = 0;
+        player.secondaryCooldownSec = 0;
+        player.cctvDeskCooldownSec = 0;
+        player.cctvPortableCooldownSec = 0;
+        player.spawnProtectionSec = 0;
+
+        const fake = !ROLE_SPECS[cmd.role].countsTowardTaskBar;
+        for (const t of player.tasks) {
+          t.fake = fake;
+        }
+        for (const p of room.players.values()) {
+          this.emitPrivateRole(room, p);
+          this.emitPrivateState(room, p);
+        }
+        this.emitPlayerCctv(room, player);
+        this.broadcaster.emitNotice(
+          room.code,
+          'info',
+          `[Sandbox] Switched role to ${ROLE_SPECS[cmd.role].name}.`
+        );
+        return { ok: true };
+      }
+
+      case 'reset_cooldowns': {
+        room.sabotageCooldownSec = 0;
+        room.emergencyCooldownSec = 0;
+        player.takedownCooldownSec = 0;
+        player.primaryCooldownSec = 0;
+        player.secondaryCooldownSec = 0;
+        player.cctvDeskCooldownSec = 0;
+        player.cctvPortableCooldownSec = 0;
+        player.spawnProtectionSec = 0;
+        player.emergencyUsesLeft = MEETING_CONSTANTS.EMERGENCY_USES;
+        player.primaryCharges =
+          player.role === 'medic' || player.role === 'scapegoat'
+            ? 1
+            : player.role === 'cleaner'
+              ? POWER_CONSTANTS.SWEEP_CHARGES
+              : null;
+        player.secondaryCharges =
+          player.role === 'detective' ? POWER_CONSTANTS.AUDIT_CHARGES : null;
+        player.stunShotAvailable = player.role === 'night_guard';
+        player.privateDirty = true;
+        this.emitPrivateState(room, player);
+        this.emitPlayerCctv(room, player);
+        this.broadcaster.emitNotice(room.code, 'info', '[Sandbox] All cooldowns & charges reset.');
+        return { ok: true };
+      }
+
+      case 'toggle_ghost': {
+        if (player.alive) {
+          if (player.watchingCctv) this.stopPlayerCctv(room, player, false);
+          player.alive = false;
+          player.publiclyDead = true;
+          player.inShaftId = null;
+          player.activeTask = null;
+          player.repairActive = false;
+        } else {
+          player.alive = true;
+          player.publiclyDead = false;
+          const safe = this.resolveSafePos(room, player.x, player.y);
+          player.x = safe.x;
+          player.y = safe.y;
+          player.lastFootprintX = safe.x;
+          player.lastFootprintY = safe.y;
+          room.bodies = room.bodies.filter(b => b.victimId !== player.id);
+        }
+        player.privateDirty = true;
+        this.emitPrivateState(room, player);
+        this.broadcastState(room);
+        this.broadcaster.emitNotice(
+          room.code,
+          'info',
+          player.alive ? '[Sandbox] Revived back to living Shift-Bot.' : '[Sandbox] Entered Ghost mode.'
+        );
+        return { ok: true };
+      }
+
+      case 'launch_task': {
+        const fake = !ROLE_SPECS[player.role].countsTowardTaskBar;
+        const existing = player.tasks.find(t => t.taskType === cmd.taskType && !t.completed);
+        let targetTask = existing ?? null;
+        if (!targetTask) {
+          const built = buildSingleAssignedTask(room.arena, cmd.taskType, fake);
+          if (!built) {
+            return {
+              ok: false,
+              error: `${TASK_DEFS[cmd.taskType]?.name ?? cmd.taskType} is not available on ${room.arena.name}.`
+            };
+          }
+          player.tasks = [built, ...player.tasks.filter(t => t.taskType !== cmd.taskType)];
+          targetTask = built;
+        }
+
+        const targetNodeId = targetTask.nodeIds[targetTask.stepIndex];
+        const node = room.arena.taskNodes.find(n => n.id === targetNodeId);
+        if (!node) {
+          return { ok: false, error: 'Task console not found on this map.' };
+        }
+
+        if (player.watchingCctv) this.stopPlayerCctv(room, player, false);
+        player.inShaftId = null;
+        player.repairActive = false;
+        player.activeTask = null;
+
+        const safe = this.resolveSafePos(room, node.x, node.y);
+        player.x = safe.x;
+        player.y = safe.y;
+        player.vx = 0;
+        player.vy = 0;
+        player.moveX = 0;
+        player.moveY = 0;
+        player.lastFootprintX = safe.x;
+        player.lastFootprintY = safe.y;
+
+        const res = startTask(room, player, targetNodeId);
+        player.privateDirty = true;
+        this.flushOutbox(room);
+        this.emitPrivateState(room, player);
+        return res;
+      }
+
+      case 'reset_tasks': {
+        const roleMap = new Map<string, RoleId>();
+        for (const p of room.players.values()) {
+          roleMap.set(p.id, p.role);
+        }
+        const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
+        for (const p of room.players.values()) {
+          p.activeTask = null;
+          p.tasks = taskMap.get(p.id) ?? [];
+          p.privateDirty = true;
+          this.emitPrivateState(room, p);
+        }
+        this.broadcaster.emitNotice(room.code, 'info', '[Sandbox] All tasks reset.');
+        return { ok: true };
+      }
+
+      case 'toggle_bots_frozen': {
+        room.sandboxBotsFrozen = !room.sandboxBotsFrozen;
+        if (room.sandboxBotsFrozen) {
+          for (const p of room.players.values()) {
+            if (p.isBot) {
+              p.moveX = 0;
+              p.moveY = 0;
+              p.vx = 0;
+              p.vy = 0;
+            }
+          }
+        }
+        this.broadcastState(room);
+        this.broadcaster.emitNotice(
+          room.code,
+          'info',
+          room.sandboxBotsFrozen ? '[Sandbox] Bots FROZEN in place.' : '[Sandbox] Bots UNFROZEN (AI active).'
+        );
+        return { ok: true };
+      }
+
+      case 'toggle_win_checks': {
+        room.sandboxWinChecks = !room.sandboxWinChecks;
+        this.broadcastState(room);
+        this.broadcaster.emitNotice(
+          room.code,
+          'info',
+          room.sandboxWinChecks
+            ? '[Sandbox] Win condition checks ENABLED.'
+            : '[Sandbox] Win condition checks DISABLED.'
+        );
+        return { ok: true };
+      }
+
+      case 'summon_dummy': {
+        const bots = [...room.players.values()].filter(p => p.isBot);
+        if (bots.length === 0) {
+          return { ok: false, error: 'No dummy bots available in room.' };
+        }
+        const livingBots = bots.filter(b => b.alive);
+        const candidates = livingBots.length > 0 ? livingBots : bots;
+        candidates.sort(
+          (a, b) =>
+            Math.hypot(b.x - player.x, b.y - player.y) -
+            Math.hypot(a.x - player.x, a.y - player.y)
+        );
+        const dummy = candidates[0];
+
+        dummy.alive = true;
+        dummy.publiclyDead = false;
+        dummy.inShaftId = null;
+        dummy.watchingCctv = false;
+        dummy.activeTask = null;
+        dummy.repairActive = false;
+        dummy.moveX = 0;
+        dummy.moveY = 0;
+        dummy.vx = 0;
+        dummy.vy = 0;
+        dummy.role = cmd.asRole;
+        initRoleStateForMatch(dummy);
+        dummy.takedownCooldownSec = 0;
+        dummy.primaryCooldownSec = 0;
+        dummy.secondaryCooldownSec = 0;
+        dummy.spawnProtectionSec = 0;
+        room.bodies = room.bodies.filter(b => b.victimId !== dummy.id);
+
+        const desiredX = player.x + Math.cos(player.aimAngle) * 56;
+        const desiredY = player.y + Math.sin(player.aimAngle) * 56;
+        let safe = this.resolveSafePos(room, desiredX, desiredY);
+        if (Math.hypot(safe.x - player.x, safe.y - player.y) > 95) {
+          safe = this.resolveSafePos(room, player.x + 36, player.y);
+        }
+        dummy.x = safe.x;
+        dummy.y = safe.y;
+        dummy.lastFootprintX = safe.x;
+        dummy.lastFootprintY = safe.y;
+        if (dummy.brain) {
+          dummy.brain.route = [];
+          dummy.brain.goal = null;
+        }
+
+        for (const p of room.players.values()) {
+          this.emitPrivateRole(room, p);
+          this.emitPrivateState(room, p);
+        }
+        this.broadcastState(room);
+        this.broadcaster.emitNotice(
+          room.code,
+          'info',
+          `[Sandbox] Summoned ${dummy.name} as ${cmd.asRole === 'saboteur' ? 'Threat (Saboteur)' : 'Innocent (Employee)'}.`
+        );
+        return { ok: true };
+      }
+
+      case 'down_nearest_dummy': {
+        let nearest: ServerPlayer | null = null;
+        let bestDist = Infinity;
+        for (const p of room.players.values()) {
+          if (!p.isBot || !p.alive) continue;
+          const d = Math.hypot(p.x - player.x, p.y - player.y);
+          if (d < bestDist) {
+            bestDist = d;
+            nearest = p;
+          }
+        }
+        if (!nearest) {
+          return { ok: false, error: 'No living dummy bots to down.' };
+        }
+        downPlayer(room, nearest, player.id, true);
+        this.flushOutbox(room);
+        this.broadcastState(room);
+        this.broadcaster.emitNotice(
+          room.code,
+          'info',
+          `[Sandbox] Downed ${nearest.name} (ready for Report / Forensics / Sweep).`
+        );
+        return { ok: true };
+      }
+
+      case 'revive_all_dummies': {
+        room.bodies = [];
+        for (const p of room.players.values()) {
+          if (!p.isBot) continue;
+          p.alive = true;
+          p.publiclyDead = false;
+          p.inShaftId = null;
+          p.activeTask = null;
+          p.repairActive = false;
+          p.spawnProtectionSec = 0;
+          p.moveX = 0;
+          p.moveY = 0;
+          p.vx = 0;
+          p.vy = 0;
+          const safe = this.resolveSafePos(room, p.x, p.y);
+          p.x = safe.x;
+          p.y = safe.y;
+          p.lastFootprintX = safe.x;
+          p.lastFootprintY = safe.y;
+        }
+        this.broadcastState(room);
+        this.broadcaster.emitNotice(room.code, 'info', '[Sandbox] All dummies revived & bodies cleared.');
+        return { ok: true };
+      }
+
+      case 'trigger_sabotage': {
+        const roomId =
+          cmd.sabotage === 'lockdown'
+            ? (cmd.roomId ?? findRoomIdAt(room.arena, player.x, player.y) ?? room.arena.rooms[0]?.id)
+            : undefined;
+        const res = triggerSabotage(
+          room,
+          player,
+          cmd.sabotage,
+          roomId,
+          r => this.closeAllCctvInRoom(r),
+          true
+        );
+        this.flushOutbox(room);
+        return res;
+      }
+
+      case 'clear_sabotage': {
+        clearSabotage(room);
+        room.sabotageCooldownSec = 0;
+        for (const p of room.players.values()) {
+          p.privateDirty = true;
+        }
+        this.flushOutbox(room);
+        this.broadcaster.emitNotice(room.code, 'info', '[Sandbox] Active sabotage cleared.');
+        return { ok: true };
+      }
+
+      case 'force_meeting': {
+        const prevPhase = room.phase;
+        startMeeting(room, 'emergency', player, null);
+        this.syncPhaseAndMeeting(room, prevPhase);
+        return { ok: true };
+      }
+
+      case 'simulate_killed': {
+        if (!player.socketId) return { ok: false, error: 'Host not connected.' };
+        const bots = [...room.players.values()].filter(p => p.isBot);
+        const attacker = bots.find(b => b.alive) ?? bots[0] ?? player;
+        const isMisfire = cmd.cause === 'misfire';
+        this.broadcaster.emitFx(player.socketId, {
+          kind: cmd.cause === 'takedown' ? 'takedown' : 'stun',
+          x: player.x,
+          y: player.y,
+          fromX: player.x - 64,
+          fromY: player.y,
+          victimId: player.id,
+          victimName: player.name,
+          victimBotId: player.botId,
+          attackerName: isMisfire ? player.name : attacker.name,
+          attackerBotId: isMisfire ? player.botId : attacker.botId,
+          cause: cmd.cause
+        });
+        return { ok: true };
+      }
+
+      case 'switch_map': {
+        const nextArena = getPlayableArena(cmd.mapId);
+        room.settings.mapId = cmd.mapId;
+        room.arena = nextArena;
+        clearSabotage(room);
+        room.sabotageCooldownSec = 0;
+        room.bodies = [];
+        room.footprints = [];
+        room.shaftLog = [];
+        room.visualProofs = [];
+        room.pendingFx = [];
+        room.worldEvents = [];
+
+        const roleMap = new Map<string, RoleId>();
+        const allPlayers = [...room.players.values()];
+        for (const p of allPlayers) {
+          if (p.watchingCctv) this.stopPlayerCctv(room, p, false);
+          p.inShaftId = null;
+          p.activeTask = null;
+          p.repairActive = false;
+          p.moveX = 0;
+          p.moveY = 0;
+          p.vx = 0;
+          p.vy = 0;
+          p.spawnProtectionSec = 0;
+          roleMap.set(p.id, p.role);
+        }
+
+        const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
+        for (const p of allPlayers) {
+          p.tasks = taskMap.get(p.id) ?? [];
+          if (p.isBot) {
+            p.brain = createBotBrain(p.x, p.y);
+          }
+          p.privateDirty = true;
+        }
+
+        const spawns = resolveClassicHubSpawns(room.arena, allPlayers);
+        applySpawnsToPlayers(room, spawns, false);
+
+        this.broadcastState(room);
+        for (const p of allPlayers) {
+          this.emitPlayerCctv(room, p);
+          this.emitPrivateState(room, p);
+        }
+        this.broadcaster.emitNotice(
+          room.code,
+          'info',
+          `[Sandbox] Switched live map to ${room.arena.name}.`
+        );
+        return { ok: true };
+      }
+    }
   }
 
   applyPlayerInput(socketId: string, packet: PlayerInputPacket): void {
@@ -1628,11 +2123,24 @@ export class RoomManager {
           tickSabotage(room, dtSec);
         }
 
-        // 3. Bot AI (lobby wander + playing AI, which may report a body and enter 'meeting')
-        tickBots(room, dtSec, {
-          openPortableCctv: (r, p) => this.openCctvForPlayer(r, p, 'portable'),
-          closeAllCctv: r => this.closeAllCctvInRoom(r)
-        });
+        // 3. Bot AI (lobby wander + playing AI; paused when frozen in Tester Sandbox)
+        const botsFrozenInSandbox =
+          room.phase === 'playing' &&
+          room.settings.gameMode === 'sandbox' &&
+          room.sandboxBotsFrozen;
+        if (botsFrozenInSandbox) {
+          for (const p of room.players.values()) {
+            if (p.isBot) {
+              p.moveX = 0;
+              p.moveY = 0;
+            }
+          }
+        } else {
+          tickBots(room, dtSec, {
+            openPortableCctv: (r, p) => this.openCctvForPlayer(r, p, 'portable'),
+            closeAllCctv: r => this.closeAllCctvInRoom(r)
+          });
+        }
 
         // 4. Authoritative movement (ghosts float through walls; skip if a bot just started a meeting)
         if (room.phase === 'lobby' || room.phase === 'playing') {

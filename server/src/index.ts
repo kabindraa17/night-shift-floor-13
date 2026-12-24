@@ -193,6 +193,10 @@ io.on('connection', socket => {
     ack?.(rooms.chatSend(socket.id, payload.text, payload.quick));
   });
 
+  socket.on('sandbox:cmd', (cmd, ack) => {
+    ack?.(rooms.handleSandboxCommand(socket.id, cmd));
+  });
+
   socket.on('player:input', packet => {
     rooms.applyPlayerInput(socket.id, packet);
   });

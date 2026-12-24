@@ -257,6 +257,8 @@ export interface ManagedRoom {
   stats: RoomStats;
   leakTagTarget: number;
   lastEjectedPlayerId: string | null;
+  sandboxBotsFrozen: boolean;
+  sandboxWinChecks: boolean;
   outbox: RoomOutbox;
   players: Map<string, ServerPlayer>;
 }

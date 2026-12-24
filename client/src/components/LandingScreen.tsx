@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Building2, PlusCircle, Wifi, WifiOff } from 'lucide-react';
+import { ArrowRight, BookOpen, Building2, FlaskConical, PlusCircle, Wifi, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { SHIFT_BOTS, SHIFT_BOT_MAP, type ShiftBotId } from '@ns13/shared';
 import { BotAvatar } from './BotAvatar';
@@ -11,6 +11,7 @@ interface LandingScreenProps {
   busy: boolean;
   onCreateRoom: (name: string, botId: ShiftBotId) => void;
   onJoinRoom: (code: string, name: string, botId: ShiftBotId) => void;
+  onQuickSandbox: (name: string, botId: ShiftBotId) => void;
 }
 
 function loadSavedName(): string {
@@ -37,7 +38,8 @@ export function LandingScreen({
   errorMessage,
   busy,
   onCreateRoom,
-  onJoinRoom
+  onJoinRoom,
+  onQuickSandbox
 }: LandingScreenProps) {
   const [name, setName] = useState<string>(loadSavedName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
@@ -210,6 +212,25 @@ export function LandingScreen({
               </button>
             </form>
           </div>
+
+          <button
+            type="button"
+            disabled={!connected || busy}
+            onClick={() => {
+              const testerName = trimmedName || 'Tester';
+              persistChoice(testerName, selectedBot);
+              onQuickSandbox(testerName, selectedBot);
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-400/45 bg-amber-500/12 px-4 py-2.5 text-left transition hover:border-amber-300 hover:bg-amber-500/20 disabled:opacity-50"
+          >
+            <span className="inline-flex items-center gap-2 font-mono text-xs font-extrabold tracking-wider text-amber-200">
+              <FlaskConical className="h-4 w-4 text-amber-400" />
+              TESTER SANDBOX (1-CLICK)
+            </span>
+            <span className="font-mono text-[10px] font-semibold text-amber-300/80">
+              All 11 Roles · All 14 Tasks · Dummies · Maps
+            </span>
+          </button>
         </div>
       </div>
 

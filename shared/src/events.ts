@@ -12,6 +12,7 @@ import type {
   RoomSnapshot,
   RoomSummaryState,
   SabotageKind,
+  SandboxCommand,
   ShiftBotId
 } from './types.js';
 
@@ -54,6 +55,7 @@ export interface ClientToServerEvents {
   'meeting:emergency': (ack?: (res: ActionAck) => void) => void;
   'meeting:vote': (payload: { targetId: string }, ack?: (res: ActionAck) => void) => void;
   'chat:send': (payload: { text: string; quick?: boolean }, ack?: (res: ActionAck) => void) => void;
+  'sandbox:cmd': (cmd: SandboxCommand, ack?: (res: ActionAck) => void) => void;
 }
 
 export interface ServerToClientEvents {

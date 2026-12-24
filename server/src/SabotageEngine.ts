@@ -25,22 +25,27 @@ export function triggerSabotage(
   actor: ServerPlayer,
   kind: SabotageKind,
   roomId: string | undefined,
-  closeAllCctv: CloseAllCctvFn
+  closeAllCctv: CloseAllCctvFn,
+  bypassChecks = false
 ): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
-  if (!actor.alive) return { ok: false, error: 'Eliminated players cannot trigger sabotages.' };
-  if (!ROLE_SPECS[actor.role].canSabotage) {
-    return { ok: false, error: 'Your role cannot trigger facility sabotages.' };
-  }
-  if (room.elapsedSec < SABOTAGE_CONSTANTS.START_DELAY_SEC) {
-    const wait = Math.ceil(SABOTAGE_CONSTANTS.START_DELAY_SEC - room.elapsedSec);
-    return { ok: false, error: `Sabotage systems locked for ${wait}s at shift start.` };
-  }
-  if (room.sabotage.kind !== null) {
-    return { ok: false, error: 'Another sabotage is already active.' };
-  }
-  if (room.sabotageCooldownSec > 0) {
-    return { ok: false, error: `Sabotage cooling down (${Math.ceil(room.sabotageCooldownSec)}s).` };
+  if (bypassChecks) {
+    clearSabotage(room);
+  } else {
+    if (!actor.alive) return { ok: false, error: 'Eliminated players cannot trigger sabotages.' };
+    if (!ROLE_SPECS[actor.role].canSabotage) {
+      return { ok: false, error: 'Your role cannot trigger facility sabotages.' };
+    }
+    if (room.elapsedSec < SABOTAGE_CONSTANTS.START_DELAY_SEC) {
+      const wait = Math.ceil(SABOTAGE_CONSTANTS.START_DELAY_SEC - room.elapsedSec);
+      return { ok: false, error: `Sabotage systems locked for ${wait}s at shift start.` };
+    }
+    if (room.sabotage.kind !== null) {
+      return { ok: false, error: 'Another sabotage is already active.' };
+    }
+    if (room.sabotageCooldownSec > 0) {
+      return { ok: false, error: `Sabotage cooling down (${Math.ceil(room.sabotageCooldownSec)}s).` };
+    }
   }
 
   if (kind === 'power') {

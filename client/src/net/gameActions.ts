@@ -1,4 +1,4 @@
-import type { ActionAck, SabotageKind } from '@ns13/shared';
+import type { ActionAck, SabotageKind, SandboxCommand } from '@ns13/shared';
 
 export interface GameActions {
   q: () => void;
@@ -15,4 +15,5 @@ export interface GameActions {
   emergency: () => void;
   vote: (targetId: string) => void;
   sendChat: (text: string, quick?: boolean) => void;
+  sandboxCmd: (cmd: SandboxCommand) => void;
 }

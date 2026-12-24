@@ -227,9 +227,31 @@ export interface ShiftBotProfile {
   accessory: AccessoryKind;
 }
 
-export type GameModeOption = 'vanilla' | 'power';
+export type GameModeOption = 'vanilla' | 'power' | 'sandbox';
 export type VisionStyleOption = 'hybrid_flashlight' | 'classic_360';
 export type SpawnModeOption = 'classic_hub' | 'scattered' | 'hybrid';
+
+export interface SandboxState {
+  botsFrozen: boolean;
+  winChecksEnabled: boolean;
+}
+
+export type SandboxCommand =
+  | { kind: 'set_role'; role: RoleId }
+  | { kind: 'reset_cooldowns' }
+  | { kind: 'toggle_ghost' }
+  | { kind: 'launch_task'; taskType: TaskType }
+  | { kind: 'reset_tasks' }
+  | { kind: 'toggle_bots_frozen' }
+  | { kind: 'toggle_win_checks' }
+  | { kind: 'summon_dummy'; asRole: 'employee' | 'saboteur' }
+  | { kind: 'down_nearest_dummy' }
+  | { kind: 'revive_all_dummies' }
+  | { kind: 'trigger_sabotage'; sabotage: SabotageKind; roomId?: string }
+  | { kind: 'clear_sabotage' }
+  | { kind: 'force_meeting' }
+  | { kind: 'simulate_killed'; cause: 'takedown' | 'stun' | 'misfire' }
+  | { kind: 'switch_map'; mapId: MapId };
 
 export interface HostSettings {
   gameMode: GameModeOption;
@@ -540,6 +562,7 @@ export interface RoomSummaryState {
   players: PlayerPublicState[];
   arena: ArenaBlueprint;
   outcome: MatchOutcome | null;
+  sandbox: SandboxState | null;
 }
 
 export interface PrivateRolePacket {
