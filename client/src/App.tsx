@@ -460,7 +460,31 @@ export default function App() {
 
   const handleSelectBot = useCallback(
     (botId: ShiftBotId) => {
+      try {
+        window.localStorage.setItem('ns13.playerColor', botId);
+      } catch {
+        // ignore storage errors
+      }
       socketRef.current?.emit('lobby:selectBot', { botId }, res => {
+        if (!res.ok && res.error) showNotice(res.error);
+      });
+    },
+    [showNotice]
+  );
+
+  const handleUpdateName = useCallback(
+    (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) {
+        showNotice('Name cannot be empty.');
+        return;
+      }
+      try {
+        window.localStorage.setItem('ns13.playerName', trimmed);
+      } catch {
+        // ignore storage errors
+      }
+      socketRef.current?.emit('lobby:updateName', { name: trimmed }, res => {
         if (!res.ok && res.error) showNotice(res.error);
       });
     },
@@ -559,6 +583,7 @@ export default function App() {
           eliminatedCutscene={eliminatedCutscene}
           actions={actions}
           onSelectBot={handleSelectBot}
+          onUpdateName={handleUpdateName}
           onUpdateSettings={handleUpdateSettings}
           onAddBot={handleAddBot}
           onRemoveBot={handleRemoveBot}

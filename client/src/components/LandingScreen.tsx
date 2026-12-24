@@ -1,6 +1,6 @@
 import { ArrowRight, BookOpen, Building2, PlusCircle, Wifi, WifiOff } from 'lucide-react';
 import { useState } from 'react';
-import { SHIFT_BOTS, type ShiftBotId } from '@ns13/shared';
+import { SHIFT_BOTS, SHIFT_BOT_MAP, type ShiftBotId } from '@ns13/shared';
 import { BotAvatar } from './BotAvatar';
 import { HowToPlayModal } from './HowToPlayModal';
 
@@ -13,6 +13,24 @@ interface LandingScreenProps {
   onJoinRoom: (code: string, name: string, botId: ShiftBotId) => void;
 }
 
+function loadSavedName(): string {
+  try {
+    return window.localStorage.getItem('ns13.playerName') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function loadSavedColor(): ShiftBotId {
+  try {
+    const saved = window.localStorage.getItem('ns13.playerColor') as ShiftBotId | null;
+    if (saved && saved in SHIFT_BOT_MAP) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'elena';
+}
+
 export function LandingScreen({
   connected,
   initialRoomCode,
@@ -21,10 +39,22 @@ export function LandingScreen({
   onCreateRoom,
   onJoinRoom
 }: LandingScreenProps) {
-  const [name, setName] = useState('Elena');
+  const [name, setName] = useState<string>(loadSavedName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
-  const [selectedBot, setSelectedBot] = useState<ShiftBotId>('elena');
+  const [selectedBot, setSelectedBot] = useState<ShiftBotId>(loadSavedColor);
   const [guideOpen, setGuideOpen] = useState(false);
+
+  const trimmedName = name.trim();
+  const activeColor = SHIFT_BOT_MAP[selectedBot];
+
+  const persistChoice = (playerName: string, colorId: ShiftBotId) => {
+    try {
+      window.localStorage.setItem('ns13.playerName', playerName);
+      window.localStorage.setItem('ns13.playerColor', colorId);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   return (
     <div className="flex min-h-dvh w-full items-center justify-center bg-[radial-gradient(circle_at_50%_0%,#16233b_0%,#0B0F19_60%)] p-4">
@@ -60,28 +90,41 @@ export function LandingScreen({
           Night Shift at Floor 13
         </h1>
         <p className="mt-1.5 text-sm text-slate-400">
-          6–12 player real-time top-down social deduction. Create an Elevator Lobby or join with a room code.
+          Enter your name, pick your color, and create or join an Elevator Lobby.
         </p>
 
         <div className="mt-5 space-y-4">
-          <div>
-            <label htmlFor="player-name" className="block font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
-              Your Callsign
-            </label>
-            <input
-              id="player-name"
-              type="text"
-              maxLength={16}
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="Enter display name"
-              className="mt-1.5 w-full rounded-xl border border-night-border bg-night-bg px-3.5 py-2.5 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
-            />
+          {/* Live Character Preview + Name Input */}
+          <div className="flex items-center gap-3.5 rounded-xl border border-night-border bg-night-bg/60 p-3">
+            <div className="flex flex-col items-center">
+              <BotAvatar botId={selectedBot} size={56} />
+              <span className="mt-0.5 font-mono text-[10px] font-bold text-slate-400">
+                {activeColor.colorName}
+              </span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="player-name"
+                className="block font-mono text-xs font-bold uppercase tracking-wider text-slate-300"
+              >
+                Your Name
+              </label>
+              <input
+                id="player-name"
+                type="text"
+                maxLength={16}
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="Enter your name"
+                className="mt-1.5 w-full rounded-xl border border-night-border bg-night-bg px-3.5 py-2.5 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+              />
+            </div>
           </div>
 
+          {/* Pure 12-Color Swatch Picker */}
           <div>
             <span className="block font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
-              Preferred Shift-Bot
+              Choose Color
             </span>
             <div className="mt-2 grid grid-cols-6 gap-2">
               {SHIFT_BOTS.map(bot => {
@@ -90,17 +133,27 @@ export function LandingScreen({
                   <button
                     key={bot.id}
                     type="button"
-                    onClick={() => setSelectedBot(bot.id)}
-                    title={bot.name}
-                    className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 transition ${
+                    onClick={() => {
+                      setSelectedBot(bot.id);
+                      try {
+                        window.localStorage.setItem('ns13.playerColor', bot.id);
+                      } catch {
+                        // ignore storage errors
+                      }
+                    }}
+                    title={bot.colorName}
+                    className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 transition ${
                       active
                         ? 'border-cyan-400 bg-cyan-500/15 shadow-[0_0_12px_rgba(6,182,212,0.25)]'
                         : 'border-night-border bg-night-bg/80 hover:border-slate-600'
                     }`}
                   >
-                    <BotAvatar botId={bot.id} size={36} />
+                    <span
+                      className="h-7 w-7 rounded-full border-2 border-[#0B0F19] shadow-md"
+                      style={{ backgroundColor: bot.chassisColor }}
+                    />
                     <span className="truncate text-[10px] font-semibold text-slate-300">
-                      {bot.name}
+                      {bot.colorName}
                     </span>
                   </button>
                 );
@@ -117,8 +170,12 @@ export function LandingScreen({
           <div className="grid gap-3 pt-1 sm:grid-cols-2">
             <button
               type="button"
-              disabled={!connected || busy}
-              onClick={() => onCreateRoom(name, selectedBot)}
+              disabled={!connected || busy || !trimmedName}
+              onClick={() => {
+                if (!trimmedName) return;
+                persistChoice(trimmedName, selectedBot);
+                onCreateRoom(trimmedName, selectedBot);
+              }}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-400 px-4 py-3 font-mono text-xs font-extrabold tracking-wider text-slate-950 transition hover:bg-cyan-300 disabled:opacity-50"
             >
               <PlusCircle className="h-4 w-4" />
@@ -128,7 +185,10 @@ export function LandingScreen({
             <form
               onSubmit={e => {
                 e.preventDefault();
-                if (roomCode.trim()) onJoinRoom(roomCode.trim(), name, selectedBot);
+                if (roomCode.trim() && trimmedName) {
+                  persistChoice(trimmedName, selectedBot);
+                  onJoinRoom(roomCode.trim(), trimmedName, selectedBot);
+                }
               }}
               className="flex gap-1.5"
             >
@@ -142,7 +202,7 @@ export function LandingScreen({
               />
               <button
                 type="submit"
-                disabled={!connected || busy || !roomCode.trim()}
+                disabled={!connected || busy || !roomCode.trim() || !trimmedName}
                 className="inline-flex items-center gap-1 rounded-xl border border-night-border bg-night-panel-2 px-3.5 py-2.5 font-mono text-xs font-bold text-white transition hover:border-cyan-400 disabled:opacity-50"
               >
                 JOIN

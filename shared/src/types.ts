@@ -215,6 +215,7 @@ export type ShiftBotId =
 export interface ShiftBotProfile {
   id: ShiftBotId;
   name: string;
+  colorName: string;
   chassisColor: string;
   visorGlyph: VisorGlyph;
   accessory: AccessoryKind;

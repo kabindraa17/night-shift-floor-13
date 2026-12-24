@@ -8,6 +8,7 @@ import {
   POWER_CONSTANTS,
   ROLE_SPECS,
   SHIFT_BOTS,
+  SHIFT_BOT_MAP,
   getPlayableArena,
   leakTagTargetFor,
   roleCanTakedown,
@@ -550,7 +551,7 @@ export class RoomManager {
       id,
       socketId: null,
       reconnectToken: '',
-      name: `${profile.name} [BOT]`,
+      name: `${profile.colorName} [BOT]`,
       botId,
       isBot: true,
       x: spawn.x,
@@ -799,16 +800,40 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
+  updateName(socketId: string, rawName: string): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const { room, player } = ctx;
+    if (room.phase !== 'lobby') return { ok: false, error: 'Name can only be changed in the lobby.' };
+
+    const cleaned = rawName.trim().replace(/\s+/g, ' ').slice(0, 16);
+    if (!cleaned) return { ok: false, error: 'Name cannot be empty.' };
+
+    player.name = cleaned;
+    this.broadcastState(room);
+    return { ok: true };
+  }
+
   selectBot(socketId: string, botId: ShiftBotId): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const { room, player } = ctx;
-    if (room.phase !== 'lobby') return { ok: false, error: 'Cannot change Shift-Bot during a shift.' };
+    if (room.phase !== 'lobby') return { ok: false, error: 'Cannot change color during a shift.' };
 
+    let swapBot: ServerPlayer | null = null;
     for (const other of room.players.values()) {
       if (other.id !== player.id && other.botId === botId) {
-        return { ok: false, error: 'That Shift-Bot is already claimed.' };
+        if (!other.isBot) {
+          return { ok: false, error: 'That color is already taken by another player.' };
+        }
+        swapBot = other;
       }
+    }
+
+    if (swapBot) {
+      const prevBotId = player.botId;
+      swapBot.botId = prevBotId;
+      swapBot.name = `${SHIFT_BOT_MAP[prevBotId].colorName} [BOT]`;
     }
 
     player.botId = botId;

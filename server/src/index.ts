@@ -101,6 +101,10 @@ io.on('connection', socket => {
     ack?.(rooms.selectBot(socket.id, payload.botId));
   });
 
+  socket.on('lobby:updateName', (payload, ack) => {
+    ack?.(rooms.updateName(socket.id, payload.name));
+  });
+
   socket.on('lobby:updateSettings', (payload, ack) => {
     ack?.(rooms.updateSettings(socket.id, payload));
   });

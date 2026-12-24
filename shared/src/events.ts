@@ -30,6 +30,7 @@ export interface ClientToServerEvents {
   'room:reconnect': (payload: { roomCode: string; reconnectToken: string }, ack: (res: JoinAck) => void) => void;
   'room:leave': (ack?: (res: ActionAck) => void) => void;
   'lobby:selectBot': (payload: { botId: ShiftBotId }, ack?: (res: ActionAck) => void) => void;
+  'lobby:updateName': (payload: { name: string }, ack?: (res: ActionAck) => void) => void;
   'lobby:updateSettings': (payload: Partial<HostSettings>, ack?: (res: ActionAck) => void) => void;
   'lobby:addBot': (ack?: (res: ActionAck) => void) => void;
   'lobby:removeBot': (ack?: (res: ActionAck) => void) => void;
