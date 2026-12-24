@@ -61,6 +61,8 @@ export default function App() {
   const worldRef = useRef<WorldDynamicState>({ ...INITIAL_WORLD });
   const fxRef = useRef<ActiveFx[]>([]);
   const lastHudJsonRef = useRef<string>(JSON.stringify(INITIAL_HUD));
+  const cancellingTaskRef = useRef<boolean>(false);
+  const cancelSafetyTimerRef = useRef<number | null>(null);
 
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,6 +121,11 @@ export default function App() {
     worldRef.current = { ...INITIAL_WORLD };
     fxRef.current = [];
     lastHudJsonRef.current = JSON.stringify(INITIAL_HUD);
+    cancellingTaskRef.current = false;
+    if (cancelSafetyTimerRef.current !== null) {
+      window.clearTimeout(cancelSafetyTimerRef.current);
+      cancelSafetyTimerRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
@@ -165,7 +172,11 @@ export default function App() {
     });
 
     socket.on('game:privateState', nextPriv => {
-      setPrivateState(nextPriv);
+      if (cancellingTaskRef.current) {
+        setPrivateState({ ...nextPriv, activeTaskNodeId: null });
+      } else {
+        setPrivateState(nextPriv);
+      }
     });
 
     socket.on('meeting:state', view => {
@@ -325,6 +336,11 @@ export default function App() {
             resolve({ ok: false, error: 'Not connected.' });
             return;
           }
+          cancellingTaskRef.current = false;
+          if (cancelSafetyTimerRef.current !== null) {
+            window.clearTimeout(cancelSafetyTimerRef.current);
+            cancelSafetyTimerRef.current = null;
+          }
           sock.emit('task:start', { nodeId }, res => {
             notifyErr(res);
             resolve(res);
@@ -343,8 +359,22 @@ export default function App() {
           });
         }),
       taskCancel: () => {
+        cancellingTaskRef.current = true;
         setPrivateState(prev => (prev ? { ...prev, activeTaskNodeId: null } : prev));
-        socketRef.current?.emit('task:cancel');
+        if (cancelSafetyTimerRef.current !== null) {
+          window.clearTimeout(cancelSafetyTimerRef.current);
+        }
+        cancelSafetyTimerRef.current = window.setTimeout(() => {
+          cancellingTaskRef.current = false;
+          cancelSafetyTimerRef.current = null;
+        }, 1500);
+        socketRef.current?.emit('task:cancel', () => {
+          cancellingTaskRef.current = false;
+          if (cancelSafetyTimerRef.current !== null) {
+            window.clearTimeout(cancelSafetyTimerRef.current);
+            cancelSafetyTimerRef.current = null;
+          }
+        });
       },
       sabotageTrigger: (kind: SabotageKind, roomId?: string) => {
         socketRef.current?.emit('sabotage:trigger', { kind, roomId }, notifyErr);

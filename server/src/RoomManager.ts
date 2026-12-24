@@ -1292,12 +1292,23 @@ export class RoomManager {
       room.phase === 'meeting' ||
       room.phase === 'ended' ||
       player.watchingCctv ||
-      player.inShaftId ||
-      player.activeTask
+      player.inShaftId
     ) {
       player.moveX = 0;
       player.moveY = 0;
       return;
+    }
+
+    if (player.activeTask) {
+      const moveMag = Math.hypot(packet.moveX, packet.moveY);
+      if (moveMag > 0.25 && room.elapsedSec - player.activeTask.startedAtSec >= 0.25) {
+        cancelTask(player);
+        this.flushOutbox(room);
+      } else {
+        player.moveX = 0;
+        player.moveY = 0;
+        return;
+      }
     }
 
     player.moveX = clamp(packet.moveX, -1, 1);

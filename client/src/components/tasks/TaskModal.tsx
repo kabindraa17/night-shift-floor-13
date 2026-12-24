@@ -15,6 +15,7 @@ interface TaskModalProps {
 export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps) {
   const startedAtRef = useRef<number>(Date.now());
   const submitTimerRef = useRef<number | null>(null);
+  const cancelledRef = useRef<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,29 +28,22 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
 
   useEffect(() => {
     startedAtRef.current = Date.now();
+    cancelledRef.current = false;
     clearSubmitTimer();
     setSubmitting(false);
     setError(null);
-    return clearSubmitTimer;
+    return () => {
+      cancelledRef.current = true;
+      clearSubmitTimer();
+    };
   }, [nodeId, task?.stepIndex]);
 
   const handleCancel = () => {
+    cancelledRef.current = true;
     clearSubmitTimer();
     setSubmitting(false);
     onCancel();
   };
-
-  useEffect(() => {
-    if (!task || !nodeId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') {
-        e.preventDefault();
-        handleCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [task, nodeId, onCancel]);
 
   if (!task || !nodeId) return null;
 
@@ -57,19 +51,21 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
   const stepLabel = def.stepLabels[task.stepIndex] ?? def.name;
 
   const handlePrimitiveDone = (pin?: string) => {
-    if (submitting) return;
+    if (submitting || cancelledRef.current) return;
     setSubmitting(true);
     setError(null);
 
     const minWaitMs = Math.max(
       0,
-      startedAtRef.current + def.minStepSec * 1000 + 150 - Date.now()
+      startedAtRef.current + def.minStepSec * 1000 + 250 - Date.now()
     );
 
     clearSubmitTimer();
     submitTimerRef.current = window.setTimeout(() => {
       submitTimerRef.current = null;
+      if (cancelledRef.current) return;
       void onComplete(nodeId, pin).then(res => {
+        if (cancelledRef.current) return;
         if (!res.ok) {
           setSubmitting(false);
           setError(res.error ?? 'Verification failed.');
@@ -80,11 +76,14 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
 
   return (
     <div
-      onClick={handleCancel}
+      onPointerDown={e => {
+        if (e.target === e.currentTarget) {
+          handleCancel();
+        }
+      }}
       className="fixed inset-0 z-30 flex items-center justify-center bg-[#04070F]/75 p-4 backdrop-blur-sm"
     >
       <div
-        onClick={e => e.stopPropagation()}
         className="relative w-full max-w-md overflow-hidden rounded-2xl border-4 border-slate-700 bg-gradient-to-b from-[#161F31] to-[#0E1524] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
       >
         {/* Corner metallic housing rivets */}
@@ -158,7 +157,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
 
         <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-2.5">
           <span className="font-mono text-[10px] text-slate-500">
-            Press WASD, Esc, or click outside to step away
+            Press E, Esc, WASD, or click outside to leave
           </span>
           <button
             type="button"

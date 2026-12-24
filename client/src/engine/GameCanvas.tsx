@@ -137,6 +137,7 @@ export function GameCanvas({
   const [interactionUi, setInteractionUi] = useState<InteractionTarget | null>(null);
   const [taskToast, setTaskToast] = useState<TaskToastData | null>(null);
   const taskToastTimerRef = useRef<number | null>(null);
+  const localTaskDismissedRef = useRef(false);
 
   useGameAudio({
     phase,
@@ -149,6 +150,10 @@ export function GameCanvas({
   });
 
   const activeTaskNodeId = privateState?.activeTaskNodeId ?? null;
+  useEffect(() => {
+    localTaskDismissedRef.current = false;
+  }, [activeTaskNodeId]);
+
   const activeTask = useMemo(() => {
     if (!privateState || !activeTaskNodeId) return null;
     return privateState.tasks.find(t => !t.completed && t.nextNodeId === activeTaskNodeId) ?? null;
@@ -223,6 +228,10 @@ export function GameCanvas({
   );
 
   const handleTaskCancel = useCallback(() => {
+    localTaskDismissedRef.current = true;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     actions.taskCancel();
   }, [actions]);
 
@@ -268,7 +277,12 @@ export function GameCanvas({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+      const isTextInput =
+        target !== null &&
+        (target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          (target.tagName === 'INPUT' && (target as HTMLInputElement).type !== 'range'));
+      if (isTextInput) {
         return;
       }
 
@@ -305,10 +319,8 @@ export function GameCanvas({
 
       if (cur.phase !== 'playing') return;
 
-      if (cur.privateState?.activeTaskNodeId) {
-        // Stepping away with WASD / Arrows or pressing Esc cancels an active task mid-way
-        if (
-          e.code === 'Escape' ||
+      if (cur.privateState?.activeTaskNodeId && !localTaskDismissedRef.current) {
+        const isMoveKey =
           e.code === 'KeyW' ||
           e.code === 'KeyA' ||
           e.code === 'KeyS' ||
@@ -316,8 +328,17 @@ export function GameCanvas({
           e.code === 'ArrowUp' ||
           e.code === 'ArrowDown' ||
           e.code === 'ArrowLeft' ||
-          e.code === 'ArrowRight'
-        ) {
+          e.code === 'ArrowRight';
+
+        // Esc always cancels; fresh E or WASD/Arrows cancels immediately (ignoring OS key-repeat so holding W while pressing E won't cancel)
+        if (e.code === 'Escape' || (!e.repeat && (e.code === 'KeyE' || isMoveKey))) {
+          if (e.code === 'Escape' || e.code.startsWith('Arrow')) {
+            e.preventDefault();
+          }
+          localTaskDismissedRef.current = true;
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
           cur.actions.taskCancel();
         }
         return;
@@ -415,7 +436,7 @@ export function GameCanvas({
       if (
         cur.cctvState.active ||
         Boolean(cur.privateState?.inShaftId) ||
-        Boolean(cur.privateState?.activeTaskNodeId) ||
+        (Boolean(cur.privateState?.activeTaskNodeId) && !localTaskDismissedRef.current) ||
         cur.sabotageMenuOpen ||
         cur.phase === 'meeting' ||
         cur.phase === 'ended'
