@@ -210,7 +210,13 @@ export type ShiftBotId =
   | 'vikram'
   | 'chloe'
   | 'tomas'
-  | 'mei';
+  | 'mei'
+  | 'red'
+  | 'lime'
+  | 'yellow'
+  | 'charcoal'
+  | 'brown'
+  | 'sky';
 
 export interface ShiftBotProfile {
   id: ShiftBotId;

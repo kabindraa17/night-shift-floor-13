@@ -11,6 +11,9 @@ interface TimingHoldBarProps {
 
 export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: TimingHoldBarProps) {
   const [done, setDone] = useState(false);
+  const doneRef = useRef(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   // Hold mode state
   const [holding, setHolding] = useState(false);
@@ -21,7 +24,9 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
   const [curTemp, setCurTemp] = useState(() => (targetTemp > 70 ? targetTemp - 11 : targetTemp + 11));
   const [tempDir, setTempDir] = useState<-1 | 0 | 1>(0);
 
-  // Align Radar interactive satellite dish slider state
+  // Align Radar interactive satellite dish slider & direct SVG drag state
+  const radarSvgRef = useRef<SVGSVGElement | null>(null);
+  const [draggingDish, setDraggingDish] = useState(false);
   const targetAngle = useMemo(() => 32 + Math.floor(Math.random() * 116), []);
   const [dishAngle, setDishAngle] = useState(() => (targetAngle > 90 ? 22 : 158));
   const [radarHoldMs, setRadarHoldMs] = useState(0);
@@ -31,39 +36,56 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
   const [hits, setHits] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const needleRef = useRef(0);
-  const doneRef = useRef(false);
 
   const finish = () => {
     if (doneRef.current) return;
     doneRef.current = true;
     setDone(true);
-    onComplete();
+    onCompleteRef.current();
   };
 
-  // Thermostat press-and-hold repeat loop
+  // Clean effect-driven completion triggers (never inside setState updaters!)
+  useEffect(() => {
+    if (variant === 'hold' && holdPct >= 100 && !doneRef.current) {
+      finish();
+    }
+  }, [variant, holdPct]);
+
+  useEffect(() => {
+    if (taskType === 'ac_thermostat' && curTemp === targetTemp && !doneRef.current) {
+      setTempDir(0);
+      finish();
+    }
+  }, [taskType, curTemp, targetTemp]);
+
+  useEffect(() => {
+    if (taskType === 'align_radar' && radarHoldMs >= 750 && !doneRef.current) {
+      finish();
+    }
+  }, [taskType, radarHoldMs]);
+
+  // Thermostat press-and-hold repeat loop (260ms initial delay so single taps step by exactly 1°)
   useEffect(() => {
     if (taskType !== 'ac_thermostat' || tempDir === 0 || done) return;
-    const id = window.setInterval(() => {
-      sound.play('task_click');
-      setCurTemp(prev => {
-        const next = Math.max(40, Math.min(95, prev + tempDir));
-        if (next === targetTemp) finish();
-        return next;
-      });
-    }, 115);
-    return () => window.clearInterval(id);
-  }, [taskType, tempDir, done, targetTemp]);
+    let intervalId: number | null = null;
+    const delayId = window.setTimeout(() => {
+      intervalId = window.setInterval(() => {
+        sound.play('task_click');
+        setCurTemp(prev => Math.max(40, Math.min(95, prev + tempDir)));
+      }, 110);
+    }, 260);
+    return () => {
+      window.clearTimeout(delayId);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [taskType, tempDir, done]);
 
   // Radar signal lock hold check (stay within ±6° of targetAngle for 0.75s)
   useEffect(() => {
     if (taskType !== 'align_radar' || done) return;
     const id = window.setInterval(() => {
       const aligned = Math.abs(dishAngle - targetAngle) <= 6;
-      setRadarHoldMs(prev => {
-        const next = aligned ? Math.min(750, prev + 50) : Math.max(0, prev - 70);
-        if (next >= 750) finish();
-        return next;
-      });
+      setRadarHoldMs(prev => (aligned ? Math.min(750, prev + 50) : Math.max(0, prev - 70)));
     }, 50);
     return () => window.clearInterval(id);
   }, [taskType, dishAngle, targetAngle, done]);
@@ -79,11 +101,7 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
       const dt = now - last;
       last = now;
       if (holding) {
-        setHoldPct(prev => {
-          const next = Math.min(100, prev + (dt / durationMs) * 100);
-          if (next >= 100) finish();
-          return next;
-        });
+        setHoldPct(prev => Math.min(100, prev + (dt / durationMs) * 100));
       }
       raf = requestAnimationFrame(step);
     };
@@ -106,10 +124,10 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [variant, done]);
+  }, [variant, taskType, done]);
 
   // =========================================================================
-  // 1. HOLD TASKS (Bespoke Live Animated Machine Scenes)
+  // 1. HOLD TASKS (Bespoke Live Animated Machine Scenes + Pointer Capture)
   // =========================================================================
   if (variant === 'hold') {
     const isShred = taskType === 'doc_shred';
@@ -118,12 +136,10 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
 
     return (
       <div className="space-y-4">
-        {/* Live Visual Machine Viewport */}
         <div className="relative overflow-hidden rounded-xl border-2 border-slate-700 bg-[#070C17] p-4 shadow-inner">
           {isShred ? (
             <div className="flex flex-col items-center">
               <div className="relative h-24 w-36 overflow-hidden rounded-t-lg border border-slate-700 bg-slate-900">
-                {/* Paper feeding downward into shredder */}
                 <div
                   style={{ transform: `translateY(${holdPct * 0.72}%)` }}
                   className="mx-auto mt-1 h-20 w-24 rounded-sm bg-slate-100 p-2 text-left text-[8px] font-bold text-slate-700 shadow"
@@ -172,7 +188,6 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
               </span>
             </div>
           ) : (
-            // Server Ping diagnostic blades
             <div className="space-y-2 py-1">
               {[0, 1, 2, 3].map(row => {
                 const ok = holdPct >= (row + 1) * 24;
@@ -200,7 +215,6 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
             </div>
           )}
 
-          {/* Charge Progress Strip */}
           <div className="mt-3 h-3 w-full overflow-hidden rounded-full border border-slate-800 bg-slate-950">
             <div
               className="h-full bg-gradient-to-r from-cyan-500 via-emerald-400 to-teal-300 transition-[width] duration-75"
@@ -212,12 +226,14 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
         <button
           type="button"
           disabled={done}
-          onPointerDown={() => {
+          onPointerDown={e => {
+            if (doneRef.current) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
             sound.play('task_click');
             setHolding(true);
           }}
           onPointerUp={() => setHolding(false)}
-          onPointerLeave={() => setHolding(false)}
           onPointerCancel={() => setHolding(false)}
           className="w-full touch-none rounded-xl border-2 border-cyan-400/70 bg-gradient-to-b from-cyan-500/30 to-cyan-600/20 py-3.5 font-mono text-xs font-black tracking-widest text-cyan-100 uppercase shadow-lg transition active:scale-[0.98] disabled:opacity-50"
         >
@@ -234,13 +250,9 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
     const delta = targetTemp - curTemp;
     const matched = delta === 0;
     const nudge = (d: -1 | 1) => {
-      if (done) return;
+      if (doneRef.current) return;
       sound.play('task_click');
-      setCurTemp(prev => {
-        const next = Math.max(40, Math.min(95, prev + d));
-        if (next === targetTemp) finish();
-        return next;
-      });
+      setCurTemp(prev => Math.max(40, Math.min(95, prev + d)));
     };
 
     return (
@@ -261,28 +273,30 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
               <button
                 type="button"
                 disabled={done}
-                onPointerDown={() => {
+                onPointerDown={e => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
                   nudge(-1);
                   setTempDir(-1);
                 }}
                 onPointerUp={() => setTempDir(0)}
-                onPointerLeave={() => setTempDir(0)}
                 onPointerCancel={() => setTempDir(0)}
-                className="flex h-10 w-12 items-center justify-center rounded-lg border-2 border-sky-400/60 bg-sky-500/20 text-sky-200 transition active:scale-95 disabled:opacity-40"
+                className="flex h-10 w-12 touch-none items-center justify-center rounded-lg border-2 border-sky-400/60 bg-sky-500/20 text-sky-200 transition active:scale-95 disabled:opacity-40"
               >
                 <ChevronDown className="h-6 w-6" />
               </button>
               <button
                 type="button"
                 disabled={done}
-                onPointerDown={() => {
+                onPointerDown={e => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
                   nudge(1);
                   setTempDir(1);
                 }}
                 onPointerUp={() => setTempDir(0)}
-                onPointerLeave={() => setTempDir(0)}
                 onPointerCancel={() => setTempDir(0)}
-                className="flex h-10 w-12 items-center justify-center rounded-lg border-2 border-amber-400/60 bg-amber-500/20 text-amber-200 transition active:scale-95 disabled:opacity-40"
+                className="flex h-10 w-12 touch-none items-center justify-center rounded-lg border-2 border-amber-400/60 bg-amber-500/20 text-amber-200 transition active:scale-95 disabled:opacity-40"
               >
                 <ChevronUp className="h-6 w-6" />
               </button>
@@ -306,7 +320,7 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
   }
 
   // =========================================================================
-  // 3. ALIGN COMMS RADAR (Interactive Rotating Dish + Live Carrier Lock)
+  // 3. ALIGN COMMS RADAR (Direct Draggable Dish Dome + Range Slider)
   // =========================================================================
   if (taskType === 'align_radar') {
     const err = Math.abs(dishAngle - targetAngle);
@@ -314,6 +328,17 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
     const lockPct = Math.round((radarHoldMs / 750) * 100);
     const radDish = ((dishAngle - 180) * Math.PI) / 180;
     const radTarget = ((targetAngle - 180) * Math.PI) / 180;
+
+    const updateAngleFromPointer = (clientX: number, clientY: number) => {
+      const rect = radarSvgRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const sx = ((clientX - rect.left) / rect.width) * 260;
+      const sy = ((clientY - rect.top) / rect.height) * 128;
+      const dx = sx - 130;
+      const dy = Math.min(-2, sy - 114);
+      const deg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI + 180);
+      setDishAngle(Math.max(10, Math.min(170, deg)));
+    };
 
     return (
       <div className="space-y-4">
@@ -324,16 +349,31 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
               DISH BEARING: {dishAngle}°
             </span>
             <span className={aligned ? 'text-emerald-300' : 'text-amber-300'}>
-              {done ? 'SIGNAL LOCKED ✓' : aligned ? `HOLDING LOCK ${lockPct}%` : 'SWEEP TO MATCH VECTOR'}
+              {done ? 'SIGNAL LOCKED ✓' : aligned ? `HOLDING LOCK ${lockPct}%` : 'DRAG BEAM TO MATCH VECTOR'}
             </span>
           </div>
 
-          <svg viewBox="0 0 260 128" className="mx-auto h-32 w-full">
-            {/* Semicircle radar arc */}
+          <svg
+            ref={radarSvgRef}
+            viewBox="0 0 260 128"
+            onPointerDown={e => {
+              if (doneRef.current) return;
+              e.preventDefault();
+              radarSvgRef.current?.setPointerCapture(e.pointerId);
+              setDraggingDish(true);
+              updateAngleFromPointer(e.clientX, e.clientY);
+            }}
+            onPointerMove={e => {
+              if (!draggingDish || doneRef.current) return;
+              updateAngleFromPointer(e.clientX, e.clientY);
+            }}
+            onPointerUp={() => setDraggingDish(false)}
+            onPointerCancel={() => setDraggingDish(false)}
+            className="mx-auto h-32 w-full cursor-pointer touch-none select-none"
+          >
             <path d="M 24 114 A 106 106 0 0 1 236 114" fill="none" stroke="#1E293B" strokeWidth="4" />
             <path d="M 56 114 A 74 74 0 0 1 204 114" fill="none" stroke="#1E293B" strokeWidth="2" strokeDasharray="5 5" />
 
-            {/* Target pulsing signal beacon */}
             <line
               x1="130"
               y1="114"
@@ -353,7 +393,6 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
               strokeWidth="2"
             />
 
-            {/* Player rotatable dish beam */}
             <line
               x1="130"
               y1="114"
@@ -391,7 +430,7 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
   // 4. ESPRESSO CALIBRATION GAUGE (Steaming Crema Cup + 3 Shot Pressure Locks)
   // =========================================================================
   const handleLock = () => {
-    if (done) return;
+    if (doneRef.current) return;
     sound.play('task_click');
     const pos = needleRef.current;
     if (pos >= 36 && pos <= 64) {
@@ -435,7 +474,6 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
           )}
         </div>
 
-        {/* Espresso Fill Visualization */}
         <div className="mb-3 flex items-end justify-center gap-3">
           <div className="relative h-14 w-16 overflow-hidden rounded-b-xl border-2 border-slate-500 bg-slate-950">
             <div
@@ -449,18 +487,15 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
         </div>
 
         <div className="relative h-12 w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
-          {/* Scale tick marks */}
           <div className="pointer-events-none absolute inset-0 flex justify-between px-3 opacity-25">
             {Array.from({ length: 13 }, (_, i) => (
               <div key={i} className="h-full w-px bg-slate-400" />
             ))}
           </div>
-          {/* Optimal green zone 36%..64% */}
           <div
             className="absolute top-0 bottom-0 border-x-2 border-emerald-400/70 bg-emerald-500/25"
             style={{ left: '36%', width: '28%' }}
           />
-          {/* Glowing oscillating indicator needle */}
           <div
             className="absolute top-0 bottom-0 w-2 -translate-x-1/2 rounded-full bg-cyan-300 shadow-[0_0_14px_#22D3EE]"
             style={{ left: `${needle}%` }}

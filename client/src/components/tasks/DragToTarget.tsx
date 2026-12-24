@@ -21,16 +21,21 @@ const SORT_ITEMS = [
   { id: 'sec', label: 'SEC AUDIT', sub: 'PRIORITY', bin: 'SEC', color: '#10B981' }
 ] as const;
 
+const CARD_WIDTH_PX = 96;
+
 export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProps) {
   const [done, setDone] = useState(false);
+  const doneRef = useRef(false);
 
   // Keycard Swipe tactile drag state
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const swipeStartMsRef = useRef<number>(0);
+  const downMsRef = useRef<number>(0);
+  const slideStartMsRef = useRef<number | null>(null);
+  const grabOffsetXRef = useRef<number>(CARD_WIDTH_PX / 2);
   const [draggingCard, setDraggingCard] = useState(false);
   const [cardPct, setCardPct] = useState(0);
   const [swipeStatus, setSwipeStatus] = useState<{ text: string; tone: 'idle' | 'ok' | 'err' }>({
-    text: 'DRAG BADGE STEADILY ACROSS READER',
+    text: 'GRAB & SWIPE BADGE STEADILY RIGHT →',
     tone: 'idle'
   });
 
@@ -40,7 +45,13 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
   const [activeWire, setActiveWire] = useState<{ id: string; hex: string; startY: number; curX: number; curY: number } | null>(null);
 
   const rightSockets = useMemo(() => {
-    const order = [WIRES[2], WIRES[0], WIRES[3], WIRES[1]];
+    const order = [...WIRES];
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = order[i];
+      order[i] = order[j];
+      order[j] = tmp;
+    }
     return order.map((w, i) => ({ ...w, socketY: WIRES[i].y }));
   }, []);
 
@@ -63,20 +74,45 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
   } | null>(null);
 
   const finish = () => {
-    if (done) return;
+    if (doneRef.current) return;
+    doneRef.current = true;
     setDone(true);
     onComplete();
   };
 
   // =========================================================================
-  // 1. KEYCARD SWIPE (Tactile Draggable Employee ID Badge)
+  // 1. KEYCARD SWIPE (Smooth 1:1 Grab Offset + Instant Right-Edge Sensor Read)
   // =========================================================================
   if (variant === 'swipe') {
     const computePct = (clientX: number): number => {
       const rect = trackRef.current?.getBoundingClientRect();
-      if (!rect || rect.width <= 96) return 0;
-      const usable = rect.width - 96;
-      return Math.max(0, Math.min(100, ((clientX - rect.left - 48) / usable) * 100));
+      if (!rect || rect.width <= CARD_WIDTH_PX + 8) return 0;
+      const usable = rect.width - CARD_WIDTH_PX - 8;
+      const leftPx = clientX - rect.left - 4 - grabOffsetXRef.current;
+      return Math.max(0, Math.min(100, (leftPx / usable) * 100));
+    };
+
+    const evaluateRead = (pointerId: number, elapsedMs: number) => {
+      if (trackRef.current?.hasPointerCapture(pointerId)) {
+        trackRef.current.releasePointerCapture(pointerId);
+      }
+      setDraggingCard(false);
+      slideStartMsRef.current = null;
+
+      if (elapsedMs < 160) {
+        sound.play('task_click');
+        setCardPct(0);
+        setSwipeStatus({ text: 'TOO FAST — SWIPE STEADILY', tone: 'err' });
+      } else if (elapsedMs > 2000) {
+        sound.play('task_click');
+        setCardPct(0);
+        setSwipeStatus({ text: 'TOO SLOW — SWIPE STEADILY', tone: 'err' });
+      } else {
+        sound.play('task_click');
+        setCardPct(100);
+        setSwipeStatus({ text: 'ACCEPTED — ACCESS GRANTED ✓', tone: 'ok' });
+        finish();
+      }
     };
 
     return (
@@ -117,59 +153,79 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
           <div
             ref={trackRef}
             onPointerMove={e => {
-              if (!draggingCard || done) return;
-              setCardPct(computePct(e.clientX));
+              if (!draggingCard || doneRef.current) return;
+              const pct = computePct(e.clientX);
+              if (slideStartMsRef.current === null && pct >= 12) {
+                slideStartMsRef.current = performance.now();
+                setSwipeStatus({ text: 'SWIPING...', tone: 'idle' });
+              }
+              setCardPct(pct);
+
+              // Instant magnetic sensor read upon reaching right end!
+              if (pct >= 92) {
+                const startMs = slideStartMsRef.current ?? downMsRef.current;
+                evaluateRead(e.pointerId, performance.now() - startMs);
+              }
             }}
             onPointerUp={e => {
-              if (!draggingCard || done) return;
-              setDraggingCard(false);
+              if (!draggingCard || doneRef.current) return;
               const pct = computePct(e.clientX);
-              const elapsed = performance.now() - swipeStartMsRef.current;
-              if (pct < 88) {
-                sound.play('task_click');
-                setCardPct(0);
-                setSwipeStatus({ text: 'BAD READ — SWIPE ALL THE WAY RIGHT', tone: 'err' });
-              } else if (elapsed < 220) {
-                sound.play('task_click');
-                setCardPct(0);
-                setSwipeStatus({ text: 'TOO FAST! SWIPE STEADILY', tone: 'err' });
-              } else if (elapsed > 2200) {
-                sound.play('task_click');
-                setCardPct(0);
-                setSwipeStatus({ text: 'TOO SLOW! TRY AGAIN', tone: 'err' });
+              if (pct >= 86) {
+                const startMs = slideStartMsRef.current ?? downMsRef.current;
+                evaluateRead(e.pointerId, performance.now() - startMs);
               } else {
+                setDraggingCard(false);
+                slideStartMsRef.current = null;
                 sound.play('task_click');
-                setCardPct(100);
-                setSwipeStatus({ text: 'ACCEPTED — ACCESS GRANTED ✓', tone: 'ok' });
-                finish();
+                setCardPct(0);
+                setSwipeStatus({ text: 'INCOMPLETE — SWIPE ALL THE WAY RIGHT', tone: 'err' });
               }
             }}
             onPointerCancel={() => {
               setDraggingCard(false);
-              if (!done) setCardPct(0);
+              slideStartMsRef.current = null;
+              if (!doneRef.current) setCardPct(0);
             }}
-            className="relative mt-4 h-24 w-full touch-none overflow-hidden rounded-xl border-2 border-slate-700 bg-gradient-to-b from-slate-900 to-slate-950 p-2"
+            className="relative mt-4 h-24 w-full touch-none overflow-hidden rounded-xl border-2 border-slate-700 bg-gradient-to-b from-slate-900 to-slate-950 p-1"
           >
-            {/* Slot rail */}
-            <div className="absolute top-1/2 right-4 left-4 h-3 -translate-y-1/2 rounded-full bg-black/80 shadow-inner" />
-            <div className="pointer-events-none absolute top-1/2 right-6 -translate-y-1/2 font-mono text-[10px] font-bold tracking-widest text-slate-600">
+            {/* Slot rail + live glowing progress trail */}
+            <div className="absolute top-1/2 right-4 left-4 h-3.5 -translate-y-1/2 overflow-hidden rounded-full bg-black/80 shadow-inner">
+              <div
+                className={`h-full transition-colors ${
+                  swipeStatus.tone === 'ok'
+                    ? 'bg-emerald-400'
+                    : swipeStatus.tone === 'err'
+                      ? 'bg-rose-500/70'
+                      : 'bg-cyan-400/70'
+                }`}
+                style={{ width: `${cardPct}%` }}
+              />
+            </div>
+
+            {/* Right-end magnetic head sensor indicator */}
+            <div className="pointer-events-none absolute top-2 right-2 bottom-2 w-3 rounded-md border border-emerald-400/50 bg-emerald-500/15" />
+
+            <div className="pointer-events-none absolute top-1/2 right-7 -translate-y-1/2 font-mono text-[10px] font-bold tracking-widest text-slate-500">
               SWIPE →→→
             </div>
 
             {/* Draggable ID Card */}
             <div
               onPointerDown={e => {
-                if (done) return;
+                if (doneRef.current) return;
                 e.preventDefault();
+                const cardRect = e.currentTarget.getBoundingClientRect();
+                grabOffsetXRef.current = Math.max(8, Math.min(CARD_WIDTH_PX - 8, e.clientX - cardRect.left));
                 trackRef.current?.setPointerCapture(e.pointerId);
                 sound.play('task_click');
-                swipeStartMsRef.current = performance.now();
+                downMsRef.current = performance.now();
+                slideStartMsRef.current = null;
                 setDraggingCard(true);
-                setSwipeStatus({ text: 'READING MAGNETIC STRIPE...', tone: 'idle' });
+                setSwipeStatus({ text: 'SLIDE STEADILY TO RIGHT SENSOR →', tone: 'idle' });
               }}
-              style={{ left: `calc(${cardPct}% - ${cardPct * 0.96}px)` }}
-              className={`absolute top-2.5 flex h-[74px] w-24 cursor-grab flex-col justify-between rounded-lg border-2 border-cyan-300/80 bg-gradient-to-br from-slate-100 to-cyan-100 p-2 text-slate-900 shadow-xl active:cursor-grabbing ${
-                draggingCard ? 'scale-105' : 'transition-[left] duration-200'
+              style={{ left: `calc(4px + (100% - ${CARD_WIDTH_PX + 8}px) * ${(cardPct / 100).toFixed(4)})` }}
+              className={`absolute top-2.5 flex h-[74px] w-24 cursor-grab flex-col justify-between rounded-lg border-2 border-cyan-300/90 bg-gradient-to-br from-slate-100 to-cyan-100 p-2 text-slate-900 shadow-xl active:cursor-grabbing ${
+                draggingCard ? 'scale-[1.03]' : 'transition-[left] duration-200'
               }`}
             >
               <div className="h-2.5 w-full rounded-sm bg-slate-900" />
@@ -177,7 +233,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
                 <div className="font-mono text-[9px] font-black tracking-tight text-cyan-800">
                   FLOOR 13 ID
                 </div>
-                <div className="font-mono text-[8px] font-bold text-slate-600">SHIFT-BOT</div>
+                <div className="font-mono text-[8px] font-bold text-slate-600">ACCESS BADGE</div>
               </div>
               <div className="h-1.5 w-10 rounded bg-cyan-500" />
             </div>
@@ -200,6 +256,16 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
       };
     };
 
+    const hoveredSocketId = activeWire
+      ? rightSockets.find(
+          s =>
+            s.id === activeWire.id &&
+            activeWire.curX >= 304 &&
+            activeWire.curX <= 385 &&
+            Math.abs(activeWire.curY - s.socketY) <= 28
+        )?.id ?? null
+      : null;
+
     return (
       <div className="space-y-2.5">
         <p className="text-center font-mono text-[11px] text-slate-300">
@@ -210,15 +276,19 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
             ref={wireBoxRef}
             viewBox="0 0 380 252"
             onPointerMove={e => {
-              if (!activeWire || done) return;
+              if (!activeWire || doneRef.current) return;
               const pt = toSvgCoords(e.clientX, e.clientY);
               setActiveWire(prev => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
             }}
             onPointerUp={e => {
-              if (!activeWire || done) return;
+              if (!activeWire || doneRef.current) return;
               const pt = toSvgCoords(e.clientX, e.clientY);
               const target = rightSockets.find(
-                s => s.id === activeWire.id && Math.hypot(pt.x - 336, pt.y - s.socketY) <= 36
+                s =>
+                  s.id === activeWire.id &&
+                  pt.x >= 304 &&
+                  pt.x <= 385 &&
+                  Math.abs(pt.y - s.socketY) <= 28
               );
               if (target) {
                 sound.play('task_click');
@@ -277,7 +347,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
                 <g
                   key={w.id}
                   onPointerDown={e => {
-                    if (isMatched || done) return;
+                    if (isMatched || doneRef.current) return;
                     e.preventDefault();
                     wireBoxRef.current?.setPointerCapture(e.pointerId);
                     sound.play('task_click');
@@ -298,8 +368,21 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
             {/* Right Target Sockets */}
             {rightSockets.map(s => {
               const isMatched = matchedWires.includes(s.id);
+              const isHovered = hoveredSocketId === s.id;
               return (
                 <g key={s.id}>
+                  {isHovered && (
+                    <rect
+                      x="316"
+                      y={s.socketY - 20}
+                      width="60"
+                      height="40"
+                      rx="9"
+                      fill="none"
+                      stroke="#ECFDF5"
+                      strokeWidth="2.5"
+                    />
+                  )}
                   <rect x="320" y={s.socketY - 7} width="14" height="14" rx="3" fill={isMatched ? '#34D399' : '#64748B'} stroke="#0B0F19" strokeWidth="2" />
                   <rect x="326" y={s.socketY - 16} width="46" height="32" rx="6" fill={s.hex} stroke="#0B0F19" strokeWidth="3" />
                   <circle cx="350" cy={s.socketY} r="6" fill={isMatched ? '#ECFDF5' : '#0B0F19'} />
@@ -324,7 +407,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
     ];
 
     const submitBin = (bin: 'HR' | 'OPS' | 'SEC') => {
-      if (done || !current) return;
+      if (doneRef.current || !current) return;
       sound.play('task_click');
       if (bin === current.bin) {
         setSortError(false);
@@ -339,7 +422,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
       const rect = sortStageRef.current?.getBoundingClientRect();
       if (!rect) return null;
       const relY = (clientY - rect.top) / rect.height;
-      if (relY < 0.56) return null;
+      if (relY < 0.5 || relY > 1.25) return null;
       const relX = (clientX - rect.left) / rect.width;
       if (relX < 0.333) return 'HR';
       if (relX < 0.666) return 'OPS';
@@ -350,14 +433,14 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
       <div
         ref={sortStageRef}
         onPointerMove={e => {
-          if (!dragEnv || done) return;
+          if (!dragEnv || doneRef.current) return;
           const dx = e.clientX - dragEnv.startX;
           const dy = e.clientY - dragEnv.startY;
           setDragEnv(prev => (prev ? { ...prev, dx, dy } : null));
           setHoverBin(detectChuteAt(e.clientX, e.clientY));
         }}
         onPointerUp={e => {
-          if (!dragEnv || done) return;
+          if (!dragEnv || doneRef.current) return;
           const targetBin = detectChuteAt(e.clientX, e.clientY);
           setDragEnv(null);
           setHoverBin(null);
@@ -386,7 +469,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
               </div>
               <div
                 onPointerDown={e => {
-                  if (done) return;
+                  if (doneRef.current) return;
                   e.preventDefault();
                   sortStageRef.current?.setPointerCapture(e.pointerId);
                   sound.play('task_click');
@@ -454,7 +537,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
   ];
 
   const clearBlock = (id: number) => {
-    if (cleared.includes(id) || done) return;
+    if (cleared.includes(id) || doneRef.current) return;
     sound.play('task_click');
     const next = [...cleared, id];
     setCleared(next);
@@ -473,23 +556,31 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
       <div
         ref={clearStageRef}
         onPointerMove={e => {
-          if (!dragDebris || done) return;
+          if (!dragDebris || doneRef.current) return;
           const dx = e.clientX - dragDebris.startX;
           const dy = e.clientY - dragDebris.startY;
           setDragDebris(prev => (prev ? { ...prev, dx, dy } : null));
           const rect = clearStageRef.current?.getBoundingClientRect();
-          if (rect && e.clientX > rect.left + rect.width * 0.68) {
+          if (rect && e.clientX > rect.left + rect.width * 0.62) {
             const id = dragDebris.id;
             setDragDebris(null);
             clearBlock(id);
           }
         }}
-        onPointerUp={() => setDragDebris(null)}
+        onPointerUp={e => {
+          if (!dragDebris || doneRef.current) return;
+          const rect = clearStageRef.current?.getBoundingClientRect();
+          const id = dragDebris.id;
+          setDragDebris(null);
+          if (rect && e.clientX > rect.left + rect.width * 0.58) {
+            clearBlock(id);
+          }
+        }}
         onPointerCancel={() => setDragDebris(null)}
         className="relative flex h-44 touch-none select-none overflow-hidden rounded-xl border-2 border-slate-700 bg-[#090F1B] shadow-inner"
       >
-        {/* Left intake / roller chamber */}
-        <div className="relative flex-1 overflow-hidden p-3">
+        {/* Left intake / roller chamber (no overflow-hidden so dragged items glide cleanly into disposal chute!) */}
+        <div className="relative flex-1 p-3">
           {/* Spinning vent blades or printer roller bars */}
           {isVent ? (
             <div
@@ -520,7 +611,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
               <div
                 key={b.id}
                 onPointerDown={e => {
-                  if (done) return;
+                  if (doneRef.current) return;
                   e.preventDefault();
                   clearStageRef.current?.setPointerCapture(e.pointerId);
                   sound.play('task_click');

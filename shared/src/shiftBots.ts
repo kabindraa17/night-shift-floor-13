@@ -12,7 +12,13 @@ export const SHIFT_BOTS: readonly ShiftBotProfile[] = [
   { id: 'vikram', name: 'Burgundy', colorName: 'Burgundy', chassisColor: '#9F1239', visorGlyph: 'scales', accessory: 'bowtie' },
   { id: 'chloe', name: 'Teal', colorName: 'Teal', chassisColor: '#14B8A6', visorGlyph: 'signal', accessory: 'halo' },
   { id: 'tomas', name: 'Orange', colorName: 'Orange', chassisColor: '#EA580C', visorGlyph: 'gear', accessory: 'beanie' },
-  { id: 'mei', name: 'Ivory', colorName: 'Ivory', chassisColor: '#E2E8F0', visorGlyph: 'utensils', accessory: 'toque' }
+  { id: 'mei', name: 'Ivory', colorName: 'Ivory', chassisColor: '#E2E8F0', visorGlyph: 'utensils', accessory: 'toque' },
+  { id: 'red', name: 'Red', colorName: 'Red', chassisColor: '#DC2626', visorGlyph: 'shield', accessory: 'security_cap' },
+  { id: 'lime', name: 'Lime', colorName: 'Lime', chassisColor: '#84CC16', visorGlyph: 'smile', accessory: 'sprout' },
+  { id: 'yellow', name: 'Yellow', colorName: 'Yellow', chassisColor: '#FACC15', visorGlyph: 'sparkle', accessory: 'hardhat' },
+  { id: 'charcoal', name: 'Charcoal', colorName: 'Charcoal', chassisColor: '#2D3748', visorGlyph: 'glasses', accessory: 'headphones' },
+  { id: 'brown', name: 'Brown', colorName: 'Brown', chassisColor: '#92400E', visorGlyph: 'gear', accessory: 'beanie' },
+  { id: 'sky', name: 'Sky', colorName: 'Sky', chassisColor: '#38BDF8', visorGlyph: 'signal', accessory: 'halo' }
 ] as const;
 
 export const SHIFT_BOT_MAP: Record<ShiftBotId, ShiftBotProfile> = SHIFT_BOTS.reduce(

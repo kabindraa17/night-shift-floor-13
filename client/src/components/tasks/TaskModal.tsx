@@ -120,6 +120,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
         <div className="mt-4">
           {def.primitive === 'drag_to_target' && (
             <DragToTarget
+              key={`${nodeId}:${task.stepIndex}`}
               variant={def.variant}
               taskType={task.taskType}
               onComplete={() => handlePrimitiveDone()}
@@ -127,6 +128,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           )}
           {def.primitive === 'timing_hold' && (
             <TimingHoldBar
+              key={`${nodeId}:${task.stepIndex}`}
               variant={def.variant}
               taskType={task.taskType}
               minStepSec={def.minStepSec}
@@ -135,7 +137,9 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           )}
           {def.primitive === 'two_stage' && (
             <TwoStageProgress
+              key={`${nodeId}:${task.stepIndex}`}
               variant={def.variant}
+              taskType={task.taskType}
               stepIndex={task.stepIndex}
               pin={task.pin}
               minStepSec={def.minStepSec}
