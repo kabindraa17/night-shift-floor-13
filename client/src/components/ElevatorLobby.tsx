@@ -7,7 +7,6 @@ import {
   Check,
   Copy,
   Crown,
-  Eye,
   Gamepad2,
   LogOut,
   Play,
@@ -152,28 +151,22 @@ export function ElevatorLobby({
   };
 
   return (
-    <div className="flex h-dvh w-full flex-col bg-night-bg text-slate-100">
-      {/* Top Bar (sleek compact bar in Playing phase so gameplay is full-bleed) */}
-      <header
-        className={`flex flex-wrap items-center justify-between gap-2 border-b border-night-border bg-night-panel px-3 ${
-          room.phase === 'lobby' ? 'py-2.5' : 'py-1.5'
-        }`}
-      >
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="font-mono text-sm font-extrabold tracking-widest text-white">
-              NIGHT SHIFT · FLOOR 13
-            </h1>
-            <p className="text-[11px] text-slate-400">
-              {room.phase === 'lobby'
-                ? 'Elevator Lobby · Live 20Hz Arena'
-                : `${room.arena.name} · ${currentRoomName}`}
-            </p>
-          </div>
-          <span className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 font-mono text-xs font-extrabold tracking-widest text-cyan-300">
-            {room.code}
-          </span>
-          {room.phase === 'lobby' ? (
+    <div className="relative flex h-dvh w-full flex-col bg-night-bg text-slate-100">
+      {/* Lobby Top Bar (full-bleed game viewport hides the heavy web header during playing!) */}
+      {room.phase === 'lobby' ? (
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-night-border bg-night-panel px-3 py-2.5">
+          <div className="flex items-center gap-3">
+            <div>
+              <h1 className="font-mono text-sm font-extrabold tracking-widest text-white">
+                NIGHT SHIFT · FLOOR 13
+              </h1>
+              <p className="text-[11px] text-slate-400">
+                Elevator Lobby · Live 20Hz Arena
+              </p>
+            </div>
+            <span className="rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1 font-mono text-xs font-extrabold tracking-widest text-cyan-300">
+              {room.code}
+            </span>
             <button
               type="button"
               onClick={handleCopyInvite}
@@ -182,77 +175,115 @@ export function ElevatorLobby({
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
               {copied ? 'Invite Copied' : 'Copy Invite Link'}
             </button>
-          ) : (
-            <div className="flex items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-bg px-2 py-1 font-mono text-[11px] font-bold text-cyan-300">
-                <Eye className="h-3.5 w-3.5" />
-                {room.settings.visionStyle === 'hybrid_flashlight' ? 'Hybrid Flashlight' : 'Classic 360°'}
-              </span>
-              <span className="hidden items-center gap-1 rounded-lg border border-night-border bg-night-bg px-2 py-1 font-mono text-[11px] font-bold text-slate-300 sm:inline-flex">
-                {room.settings.spawnMode === 'hybrid'
-                  ? 'Hybrid Spawns'
-                  : room.settings.spawnMode === 'scattered'
-                    ? 'Scattered'
-                    : 'Classic Hub'}
-              </span>
-              {cctvState.deskCooldownSec > 0 && !cctvState.active && (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-mono text-[11px] font-bold text-amber-200">
-                  <Camera className="h-3.5 w-3.5" />
-                  CCTV CD {Math.ceil(cctvState.deskCooldownSec)}s
-                </span>
-              )}
-              {isHost && (
-                <button
-                  type="button"
-                  onClick={onReturnToLobby}
-                  className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-panel-2 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-200 transition hover:border-cyan-400"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  Lobby
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+          </div>
 
-        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              title="Shift Handbook & Role Guide"
+              className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-bg px-2 py-1 font-mono text-[11px] font-bold text-slate-300 transition hover:border-cyan-400 hover:text-cyan-200"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-cyan-300" />
+              <span className="hidden sm:inline">Guide</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTouchControlsEnabled(prev => !prev)}
+              title={touchControlsEnabled ? 'Hide Touch Controls' : 'Show Mobile Touch Controls'}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] font-bold transition ${
+                touchControlsEnabled
+                  ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                  : 'border-night-border bg-night-bg text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Touch</span>
+            </button>
+            <VolumeControl />
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-bg px-2.5 py-1 font-mono text-xs font-bold text-slate-200">
+              <Users className="h-3.5 w-3.5 text-cyan-400" />
+              {room.players.length}/12
+            </span>
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 font-mono text-xs font-bold text-rose-200 transition hover:bg-rose-500/20"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Leave
+            </button>
+          </div>
+        </header>
+      ) : (
+        /* Sleek Floating Translucent Top-Right Game Pill Bar during Playing/Meeting/Ended */
+        <div className="pointer-events-auto fixed top-2.5 right-3 z-30 flex items-center gap-1.5 rounded-xl border border-slate-700/75 bg-[#090E1A]/85 px-2 py-1 shadow-2xl backdrop-blur-md">
+          <span className="hidden font-mono text-[10.5px] font-bold text-slate-300 md:inline">
+            {currentRoomName}
+          </span>
+          <span className="rounded-md border border-cyan-500/35 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-cyan-300">
+            {room.code}
+          </span>
+          {cctvState.deskCooldownSec > 0 && !cctvState.active && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+              <Camera className="h-3 w-3" />
+              {Math.ceil(cctvState.deskCooldownSec)}s
+            </span>
+          )}
           <button
             type="button"
-            onClick={() => setGuideOpen(true)}
+            onClick={e => {
+              e.currentTarget.blur();
+              setGuideOpen(true);
+            }}
             title="Shift Handbook & Role Guide"
-            className="inline-flex items-center gap-1 rounded-lg border border-night-border bg-night-bg px-2 py-1 font-mono text-[11px] font-bold text-slate-300 transition hover:border-cyan-400 hover:text-cyan-200"
+            className="rounded-lg border border-slate-700/80 bg-night-bg/80 p-1 text-slate-300 transition hover:border-cyan-400 hover:text-cyan-200"
           >
             <BookOpen className="h-3.5 w-3.5 text-cyan-300" />
-            <span className="hidden sm:inline">Guide</span>
           </button>
           <button
             type="button"
-            onClick={() => setTouchControlsEnabled(prev => !prev)}
+            onClick={e => {
+              e.currentTarget.blur();
+              setTouchControlsEnabled(prev => !prev);
+            }}
             title={touchControlsEnabled ? 'Hide Touch Controls' : 'Show Mobile Touch Controls'}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[11px] font-bold transition ${
+            className={`rounded-lg border p-1 transition ${
               touchControlsEnabled
                 ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
-                : 'border-night-border bg-night-bg text-slate-400 hover:text-slate-200'
+                : 'border-slate-700/80 bg-night-bg/80 text-slate-400 hover:text-slate-200'
             }`}
           >
             <Gamepad2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Touch</span>
           </button>
           <VolumeControl />
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-night-border bg-night-bg px-2.5 py-1 font-mono text-xs font-bold text-slate-200">
-            <Users className="h-3.5 w-3.5 text-cyan-400" />
-            {room.players.length}/12
-          </span>
+          {isHost && (
+            <button
+              type="button"
+              onClick={e => {
+                e.currentTarget.blur();
+                onReturnToLobby();
+              }}
+              title="Return to Elevator Lobby"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700/80 bg-night-panel-2 px-2 py-1 font-mono text-[10px] font-bold text-slate-200 transition hover:border-cyan-400"
+            >
+              <ArrowLeft className="h-3 w-3" />
+              Lobby
+            </button>
+          )}
           <button
             type="button"
-            onClick={onLeaveRoom}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1 font-mono text-xs font-bold text-rose-200 transition hover:bg-rose-500/20"
+            onClick={e => {
+              e.currentTarget.blur();
+              onLeaveRoom();
+            }}
+            title="Leave Room"
+            className="rounded-lg border border-rose-500/35 bg-rose-500/10 p-1 text-rose-200 transition hover:bg-rose-500/25"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Leave
           </button>
         </div>
-      </header>
+      )}
 
       {/* Main Layout: Full-bleed Canvas in Playing phase, Split Lobby in Lobby phase */}
       <div

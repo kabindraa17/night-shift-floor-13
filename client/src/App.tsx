@@ -225,7 +225,25 @@ export default function App() {
               attackerName: fx.attackerName ?? 'Unknown',
               victimBotId: fx.victimBotId,
               victimName: fx.victimName ?? 'You',
-              cause: fx.cause ?? 'takedown'
+              cause: fx.cause ?? 'takedown',
+              killStyle: fx.killStyle ?? 'blade_slash',
+              perspective: 'victim'
+            });
+          } else if (
+            fx.attackerId &&
+            fx.attackerId === localPlayerIdRef.current &&
+            fx.attackerBotId &&
+            fx.victimBotId
+          ) {
+            sound.play('takedown');
+            setEliminatedCutscene({
+              attackerBotId: fx.attackerBotId,
+              attackerName: fx.attackerName ?? 'You',
+              victimBotId: fx.victimBotId,
+              victimName: fx.victimName ?? 'Target',
+              cause: fx.cause ?? 'takedown',
+              killStyle: fx.killStyle ?? 'blade_slash',
+              perspective: 'killer'
             });
           } else {
             sound.play('takedown');
@@ -244,7 +262,25 @@ export default function App() {
               attackerName: fx.attackerName ?? 'Night Guard',
               victimBotId: fx.victimBotId,
               victimName: fx.victimName ?? 'You',
-              cause: fx.cause ?? 'stun'
+              cause: fx.cause ?? 'stun',
+              killStyle: fx.killStyle ?? 'shock_baton',
+              perspective: 'victim'
+            });
+          } else if (
+            fx.attackerId &&
+            fx.attackerId === localPlayerIdRef.current &&
+            fx.attackerBotId &&
+            fx.victimBotId
+          ) {
+            sound.play('stun');
+            setEliminatedCutscene({
+              attackerBotId: fx.attackerBotId,
+              attackerName: fx.attackerName ?? 'You',
+              victimBotId: fx.victimBotId,
+              victimName: fx.victimName ?? 'Threat',
+              cause: fx.cause ?? 'stun',
+              killStyle: fx.killStyle ?? 'shock_baton',
+              perspective: 'killer'
             });
           } else {
             playPos('stun', 600);
@@ -322,14 +358,14 @@ export default function App() {
       if (!res.ok && res.error) showNotice(res.error);
     };
     return {
-      q: () => {
-        socketRef.current?.emit('action:q', notifyErr);
+      q: (targetId?: string) => {
+        socketRef.current?.emit('action:q', targetId ? { targetId } : undefined, notifyErr);
       },
-      primary: () => {
-        socketRef.current?.emit('action:primary', notifyErr);
+      primary: (targetId?: string) => {
+        socketRef.current?.emit('action:primary', targetId ? { targetId } : undefined, notifyErr);
       },
-      secondary: () => {
-        socketRef.current?.emit('action:secondary', notifyErr);
+      secondary: (targetId?: string) => {
+        socketRef.current?.emit('action:secondary', targetId ? { targetId } : undefined, notifyErr);
       },
       shaftToggle: () => {
         socketRef.current?.emit('shaft:toggle', notifyErr);

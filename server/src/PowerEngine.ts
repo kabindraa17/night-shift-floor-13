@@ -4,9 +4,18 @@ import {
   hasLineOfSight,
   roleCanTakedown,
   type ActionAck,
-  type IntelEntry
+  type IntelEntry,
+  type KillAnimationStyle
 } from '@ns13/shared';
+import { cryptoRandomInt } from './rng.js';
 import type { ManagedRoom, ServerBody, ServerPlayer } from './serverTypes.js';
+
+const TAKEDOWN_KILL_STYLES: readonly KillAnimationStyle[] = [
+  'blade_slash',
+  'wire_snare',
+  'shock_baton',
+  'visor_beam'
+];
 
 export type OpenPortableCctvFn = (room: ManagedRoom, actor: ServerPlayer) => ActionAck;
 
@@ -156,6 +165,29 @@ function findNearestLivingOther(
   return best;
 }
 
+function pickLivingTarget(
+  room: ManagedRoom,
+  actor: ServerPlayer,
+  maxRange: number,
+  preferredTargetId: string | undefined,
+  filter?: (candidate: ServerPlayer) => boolean
+): ServerPlayer | null {
+  if (preferredTargetId) {
+    const preferred = room.players.get(preferredTargetId);
+    if (
+      preferred &&
+      preferred.id !== actor.id &&
+      preferred.alive &&
+      !preferred.inShaftId &&
+      (!filter || filter(preferred)) &&
+      Math.hypot(preferred.x - actor.x, preferred.y - actor.y) <= maxRange
+    ) {
+      return preferred;
+    }
+  }
+  return findNearestLivingOther(room, actor, maxRange, filter);
+}
+
 function checkBaseActionGuard(room: ManagedRoom, actor: ServerPlayer): ActionAck | null {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
   if (!actor.alive) return { ok: false, error: 'Eliminated players cannot use abilities.' };
@@ -168,7 +200,11 @@ function checkBaseActionGuard(room: ManagedRoom, actor: ServerPlayer): ActionAck
   return null;
 }
 
-export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
+export function useQ(
+  room: ManagedRoom,
+  actor: ServerPlayer,
+  preferredTargetId?: string
+): ActionAck {
   const guard = checkBaseActionGuard(room, actor);
   if (guard) return guard;
 
@@ -178,8 +214,12 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
     }
 
     const isAntag = actor.faction === 'antagonist';
-    const target = findNearestLivingOther(room, actor, POWER_CONSTANTS.TAKEDOWN_RANGE, c =>
-      isAntag ? c.faction !== 'antagonist' : true
+    const target = pickLivingTarget(
+      room,
+      actor,
+      POWER_CONSTANTS.TAKEDOWN_RANGE,
+      preferredTargetId,
+      c => (isAntag ? c.faction !== 'antagonist' : true)
     );
 
     if (!target) {
@@ -239,6 +279,8 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
     actor.takedownCooldownSec = room.settings.takedownCooldownSec;
     actor.privateDirty = true;
 
+    const killStyle = TAKEDOWN_KILL_STYLES[cryptoRandomInt(TAKEDOWN_KILL_STYLES.length)];
+
     room.outbox.fx.push({
       playerIds: [actor.id, target.id],
       fx: {
@@ -247,12 +289,14 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
         fromY,
         x: target.x,
         y: target.y,
+        attackerId: actor.id,
         victimId: target.id,
         victimName: target.name,
         victimBotId: target.botId,
         attackerName: attackerDisplayName,
         attackerBotId: attackerDisplayBotId,
-        cause: 'takedown'
+        cause: 'takedown',
+        killStyle
       }
     });
     recordWorldEvent(room, 'takedown', actor.id, target.x, target.y);
@@ -263,7 +307,7 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
     if (!actor.stunShotAvailable) {
       return { ok: false, error: 'Stun Shot already expended.' };
     }
-    const target = findNearestLivingOther(room, actor, POWER_CONSTANTS.STUN_RANGE);
+    const target = pickLivingTarget(room, actor, POWER_CONSTANTS.STUN_RANGE, preferredTargetId);
     if (!target) {
       return { ok: false, error: 'No living target within stun range.' };
     }
@@ -312,12 +356,14 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
         fromY,
         x: fxPos.x,
         y: fxPos.y,
+        attackerId: actor.id,
         victimId: victimPlayer.id,
         victimName: victimPlayer.name,
         victimBotId: victimPlayer.botId,
         attackerName: actor.name,
         attackerBotId: actor.botId,
-        cause: isThreat ? 'stun' : 'misfire'
+        cause: isThreat ? 'stun' : 'misfire',
+        killStyle: 'shock_baton'
       }
     });
     recordWorldEvent(room, 'stun', actor.id, fxPos.x, fxPos.y);
@@ -330,7 +376,8 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
 export function usePrimary(
   room: ManagedRoom,
   actor: ServerPlayer,
-  openPortableCctv?: OpenPortableCctvFn
+  openPortableCctv?: OpenPortableCctvFn,
+  preferredTargetId?: string
 ): ActionAck {
   const guard = checkBaseActionGuard(room, actor);
   if (guard) return guard;
@@ -386,7 +433,7 @@ export function usePrimary(
       if ((actor.primaryCharges ?? 0) <= 0) {
         return { ok: false, error: 'Badge Shield already deployed this shift.' };
       }
-      const target = findNearestLivingOther(room, actor, POWER_CONSTANTS.SHIELD_RANGE);
+      const target = pickLivingTarget(room, actor, POWER_CONSTANTS.SHIELD_RANGE, preferredTargetId);
       if (!target) {
         return { ok: false, error: 'No living Shift-Bot within shield range.' };
       }
@@ -411,7 +458,7 @@ export function usePrimary(
       if (actor.primaryCooldownSec > 0) {
         return { ok: false, error: `Badge Mimic cooling down (${Math.ceil(actor.primaryCooldownSec)}s).` };
       }
-      const target = findNearestLivingOther(room, actor, POWER_CONSTANTS.MIMIC_RANGE);
+      const target = pickLivingTarget(room, actor, POWER_CONSTANTS.MIMIC_RANGE, preferredTargetId);
       if (!target) {
         return { ok: false, error: 'No living Shift-Bot within mimic range.' };
       }
@@ -481,10 +528,11 @@ export function usePrimary(
       if (actor.primaryCooldownSec > 0) {
         return { ok: false, error: `Leak Tag cooling down (${Math.ceil(actor.primaryCooldownSec)}s).` };
       }
-      const target = findNearestLivingOther(
+      const target = pickLivingTarget(
         room,
         actor,
         POWER_CONSTANTS.LEAK_RANGE,
+        preferredTargetId,
         c => !actor.leakTags.includes(c.id)
       );
       if (!target) {
@@ -516,7 +564,11 @@ export function usePrimary(
   }
 }
 
-export function useSecondary(room: ManagedRoom, actor: ServerPlayer): ActionAck {
+export function useSecondary(
+  room: ManagedRoom,
+  actor: ServerPlayer,
+  preferredTargetId?: string
+): ActionAck {
   const guard = checkBaseActionGuard(room, actor);
   if (guard) return guard;
 
@@ -530,7 +582,7 @@ export function useSecondary(room: ManagedRoom, actor: ServerPlayer): ActionAck 
     return { ok: false, error: `Audit cooling down (${Math.ceil(actor.secondaryCooldownSec)}s).` };
   }
 
-  const target = findNearestLivingOther(room, actor, POWER_CONSTANTS.AUDIT_RANGE);
+  const target = pickLivingTarget(room, actor, POWER_CONSTANTS.AUDIT_RANGE, preferredTargetId);
   if (!target) {
     return { ok: false, error: 'No living Shift-Bot within Audit range.' };
   }

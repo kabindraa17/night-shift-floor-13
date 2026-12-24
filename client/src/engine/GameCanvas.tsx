@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { Shield } from 'lucide-react';
 import {
+  CCTV_CONSTANTS,
   MEETING_CONSTANTS,
+  POWER_CONSTANTS,
   ROLE_SPECS,
+  SABOTAGE_CONSTANTS,
   SERVER_TICK_MS,
+  roleCanTakedown,
   type ArenaBlueprint,
   type CctvPrivateState,
   type ChatMessage,
@@ -41,7 +45,14 @@ import { TaskModal } from '../components/tasks/TaskModal';
 import type { GameActions } from '../net/gameActions';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
 import { computeInteraction, type InteractionTarget } from './interactions';
-import { GameRenderer, WORLD_ZOOM, type ActiveFx, type WorldDynamicState } from './Renderer';
+import {
+  GameRenderer,
+  WORLD_ZOOM,
+  findNearestQTarget,
+  type ActiveFx,
+  type TapMoveIndicator,
+  type WorldDynamicState
+} from './Renderer';
 
 export interface HudSnapshotState {
   taskBarPct: number;
@@ -134,13 +145,30 @@ export function GameCanvas({
   const lastFootstepMsRef = useRef(0);
   const touchMoveRef = useRef<{ mx: number; my: number }>({ mx: 0, my: 0 });
   const touchAimRef = useRef<number | null>(null);
+  const lastPlayersRef = useRef<RenderedPlayer[]>([]);
+  const hoveredTargetIdRef = useRef<string | null>(null);
+  const tapMoveRef = useRef<TapMoveIndicator | null>(null);
+  const autoTargetRef = useRef<
+    | { kind: 'kill'; targetId: string; startedAtMs: number }
+    | { kind: 'primary'; targetId: string; startedAtMs: number }
+    | { kind: 'secondary'; targetId: string; startedAtMs: number }
+    | { kind: 'report'; bodyId: string; x: number; y: number; startedAtMs: number }
+    | { kind: 'task'; nodeId: string; x: number; y: number; startedAtMs: number }
+    | { kind: 'bell'; x: number; y: number; startedAtMs: number }
+    | { kind: 'cctv'; x: number; y: number; startedAtMs: number }
+    | { kind: 'shaft'; x: number; y: number; startedAtMs: number }
+    | null
+  >(null);
 
   const [minimapOpen, setMinimapOpen] = useState(false);
   const [minimapPos, setMinimapPos] = useState<Vec2 | null>(null);
   const [minimapAim, setMinimapAim] = useState(0);
   const [sabotageMenuOpen, setSabotageMenuOpen] = useState(false);
   const [reportAvailable, setReportAvailable] = useState(false);
+  const [qTargetAvailable, setQTargetAvailable] = useState(false);
   const [currentRoomLabel, setCurrentRoomLabel] = useState(arena.name);
+  const [roomBanner, setRoomBanner] = useState<string | null>(null);
+  const roomBannerTimerRef = useRef<number | null>(null);
   const [interactionUi, setInteractionUi] = useState<InteractionTarget | null>(null);
   const [taskToast, setTaskToast] = useState<TaskToastData | null>(null);
   const taskToastTimerRef = useRef<number | null>(null);
@@ -457,11 +485,92 @@ export function GameCanvas({
       if (k.has('KeyS') || k.has('ArrowDown')) my += 1;
       if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
       if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
-      if (mx === 0 && my === 0) {
-        mx = touchMoveRef.current.mx;
-        my = touchMoveRef.current.my;
+      if (mx !== 0 || my !== 0) {
+        tapMoveRef.current = null;
+        autoTargetRef.current = null;
+        return { mx, my };
       }
-      return { mx, my };
+      if (Math.hypot(touchMoveRef.current.mx, touchMoveRef.current.my) > 0.1) {
+        tapMoveRef.current = null;
+        autoTargetRef.current = null;
+        return { mx: touchMoveRef.current.mx, my: touchMoveRef.current.my };
+      }
+
+      const local = localPlayerRef.current;
+      const now = performance.now();
+
+      // Auto-approach tapped target (enemy for Tap-to-Kill, downed body, task, vent, bell, CCTV)
+      const auto = autoTargetRef.current;
+      if (auto && local) {
+        if (now - auto.startedAtMs > 5500) {
+          autoTargetRef.current = null;
+        } else if (auto.kind === 'kill' || auto.kind === 'primary' || auto.kind === 'secondary') {
+          const target = lastPlayersRef.current.find(p => p.id === auto.targetId && p.alive && !p.inShaft);
+          if (!target) {
+            autoTargetRef.current = null;
+          } else {
+            const dx = target.x - local.x;
+            const dy = target.y - local.y;
+            const dist = Math.hypot(dx, dy);
+            const priv = cur.privateState;
+            const reqRange =
+              auto.kind === 'kill'
+                ? priv?.role === 'night_guard'
+                  ? POWER_CONSTANTS.STUN_RANGE - 8
+                  : POWER_CONSTANTS.TAKEDOWN_RANGE - 8
+                : auto.kind === 'secondary'
+                  ? POWER_CONSTANTS.AUDIT_RANGE - 8
+                  : POWER_CONSTANTS.SHIELD_RANGE - 8;
+            if (dist <= reqRange) {
+              autoTargetRef.current = null;
+              if (auto.kind === 'kill') cur.actions.q(target.id);
+              else if (auto.kind === 'primary') cur.actions.primary(target.id);
+              else cur.actions.secondary(target.id);
+              return { mx: 0, my: 0 };
+            }
+            return { mx: dx / dist, my: dy / dist };
+          }
+        } else {
+          const dx = auto.x - local.x;
+          const dy = auto.y - local.y;
+          const dist = Math.hypot(dx, dy);
+          const reqRange =
+            auto.kind === 'report'
+              ? MEETING_CONSTANTS.REPORT_RANGE - 12
+              : auto.kind === 'bell'
+                ? MEETING_CONSTANTS.EMERGENCY_RANGE - 10
+                : auto.kind === 'cctv'
+                  ? CCTV_CONSTANTS.DESK_INTERACT_RADIUS - 10
+                  : auto.kind === 'shaft'
+                    ? POWER_CONSTANTS.SHAFT_RANGE - 8
+                    : POWER_CONSTANTS.TASK_INTERACT_RADIUS - 12;
+          if (dist <= reqRange) {
+            autoTargetRef.current = null;
+            if (auto.kind === 'report') cur.actions.report();
+            else if (auto.kind === 'task') void cur.actions.taskStart(auto.nodeId);
+            else if (auto.kind === 'bell') cur.actions.emergency();
+            else if (auto.kind === 'cctv') cur.onOpenCctvDesk();
+            else if (auto.kind === 'shaft') cur.actions.shaftToggle();
+            return { mx: 0, my: 0 };
+          }
+          return { mx: dx / dist, my: dy / dist };
+        }
+      }
+
+      // Smooth Tap-to-Move on floor
+      const tap = tapMoveRef.current;
+      if (tap && local) {
+        const dx = tap.x - local.x;
+        const dy = tap.y - local.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= 14 || now - tap.startedAtMs > 4500) {
+          tapMoveRef.current = null;
+          return { mx: 0, my: 0 };
+        }
+        return { mx: dx / dist, my: dy / dist };
+      }
+
+      return { mx: 0, my: 0 };
     };
 
     const getAimAngle = (localPlayer?: RenderedPlayer): number => {
@@ -499,8 +608,16 @@ export function GameCanvas({
               b => Math.hypot(b.x - local.x, b.y - local.y) <= MEETING_CONSTANTS.REPORT_RANGE
             );
           setReportAvailable(canRep);
+          const qTgt = findNearestQTarget(
+            local,
+            cur.privateState,
+            lastPlayersRef.current,
+            hoveredTargetIdRef.current
+          );
+          setQTargetAvailable(Boolean(qTgt));
         } else {
           setReportAvailable(false);
+          setQTargetAvailable(false);
         }
 
         const inter =
@@ -544,6 +661,7 @@ export function GameCanvas({
         isGhostNoClip
       );
       const players = interpolator.samplePlayers(localPlayerId, nowMs);
+      lastPlayersRef.current = players;
       const local = players.find(p => p.isLocal);
       localPlayerRef.current = local;
 
@@ -568,6 +686,16 @@ export function GameCanvas({
           lastRoomNameRef.current = nextRoomName;
           setCurrentRoomLabel(nextRoomName);
           cur.onRoomNameChange?.(nextRoomName);
+          if (cur.phase === 'playing' && foundRoom) {
+            setRoomBanner(foundRoom.name);
+            if (roomBannerTimerRef.current !== null) {
+              window.clearTimeout(roomBannerTimerRef.current);
+            }
+            roomBannerTimerRef.current = window.setTimeout(() => {
+              setRoomBanner(null);
+              roomBannerTimerRef.current = null;
+            }, 2200);
+          }
         }
       }
 
@@ -591,15 +719,18 @@ export function GameCanvas({
         fxRef.current = fxRef.current.filter(item => nowMs - item.startedAtMs <= 1000);
       }
 
-      // Compute decaying tactile camera micro-shake from recent takedown / stun / clang / vent FX
+      // Compute decaying tactile camera micro-shake & zoom punch from recent takedown / stun / clang / vent FX
       let shakeMag = 0;
+      let zoomPunch = 0;
       for (const item of fxRef.current) {
         const age = nowMs - item.startedAtMs;
         if (age < 0) continue;
-        if (item.fx.kind === 'takedown' && age < 320) {
-          shakeMag = Math.max(shakeMag, 9.5 * (1 - age / 320));
-        } else if (item.fx.kind === 'stun' && age < 260) {
-          shakeMag = Math.max(shakeMag, 7.0 * (1 - age / 260));
+        if (item.fx.kind === 'takedown' && age < 380) {
+          shakeMag = Math.max(shakeMag, 9.5 * (1 - age / 380));
+          zoomPunch = Math.max(zoomPunch, 0.13 * (1 - age / 380));
+        } else if (item.fx.kind === 'stun' && age < 320) {
+          shakeMag = Math.max(shakeMag, 7.0 * (1 - age / 320));
+          zoomPunch = Math.max(zoomPunch, 0.1 * (1 - age / 320));
         } else if (item.fx.kind === 'clang' && age < 220) {
           shakeMag = Math.max(shakeMag, 5.5 * (1 - age / 220));
         } else if (
@@ -634,7 +765,17 @@ export function GameCanvas({
         visionStyle: cur.visionStyle,
         powerOutage: cur.powerOutage,
         cctvCamerasActive: cur.cctvCamerasActive,
-        cctvState: cur.cctvState
+        cctvState: cur.cctvState,
+        hoveredTargetId: hoveredTargetIdRef.current,
+        autoChaseTargetId:
+          autoTargetRef.current &&
+          (autoTargetRef.current.kind === 'kill' ||
+            autoTargetRef.current.kind === 'primary' ||
+            autoTargetRef.current.kind === 'secondary')
+            ? autoTargetRef.current.targetId
+            : null,
+        tapMoveTarget: tapMoveRef.current,
+        zoomPunch
       });
 
       rafId = requestAnimationFrame(frame);
@@ -642,33 +783,319 @@ export function GameCanvas({
 
     rafId = requestAnimationFrame(frame);
 
-    const onPointerMove = (e: PointerEvent) => {
+    const toWorldCoords = (e: PointerEvent): Vec2 => {
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
-      const zoom = propsRef.current.phase === 'lobby' ? 1.12 : WORLD_ZOOM;
-      mouseWorldRef.current = {
+      const zoom = propsRef.current.phase === 'lobby' ? 1.16 : WORLD_ZOOM;
+      return {
         x: (sx - rect.width / 2) / zoom + cameraRef.current.x,
         y: (sy - rect.height / 2) / zoom + cameraRef.current.y
       };
     };
 
+    const onPointerMove = (e: PointerEvent) => {
+      const worldPt = toWorldCoords(e);
+      mouseWorldRef.current = worldPt;
+
+      // Track hovered Shift-Bot for glowing lock-on cursor reticle
+      const cur = propsRef.current;
+      if (cur.phase === 'playing' && localPlayerRef.current) {
+        let hovered: string | null = null;
+        let bestDist = 34;
+        for (const p of lastPlayersRef.current) {
+          if (p.id === localPlayerId || !p.alive || p.inShaft) continue;
+          const d = Math.hypot(p.x - worldPt.x, p.y - worldPt.y);
+          if (d < bestDist) {
+            bestDist = d;
+            hovered = p.id;
+          }
+        }
+        hoveredTargetIdRef.current = hovered;
+      } else {
+        hoveredTargetIdRef.current = null;
+      }
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const cur = propsRef.current;
+      if (
+        cur.phase === 'meeting' ||
+        cur.phase === 'ended' ||
+        cur.cctvState.active ||
+        cur.sabotageMenuOpen ||
+        (Boolean(cur.privateState?.activeTaskNodeId) && !localTaskDismissedRef.current)
+      ) {
+        return;
+      }
+
+      const worldPt = toWorldCoords(e);
+      mouseWorldRef.current = worldPt;
+      const local = localPlayerRef.current;
+      if (!local) return;
+      const now = performance.now();
+
+      if (cur.phase === 'lobby') {
+        autoTargetRef.current = null;
+        tapMoveRef.current = { x: worldPt.x, y: worldPt.y, startedAtMs: now };
+        return;
+      }
+
+      const priv = cur.privateState;
+
+      // 1) Inside Service Shaft: click any floating linked vent destination arrow to travel!
+      if (priv?.inShaftId) {
+        const curShaft = cur.arena.shafts.find(s => s.id === priv.inShaftId);
+        if (curShaft) {
+          for (const linkId of curShaft.linksTo) {
+            const dest = cur.arena.shafts.find(s => s.id === linkId);
+            if (!dest) continue;
+            const angle = Math.atan2(dest.y - curShaft.y, dest.x - curShaft.x);
+            const ax = curShaft.x + Math.cos(angle) * 68;
+            const ay = curShaft.y + Math.sin(angle) * 68;
+            if (Math.hypot(worldPt.x - ax, worldPt.y - ay) <= 46) {
+              cur.actions.shaftMove(linkId);
+              return;
+            }
+          }
+          if (Math.hypot(worldPt.x - curShaft.x, worldPt.y - curShaft.y) <= 32) {
+            cur.actions.shaftToggle();
+          }
+        }
+        return;
+      }
+
+      // 2) Tap/Click directly on a living Shift-Bot -> INSTANT TAP-TO-KILL / STUN / ABILITY (or smart-chase into range!)
+      if (local.alive && priv) {
+        let hitPlayer: RenderedPlayer | null = null;
+        let bestP = 36;
+        for (const p of lastPlayersRef.current) {
+          if (p.id === local.id || !p.alive || p.inShaft) continue;
+          const d = Math.hypot(p.x - worldPt.x, p.y - worldPt.y);
+          if (d < bestP) {
+            bestP = d;
+            hitPlayer = p;
+          }
+        }
+
+        if (hitPlayer) {
+          const distToTarget = Math.hypot(hitPlayer.x - local.x, hitPlayer.y - local.y);
+          const canKill =
+            roleCanTakedown(priv.role) &&
+            !(priv.faction === 'antagonist' && hitPlayer.allyForViewer);
+          const canStun = priv.role === 'night_guard' && priv.stunShotAvailable;
+
+          if (canKill || canStun) {
+            const range = canStun ? POWER_CONSTANTS.STUN_RANGE : POWER_CONSTANTS.TAKEDOWN_RANGE;
+            const cdReady = canStun ? true : (priv.takedownCooldownSec ?? 1) <= 0;
+            if (distToTarget <= range && cdReady) {
+              tapMoveRef.current = null;
+              autoTargetRef.current = null;
+              cur.actions.q(hitPlayer.id);
+              return;
+            }
+            if (cdReady) {
+              tapMoveRef.current = null;
+              autoTargetRef.current = { kind: 'kill', targetId: hitPlayer.id, startedAtMs: now };
+              return;
+            }
+          }
+
+          if (
+            (priv.role === 'medic' && (priv.primaryCharges ?? 0) > 0) ||
+            (priv.role === 'mimic' && priv.primaryCooldownSec <= 0 && priv.primaryActiveSec <= 0) ||
+            (priv.role === 'whistleblower' &&
+              priv.primaryCooldownSec <= 0 &&
+              !priv.leakTaggedIds.includes(hitPlayer.id))
+          ) {
+            const range =
+              priv.role === 'medic'
+                ? POWER_CONSTANTS.SHIELD_RANGE
+                : priv.role === 'mimic'
+                  ? POWER_CONSTANTS.MIMIC_RANGE
+                  : POWER_CONSTANTS.LEAK_RANGE;
+            if (distToTarget <= range) {
+              cur.actions.primary(hitPlayer.id);
+            } else {
+              autoTargetRef.current = { kind: 'primary', targetId: hitPlayer.id, startedAtMs: now };
+            }
+            tapMoveRef.current = null;
+            return;
+          }
+
+          if (
+            priv.role === 'detective' &&
+            priv.secondaryCooldownSec <= 0 &&
+            (priv.secondaryCharges ?? 0) > 0
+          ) {
+            if (distToTarget <= POWER_CONSTANTS.AUDIT_RANGE) {
+              cur.actions.secondary(hitPlayer.id);
+            } else {
+              autoTargetRef.current = { kind: 'secondary', targetId: hitPlayer.id, startedAtMs: now };
+            }
+            tapMoveRef.current = null;
+            return;
+          }
+        }
+      }
+
+      // 3) Tap/Click directly on a Downed Body -> Report (or walk & report)
+      if (local.alive && worldRef.current.sabotage.kind !== 'meltdown') {
+        for (const body of worldRef.current.bodies) {
+          if (Math.hypot(body.x - worldPt.x, body.y - worldPt.y) <= 36) {
+            const dist = Math.hypot(body.x - local.x, body.y - local.y);
+            tapMoveRef.current = null;
+            if (dist <= MEETING_CONSTANTS.REPORT_RANGE) {
+              cur.actions.report();
+            } else {
+              autoTargetRef.current = {
+                kind: 'report',
+                bodyId: body.id,
+                x: body.x,
+                y: body.y,
+                startedAtMs: now
+              };
+            }
+            return;
+          }
+        }
+      }
+
+      // 4) Tap/Click directly on Assigned Task Console -> Open (or walk & open)
+      if (priv) {
+        for (const t of priv.tasks) {
+          if (t.completed || !t.nextNodeId) continue;
+          const node = cur.arena.taskNodes.find(n => n.id === t.nextNodeId);
+          if (!node) continue;
+          if (Math.hypot(node.x - worldPt.x, node.y - worldPt.y) <= 36) {
+            const dist = Math.hypot(node.x - local.x, node.y - local.y);
+            tapMoveRef.current = null;
+            if (dist <= POWER_CONSTANTS.TASK_INTERACT_RADIUS) {
+              void cur.actions.taskStart(node.id);
+            } else {
+              autoTargetRef.current = {
+                kind: 'task',
+                nodeId: node.id,
+                x: node.x,
+                y: node.y,
+                startedAtMs: now
+              };
+            }
+            return;
+          }
+        }
+      }
+
+      // 5) Tap/Click on Active Sabotage Station, Emergency Bell, CCTV Desk, or Vent Grate
+      if (local.alive) {
+        const sab = worldRef.current.sabotage.kind;
+        if (sab === 'power' || sab === 'meltdown') {
+          for (const sNode of cur.arena.sabotageNodes) {
+            const matches =
+              (sab === 'power' && sNode.kind === 'power') ||
+              (sab === 'meltdown' && (sNode.kind === 'meltdown_a' || sNode.kind === 'meltdown_b'));
+            if (matches && Math.hypot(sNode.x - worldPt.x, sNode.y - worldPt.y) <= 36) {
+              const dist = Math.hypot(sNode.x - local.x, sNode.y - local.y);
+              if (dist <= SABOTAGE_CONSTANTS.REPAIR_RADIUS) {
+                repairingKeyRef.current = true;
+                cur.actions.sabotageRepair(true);
+              } else {
+                tapMoveRef.current = { x: sNode.x, y: sNode.y, startedAtMs: now };
+              }
+              return;
+            }
+          }
+        }
+
+        if (
+          cur.arena.bellPos &&
+          Math.hypot(cur.arena.bellPos.x - worldPt.x, cur.arena.bellPos.y - worldPt.y) <= 36
+        ) {
+          const dist = Math.hypot(cur.arena.bellPos.x - local.x, cur.arena.bellPos.y - local.y);
+          tapMoveRef.current = null;
+          if (dist <= MEETING_CONSTANTS.EMERGENCY_RANGE) {
+            cur.actions.emergency();
+          } else {
+            autoTargetRef.current = {
+              kind: 'bell',
+              x: cur.arena.bellPos.x,
+              y: cur.arena.bellPos.y,
+              startedAtMs: now
+            };
+          }
+          return;
+        }
+
+        if (
+          cur.arena.cctvDeskPos &&
+          Math.hypot(cur.arena.cctvDeskPos.x - worldPt.x, cur.arena.cctvDeskPos.y - worldPt.y) <= 40
+        ) {
+          const dist = Math.hypot(cur.arena.cctvDeskPos.x - local.x, cur.arena.cctvDeskPos.y - local.y);
+          tapMoveRef.current = null;
+          if (dist <= CCTV_CONSTANTS.DESK_INTERACT_RADIUS) {
+            cur.onOpenCctvDesk();
+          } else {
+            autoTargetRef.current = {
+              kind: 'cctv',
+              x: cur.arena.cctvDeskPos.x,
+              y: cur.arena.cctvDeskPos.y,
+              startedAtMs: now
+            };
+          }
+          return;
+        }
+
+        if (priv && ROLE_SPECS[priv.role].canUseShafts) {
+          for (const sh of cur.arena.shafts) {
+            if (Math.hypot(sh.x - worldPt.x, sh.y - worldPt.y) <= 34) {
+              const dist = Math.hypot(sh.x - local.x, sh.y - local.y);
+              tapMoveRef.current = null;
+              if (dist <= POWER_CONSTANTS.SHAFT_RANGE) {
+                cur.actions.shaftToggle();
+              } else {
+                autoTargetRef.current = { kind: 'shaft', x: sh.x, y: sh.y, startedAtMs: now };
+              }
+              return;
+            }
+          }
+        }
+      }
+
+      // 6) Fallback: Tap-to-Move smoothly across the floor!
+      autoTargetRef.current = null;
+      tapMoveRef.current = { x: worldPt.x, y: worldPt.y, startedAtMs: now };
+    };
+
+    const onPointerUp = () => {
+      if (repairingKeyRef.current) {
+        repairingKeyRef.current = false;
+        propsRef.current.actions.sabotageRepair(false);
+      }
+    };
+
     canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
     return () => {
       window.clearInterval(inputTimer);
       window.clearInterval(hudPollTimer);
       cancelAnimationFrame(rafId);
       canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
     };
   }, [localPlayerId, interpolator, renderer, onSendInput, worldRef, fxRef]);
 
   const localAlive = privateState?.alive ?? true;
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl">
+    <div className={`relative h-full w-full overflow-hidden ${phase === 'lobby' ? 'rounded-xl' : ''}`}>
       <canvas
         ref={canvasRef}
-        className="h-full w-full touch-none cursor-crosshair rounded-xl border border-night-border bg-[#070A12]"
+        className={`h-full w-full touch-none cursor-crosshair bg-[#070A12] ${
+          phase === 'lobby' ? 'rounded-xl border border-night-border' : ''
+        }`}
       />
 
       <MobileTouchControls
@@ -716,6 +1143,7 @@ export function GameCanvas({
             cctvState={cctvState}
             interaction={interactionUi}
             reportAvailable={reportAvailable}
+            qTargetAvailable={qTargetAvailable}
             actions={actions}
             onInteractDown={handleTouchInteractDown}
             onInteractUp={handleTouchInteractUp}
@@ -743,6 +1171,16 @@ export function GameCanvas({
           />
 
           <TaskCompletedToast toast={taskToast} />
+
+          {/* Iconic Among Us–style Room-Entry Location Banner */}
+          {roomBanner && !activeTaskNodeId && !cctvState.active && (
+            <div
+              key={roomBanner}
+              className="pointer-events-none fixed bottom-12 left-1/2 z-20 -translate-x-1/2 rounded-xl border border-slate-600/50 bg-[#070B14]/80 px-5 py-1.5 font-mono text-xs font-black tracking-[0.22em] text-slate-100 uppercase shadow-2xl backdrop-blur-sm"
+            >
+              {roomBanner}
+            </div>
+          )}
 
           {isHost && gameMode === 'sandbox' && (
             <SandboxPanel
@@ -812,9 +1250,9 @@ export function GameCanvas({
       )}
 
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-lg bg-[#0B0F19]/80 px-2.5 py-1 font-mono text-[10.5px] text-slate-400">
-        WASD: Move · Mouse: Aim
+        WASD or Tap: Move
         {phase === 'playing'
-          ? ' · E: Interact · R: Report · Q/F/G/V: Powers · Tab: Sabotage · M: Map'
+          ? ' · Tap Target / Q: Kill · Tap Object / E: Interact · R: Report · F/G/V: Powers · Tab: Sabotage · M: Map'
           : ''}
       </div>
     </div>

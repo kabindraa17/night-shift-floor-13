@@ -23,7 +23,13 @@ import { LightingEngine } from './Lighting';
 import { StaticMapBaker } from './StaticMapBaker';
 import { drawDownedBot, drawShiftBot } from './drawShiftBot';
 
-export const WORLD_ZOOM = 1.26;
+export const WORLD_ZOOM = 1.32;
+
+export interface TapMoveIndicator {
+  x: number;
+  y: number;
+  startedAtMs: number;
+}
 
 export interface WorldDynamicState {
   bodies: DownedBody[];
@@ -58,6 +64,10 @@ export interface RenderFrameInput {
   powerOutage: boolean;
   cctvCamerasActive: boolean;
   cctvState: CctvPrivateState;
+  hoveredTargetId?: string | null;
+  autoChaseTargetId?: string | null;
+  tapMoveTarget?: TapMoveIndicator | null;
+  zoomPunch?: number;
 }
 
 interface DustPuff {
@@ -67,6 +77,19 @@ interface DustPuff {
   vy: number;
   bornMs: number;
   size: number;
+}
+
+interface WorldSpark {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  bornMs: number;
+  lifeMs: number;
+  color: string;
+  kind: 'spark' | 'paper';
+  rot: number;
+  vrot: number;
 }
 
 function drawTaskStation(
@@ -648,10 +671,11 @@ function drawCompassArrow(
   ctx.restore();
 }
 
-function findNearestQTarget(
+export function findNearestQTarget(
   local: RenderedPlayer | undefined,
   priv: PlayerPrivateState | null,
-  players: RenderedPlayer[]
+  players: RenderedPlayer[],
+  preferredId?: string | null
 ): RenderedPlayer | null {
   if (!local || !local.alive || !priv || priv.inShaftId) return null;
 
@@ -664,6 +688,20 @@ function findNearestQTarget(
     maxRange = POWER_CONSTANTS.STUN_RANGE;
   } else {
     return null;
+  }
+
+  if (preferredId) {
+    const pref = players.find(p => p.id === preferredId);
+    if (
+      pref &&
+      pref.id !== local.id &&
+      pref.alive &&
+      !pref.inShaft &&
+      !(isAntag && pref.allyForViewer) &&
+      Math.hypot(pref.x - local.x, pref.y - local.y) <= maxRange
+    ) {
+      return pref;
+    }
   }
 
   let best: RenderedPlayer | null = null;
@@ -692,6 +730,8 @@ export class GameRenderer {
   private readonly mapBaker = new StaticMapBaker();
   private readonly dustPuffs: DustPuff[] = [];
   private readonly lastDustByPlayer = new Map<string, number>();
+  private readonly bodyBornMs = new Map<string, { bornMs: number; knockAngle: number }>();
+  private readonly worldSparks: WorldSpark[] = [];
 
   render(input: RenderFrameInput): void {
     const {
@@ -713,10 +753,59 @@ export class GameRenderer {
       visionStyle,
       powerOutage,
       cctvCamerasActive,
-      cctvState
+      cctvState,
+      hoveredTargetId = null,
+      autoChaseTargetId = null,
+      tapMoveTarget = null,
+      zoomPunch = 0
     } = input;
 
-    const zoom = phase === 'lobby' ? 1.12 : WORLD_ZOOM;
+    const zoom = (phase === 'lobby' ? 1.16 : WORLD_ZOOM) + zoomPunch;
+
+    // Track freshly downed bodies for animated knockback/topple + physics spark burst
+    const activeBodyIds = new Set<string>();
+    for (const body of world.bodies) {
+      activeBodyIds.add(body.id);
+      if (!this.bodyBornMs.has(body.id)) {
+        let knockAngle = -0.35;
+        let sparkColor = '#F43F5E';
+        for (const item of fxList) {
+          if (
+            (item.fx.kind === 'takedown' || item.fx.kind === 'stun') &&
+            Math.hypot(item.fx.x - body.x, item.fx.y - body.y) < 90
+          ) {
+            if (item.fx.fromX !== undefined && item.fx.fromY !== undefined) {
+              knockAngle = Math.atan2(item.fx.y - item.fx.fromY, item.fx.x - item.fx.fromX);
+            }
+            if (item.fx.kind === 'stun') sparkColor = '#38BDF8';
+            break;
+          }
+        }
+        this.bodyBornMs.set(body.id, { bornMs: nowMs, knockAngle });
+        for (let i = 0; i < 18; i++) {
+          const ang = (i / 18) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+          const spd = 55 + Math.random() * 140;
+          this.worldSparks.push({
+            x: body.x,
+            y: body.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 24,
+            bornMs: nowMs,
+            lifeMs: 520 + Math.random() * 300,
+            color: i < 5 ? '#F8FAFC' : i % 2 === 0 ? '#FFFFFF' : sparkColor,
+            kind: i < 5 ? 'paper' : 'spark',
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 12
+          });
+        }
+        if (this.worldSparks.length > 90) {
+          this.worldSparks.splice(0, this.worldSparks.length - 90);
+        }
+      }
+    }
+    for (const id of this.bodyBornMs.keys()) {
+      if (!activeBodyIds.has(id)) this.bodyBornMs.delete(id);
+    }
 
     // Micro screen-shake on visceral FX (takedown, stun, clang)
     let shakeX = 0;
@@ -981,17 +1070,59 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // Dashed target ring under nearest valid Q target
-    const qTarget = findNearestQTarget(localPlayer, privateState, players);
-    if (qTarget) {
+    // Tap-to-move destination ring on the floor
+    if (tapMoveTarget) {
+      const tapAge = (nowMs - tapMoveTarget.startedAtMs) / 1000;
+      const ringPulse = 10 + (tapAge * 26) % 16;
+      const ringAlpha = Math.max(0.2, 0.85 - ((tapAge * 26) % 16) / 18);
       ctx.save();
-      ctx.strokeStyle = privateState?.role === 'night_guard' ? '#38BDF8' : '#F43F5E';
-      ctx.lineWidth = 2.8;
-      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = `rgba(34, 211, 238, ${ringAlpha.toFixed(2)})`;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(qTarget.x, qTarget.y + 8, 26, 0, Math.PI * 2);
+      ctx.ellipse(tapMoveTarget.x, tapMoveTarget.y, ringPulse, ringPulse * 0.55, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.75)';
+      ctx.beginPath();
+      ctx.arc(tapMoveTarget.x, tapMoveTarget.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Glowing Among Us–style Lock-On Reticle under valid Q target (preferring hovered enemy!)
+    const qTarget = findNearestQTarget(localPlayer, privateState, players, hoveredTargetId);
+    if (qTarget) {
+      const isGuard = privateState?.role === 'night_guard';
+      const targetColor = isGuard ? '#38BDF8' : '#F43F5E';
+      const pulse = 25 + Math.sin(timeSec * 10) * 3;
+      ctx.save();
+      ctx.strokeStyle = targetColor;
+      ctx.fillStyle = isGuard ? 'rgba(56, 189, 248, 0.14)' : 'rgba(244, 63, 94, 0.16)';
+      ctx.shadowColor = targetColor;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(qTarget.x, qTarget.y + 10, pulse, pulse * 0.52, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Corner crosshair ticks
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(qTarget.x, qTarget.y - 2, 29, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
+    } else if (autoChaseTargetId) {
+      const chaseTarget = players.find(p => p.id === autoChaseTargetId && p.alive);
+      if (chaseTarget) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 113, 133, 0.75)';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.arc(chaseTarget.x, chaseTarget.y - 2, 28, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // =========================================================================
@@ -1010,15 +1141,33 @@ export class GameRenderer {
     }
 
     for (const body of world.bodies) {
+      const born = this.bodyBornMs.get(body.id);
+      const deathAnimT = born ? Math.min(1, (nowMs - born.bornMs) / 480) : 1;
+      const knockAngle = born ? born.knockAngle : -0.35;
       ySorted.push({
         sortY: body.y + 8,
-        draw: () => drawDownedBot(ctx, body.x, body.y, body.victimBotId, timeSec)
+        draw: () => drawDownedBot(ctx, body.x, body.y, body.victimBotId, timeSec, deathAnimT, knockAngle)
       });
+    }
+
+    // Map active killer/stunner strike animations (420ms energy blade swing on Shift-Bot)
+    const activeAttackers = new Map<string, { t: number; accent: string }>();
+    for (const item of fxList) {
+      if ((item.fx.kind === 'takedown' || item.fx.kind === 'stun') && item.fx.attackerId) {
+        const age = nowMs - item.startedAtMs;
+        if (age >= 0 && age <= 420) {
+          activeAttackers.set(item.fx.attackerId, {
+            t: age / 420,
+            accent: item.fx.kind === 'stun' ? '#38BDF8' : '#F43F5E'
+          });
+        }
+      }
     }
 
     const alertActive = powerOutage || sabKind === 'meltdown';
     for (const p of players) {
       if (p.inShaft) continue;
+      const atk = activeAttackers.get(p.id);
       ySorted.push({
         sortY: p.y + 14,
         draw: () =>
@@ -1026,7 +1175,9 @@ export class GameRenderer {
             player: p,
             timeSec,
             shieldedForViewer: p.shieldedForViewer,
-            alertActive
+            alertActive,
+            attackPoseT: atk?.t,
+            attackAccent: atk?.accent
           })
       });
     }
@@ -1034,6 +1185,36 @@ export class GameRenderer {
     ySorted.sort((a, b) => a.sortY - b.sortY);
     for (const item of ySorted) {
       item.draw();
+    }
+
+    // World-space spark & office-paper bursts from freshly downed Shift-Bots
+    for (let i = this.worldSparks.length - 1; i >= 0; i--) {
+      const sp = this.worldSparks[i];
+      const age = nowMs - sp.bornMs;
+      if (age > sp.lifeMs) {
+        this.worldSparks.splice(i, 1);
+        continue;
+      }
+      const st = age / sp.lifeMs;
+      const sec = age / 1000;
+      const px = sp.x + sp.vx * sec * (1 - st * 0.35);
+      const py = sp.y + sp.vy * sec + 110 * sec * sec;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - st);
+      ctx.translate(px, py);
+      ctx.rotate(sp.rot + sp.vrot * sec);
+      ctx.fillStyle = sp.color;
+      if (sp.kind === 'paper') {
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-4, -5, 8, 10);
+        ctx.strokeRect(-4, -5, 8, 10);
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.8 * (1 - st * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     // World-space FX bursts (vent dive-in, lunge dash trails, energy slashes, shockwaves)
@@ -1390,6 +1571,28 @@ export class GameRenderer {
       }
     }
 
+    // Floating TAP / [Q] KILL badge directly over targeted enemy in range!
+    if (phase === 'playing' && qTarget && !cctvState.active) {
+      const isGuard = privateState?.role === 'night_guard';
+      const tag = isGuard ? 'TAP / [Q] STUN' : 'TAP / [Q] KILL';
+      ctx.save();
+      ctx.font = '900 10.5px ui-monospace, SFMono-Regular, monospace';
+      const w = ctx.measureText(tag).width + 16;
+      const px = qTarget.x;
+      const py = qTarget.y - 60 + Math.sin(timeSec * 8) * 2;
+      ctx.fillStyle = isGuard ? 'rgba(14, 165, 233, 0.95)' : 'rgba(244, 63, 94, 0.96)';
+      ctx.shadowColor = isGuard ? '#38BDF8' : '#F43F5E';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.roundRect(px - w / 2, py - 10, w, 20, 6);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.fillText(tag, px, py + 4);
+      ctx.restore();
+    }
+
     // [E] Interaction prompt pill
     if (phase === 'playing' && interaction && interaction.kind !== 'cctv_close') {
       ctx.font = '800 11px ui-monospace, SFMono-Regular, monospace';
@@ -1419,6 +1622,20 @@ export class GameRenderer {
     }
 
     ctx.restore();
+
+    // Subtle drifting ambient facility dust motes (gives depth & alive game atmosphere)
+    if (phase === 'playing' && !cctvState.active) {
+      ctx.save();
+      ctx.fillStyle = powerOutage ? 'rgba(253, 224, 71, 0.16)' : 'rgba(186, 230, 253, 0.14)';
+      for (let i = 0; i < 18; i++) {
+        const mx = ((i * 197 + timeSec * (11 + (i % 4) * 4) - camX * 0.25) % viewWidth + viewWidth) % viewWidth;
+        const my = ((i * 131 + Math.sin(timeSec * 0.8 + i) * 18 - camY * 0.25) % viewHeight + viewHeight) % viewHeight;
+        ctx.beginPath();
+        ctx.arc(mx, my, 1.3 + (i % 3) * 0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
     // Screen-space atmospheric emergency siren pulse during Meltdown!
     if (phase === 'playing' && sabKind === 'meltdown') {

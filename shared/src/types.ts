@@ -364,6 +364,8 @@ export type FxKind =
   | 'vent_exit'
   | 'vent_move';
 
+export type KillAnimationStyle = 'blade_slash' | 'wire_snare' | 'shock_baton' | 'visor_beam';
+
 export interface FxEvent {
   kind: FxKind;
   x: number;
@@ -375,12 +377,14 @@ export interface FxEvent {
   shaftId?: string;
   botId?: ShiftBotId;
   /** Private elimination cutscene metadata (sent only to attacker & victim; respects Mimic disguise). */
+  attackerId?: string;
   victimId?: string;
   victimName?: string;
   victimBotId?: ShiftBotId;
   attackerName?: string;
   attackerBotId?: ShiftBotId;
   cause?: 'takedown' | 'stun' | 'misfire';
+  killStyle?: KillAnimationStyle;
 }
 
 export interface IntelEntry {

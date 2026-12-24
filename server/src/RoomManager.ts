@@ -23,6 +23,7 @@ import {
   type CctvSource,
   type HostSettings,
   type JoinSuccessPayload,
+  type KillAnimationStyle,
   type MatchOutcome,
   type PlayerInputPacket,
   type PlayerPrivateState,
@@ -102,6 +103,7 @@ export class RoomManager {
   private readonly rooms = new Map<string, ManagedRoom>();
   private readonly socketToSeat = new Map<string, { roomCode: string; playerId: string }>();
   private readonly broadcaster: RoomBroadcaster;
+  private sandboxKillStyleIdx = 0;
 
   constructor(broadcaster: RoomBroadcaster) {
     this.broadcaster = broadcaster;
@@ -1230,28 +1232,33 @@ export class RoomManager {
   // Phase 3 & Phase 4 Action Façades
   // =========================================================================
 
-  actionQ(socketId: string): ActionAck {
+  actionQ(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
-    const res = useQ(ctx.room, ctx.player);
+    const res = useQ(ctx.room, ctx.player, targetId);
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
     return res;
   }
 
-  actionPrimary(socketId: string): ActionAck {
+  actionPrimary(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
-    const res = usePrimary(ctx.room, ctx.player, (r, p) => this.openCctvForPlayer(r, p, 'portable'));
+    const res = usePrimary(
+      ctx.room,
+      ctx.player,
+      (r, p) => this.openCctvForPlayer(r, p, 'portable'),
+      targetId
+    );
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
     return res;
   }
 
-  actionSecondary(socketId: string): ActionAck {
+  actionSecondary(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
-    const res = useSecondary(ctx.room, ctx.player);
+    const res = useSecondary(ctx.room, ctx.player, targetId);
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
     return res;
@@ -1730,18 +1737,30 @@ export class RoomManager {
         const bots = [...room.players.values()].filter(p => p.isBot);
         const attacker = bots.find(b => b.alive) ?? bots[0] ?? player;
         const isMisfire = cmd.cause === 'misfire';
+        const styles: readonly KillAnimationStyle[] = [
+          'blade_slash',
+          'wire_snare',
+          'shock_baton',
+          'visor_beam'
+        ];
+        const killStyle: KillAnimationStyle =
+          cmd.cause === 'takedown'
+            ? styles[this.sandboxKillStyleIdx++ % styles.length]
+            : 'shock_baton';
         this.broadcaster.emitFx(player.socketId, {
           kind: cmd.cause === 'takedown' ? 'takedown' : 'stun',
           x: player.x,
           y: player.y,
           fromX: player.x - 64,
           fromY: player.y,
+          attackerId: isMisfire ? player.id : attacker.id,
           victimId: player.id,
           victimName: player.name,
           victimBotId: player.botId,
           attackerName: isMisfire ? player.name : attacker.name,
           attackerBotId: isMisfire ? player.botId : attacker.botId,
-          cause: cmd.cause
+          cause: cmd.cause,
+          killStyle
         });
         return { ok: true };
       }

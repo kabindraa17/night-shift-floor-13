@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import {
   SERVER_TICK_HZ,
   SERVER_TICK_MS,
+  type ActionAck,
   type ClientToServerEvents,
   type ServerToClientEvents
 } from '@ns13/shared';
@@ -137,16 +138,29 @@ io.on('connection', socket => {
     ack?.(rooms.closeCctv(socket.id));
   });
 
-  socket.on('action:q', ack => {
-    ack?.(rooms.actionQ(socket.id));
+  const unwrapTargetArgs = (
+    payloadOrAck?: { targetId?: string } | ((res: ActionAck) => void),
+    maybeAck?: (res: ActionAck) => void
+  ): { targetId?: string; ack?: (res: ActionAck) => void } => {
+    if (typeof payloadOrAck === 'function') {
+      return { ack: payloadOrAck };
+    }
+    return { targetId: payloadOrAck?.targetId, ack: maybeAck };
+  };
+
+  socket.on('action:q', (payload, ack) => {
+    const parsed = unwrapTargetArgs(payload, ack);
+    parsed.ack?.(rooms.actionQ(socket.id, parsed.targetId));
   });
 
-  socket.on('action:primary', ack => {
-    ack?.(rooms.actionPrimary(socket.id));
+  socket.on('action:primary', (payload, ack) => {
+    const parsed = unwrapTargetArgs(payload, ack);
+    parsed.ack?.(rooms.actionPrimary(socket.id, parsed.targetId));
   });
 
-  socket.on('action:secondary', ack => {
-    ack?.(rooms.actionSecondary(socket.id));
+  socket.on('action:secondary', (payload, ack) => {
+    const parsed = unwrapTargetArgs(payload, ack);
+    parsed.ack?.(rooms.actionSecondary(socket.id, parsed.targetId));
   });
 
   socket.on('shaft:toggle', ack => {

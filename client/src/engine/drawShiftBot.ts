@@ -13,6 +13,9 @@ export interface DrawShiftBotOptions {
   shieldedForViewer?: boolean;
   hideNamePill?: boolean;
   alertActive?: boolean;
+  /** 0..1 normalized progress of a world-space killer/stunner strike swing animation. */
+  attackPoseT?: number;
+  attackAccent?: string;
 }
 
 function hashPhase(id: string): number {
@@ -406,7 +409,15 @@ function drawAccessory(ctx: CanvasRenderingContext2D, accessory: AccessoryKind, 
  * -> 8) Overhead name pill.
  */
 export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOptions): void {
-  const { player, timeSec, shieldedForViewer = false, hideNamePill = false, alertActive = false } = opts;
+  const {
+    player,
+    timeSec,
+    shieldedForViewer = false,
+    hideNamePill = false,
+    alertActive = false,
+    attackPoseT,
+    attackAccent = '#F43F5E'
+  } = opts;
   const effectiveBotId: ShiftBotId = player.disguisedAsBotId ?? player.botId;
   const effectiveName = player.disguisedName ?? player.name;
   const profile = SHIFT_BOT_MAP[effectiveBotId];
@@ -678,6 +689,29 @@ export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOp
     ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Killer / Stunner energy blade sweep pose during attackPoseT (0..1)
+    if (attackPoseT !== undefined && attackPoseT >= 0 && attackPoseT <= 1) {
+      const swingAng = player.aimAngle - 1.15 + attackPoseT * 2.3;
+      const alpha = Math.max(0, 1 - Math.max(0, attackPoseT - 0.55) / 0.45);
+      ctx.save();
+      ctx.rotate(swingAng);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = attackAccent;
+      ctx.shadowColor = attackAccent;
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.moveTo(14, -3);
+      ctx.lineTo(44, -6);
+      ctx.lineTo(52, 0);
+      ctx.lineTo(44, 5);
+      ctx.lineTo(14, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(16, -1.5, 30, 3);
+      ctx.restore();
+    }
   }
 
   ctx.restore();
@@ -726,19 +760,27 @@ export function drawDownedBot(
   x: number,
   y: number,
   botId: ShiftBotId,
-  timeSec = 0
+  timeSec = 0,
+  deathAnimT = 1,
+  knockAngle = -0.3
 ): void {
   const profile = SHIFT_BOT_MAP[botId];
+  const dt = Math.max(0, Math.min(1, deathAnimT));
+  const easeOut = 1 - Math.pow(1 - dt, 3);
+  const knockSlide = (1 - easeOut) * -22;
+  const hopY = dt < 1 ? -Math.sin(dt * Math.PI) * 18 : 0;
+  const tilt = easeOut * (Math.PI / 2 - 0.15);
+
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(x + Math.cos(knockAngle) * knockSlide, y + Math.sin(knockAngle) * knockSlide + hopY);
 
   // Dark floor shadow & oil/coolant puddle underneath
   ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
   ctx.beginPath();
-  ctx.ellipse(0, 6, 24, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 6 - hopY * 0.6, 24 * (0.7 + 0.3 * easeOut), 12 * (0.7 + 0.3 * easeOut), 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Scattered white office papers with crisp ink outlines
+  // Scattered white office papers with crisp ink outlines (burst outward during deathAnimT)
   ctx.fillStyle = '#E2E8F0';
   ctx.strokeStyle = '#334155';
   ctx.lineWidth = 1.2;
@@ -749,8 +791,8 @@ export function drawDownedBot(
   ];
   for (const p of papers) {
     ctx.save();
-    ctx.translate(p.px, p.py);
-    ctx.rotate(p.rot);
+    ctx.translate(p.px * easeOut, p.py * easeOut - Math.sin(dt * Math.PI) * 10);
+    ctx.rotate(p.rot + (1 - easeOut) * 1.6);
     ctx.fillRect(-5.5, -6.5, 11, 13);
     ctx.strokeRect(-5.5, -6.5, 11, 13);
     ctx.fillStyle = '#94A3B8';
@@ -761,7 +803,7 @@ export function drawDownedBot(
   }
 
   // Tipped-over chassis with bold cartoon outline
-  ctx.rotate(Math.PI / 2 - 0.15);
+  ctx.rotate(tilt);
   ctx.fillStyle = profile.chassisColor;
   ctx.strokeStyle = '#0B0F19';
   ctx.lineWidth = 3.6;
@@ -769,6 +811,17 @@ export function drawDownedBot(
   ctx.roundRect(-16, -15, 32, 30, 9);
   ctx.fill();
   ctx.stroke();
+
+  // Brief white impact hit-flash when freshly downed
+  if (dt < 0.24) {
+    ctx.save();
+    ctx.globalAlpha = (1 - dt / 0.24) * 0.78;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.roundRect(-17, -16, 34, 32, 10);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Crimson cracked X_X visor
   ctx.fillStyle = '#0B1220';

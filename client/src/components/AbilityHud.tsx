@@ -32,6 +32,7 @@ interface AbilityHudProps {
   cctvState: CctvPrivateState;
   interaction: InteractionTarget | null;
   reportAvailable: boolean;
+  qTargetAvailable: boolean;
   actions: GameActions;
   onInteractDown: () => void;
   onInteractUp: () => void;
@@ -70,12 +71,15 @@ function CircularGameButton({ btn }: { btn: CircleBtnSpec }) {
     <button
       type="button"
       disabled={btn.disabled}
-      onClick={btn.onClick}
+      onClick={e => {
+        e.currentTarget.blur();
+        btn.onClick?.();
+      }}
       onPointerDown={btn.onPointerDown}
       onPointerUp={btn.onPointerUp}
       onPointerLeave={btn.onPointerUp}
       onPointerCancel={btn.onPointerUp}
-      className={`group relative flex h-[74px] w-[74px] touch-none flex-col items-center justify-center rounded-full border-[3px] font-mono shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${btn.bgClass} ${
+      className={`group relative flex h-[78px] w-[78px] touch-none flex-col items-center justify-center rounded-full border-[3px] font-mono shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${btn.bgClass} ${
         btn.pulse && !btn.disabled ? 'animate-pulse ring-4 ring-white/25' : ''
       }`}
     >
@@ -129,6 +133,7 @@ export function AbilityHud({
   cctvState,
   interaction,
   reportAvailable,
+  qTargetAvailable,
   actions,
   onInteractDown,
   onInteractUp,
@@ -175,19 +180,24 @@ export function AbilityHud({
   if (privateState.alive) {
     if (roleCanTakedown(privateState.role)) {
       const cd = privateState.takedownCooldownSec ?? 0;
+      const ready = cd <= 0 && qTargetAvailable && !cctvState.active;
       buttons.push({
         id: 'q_kill',
         keyCap: 'Q',
         label: 'KILL',
         cooldownSec: cd,
         maxCooldownSec: 25,
-        disabled: cd > 0 || cctvState.active,
+        disabled: !ready,
+        pulse: ready,
         ringColor: '#FB7185',
-        bgClass: 'border-rose-400/80 bg-rose-950/90 text-rose-100 hover:bg-rose-900',
+        bgClass: ready
+          ? 'border-rose-300 bg-rose-600/95 text-white shadow-[0_0_28px_rgba(244,63,94,0.6)] hover:bg-rose-500'
+          : 'border-rose-500/45 bg-rose-950/80 text-rose-200',
         Icon: Skull,
-        onClick: actions.q
+        onClick: () => actions.q()
       });
     } else if (privateState.role === 'night_guard') {
+      const ready = privateState.stunShotAvailable && qTargetAvailable && !cctvState.active;
       buttons.push({
         id: 'q_stun',
         keyCap: 'Q',
@@ -195,11 +205,14 @@ export function AbilityHud({
         cooldownSec: 0,
         maxCooldownSec: 1,
         charges: privateState.stunShotAvailable ? 1 : 0,
-        disabled: !privateState.stunShotAvailable || cctvState.active,
+        disabled: !ready,
+        pulse: ready,
         ringColor: '#38BDF8',
-        bgClass: 'border-sky-400/80 bg-sky-950/90 text-sky-100 hover:bg-sky-900',
+        bgClass: ready
+          ? 'border-sky-300 bg-sky-500/95 text-slate-950 shadow-[0_0_26px_rgba(56,189,248,0.6)] hover:bg-sky-400'
+          : 'border-sky-500/45 bg-sky-950/80 text-sky-200',
         Icon: Crosshair,
-        onClick: actions.q
+        onClick: () => actions.q()
       });
     }
 
@@ -215,7 +228,7 @@ export function AbilityHud({
           ringColor: '#22D3EE',
           bgClass: 'border-cyan-400/80 bg-cyan-950/90 text-cyan-100 hover:bg-cyan-900',
           Icon: Search,
-          onClick: actions.primary
+          onClick: () => actions.primary()
         });
         buttons.push({
           id: 'g_audit',
@@ -231,7 +244,7 @@ export function AbilityHud({
           ringColor: '#FBBF24',
           bgClass: 'border-amber-400/80 bg-amber-950/90 text-amber-100 hover:bg-amber-900',
           Icon: UserCheck,
-          onClick: actions.secondary
+          onClick: () => actions.secondary()
         });
         break;
 
@@ -247,7 +260,7 @@ export function AbilityHud({
           ringColor: '#34D399',
           bgClass: 'border-emerald-400/80 bg-emerald-950/90 text-emerald-100 hover:bg-emerald-900',
           Icon: Shield,
-          onClick: actions.primary
+          onClick: () => actions.primary()
         });
         break;
 
@@ -262,7 +275,7 @@ export function AbilityHud({
           ringColor: '#22D3EE',
           bgClass: 'border-cyan-400/80 bg-cyan-950/90 text-cyan-100 hover:bg-cyan-900',
           Icon: Camera,
-          onClick: actions.primary
+          onClick: () => actions.primary()
         });
         break;
 
@@ -284,7 +297,7 @@ export function AbilityHud({
           ringColor: '#A78BFA',
           bgClass: 'border-violet-400/80 bg-violet-950/90 text-violet-100 hover:bg-violet-900',
           Icon: Eye,
-          onClick: actions.primary
+          onClick: () => actions.primary()
         });
         break;
 
@@ -303,7 +316,7 @@ export function AbilityHud({
           ringColor: '#A78BFA',
           bgClass: 'border-violet-400/80 bg-violet-950/90 text-violet-100 hover:bg-violet-900',
           Icon: Trash2,
-          onClick: actions.primary
+          onClick: () => actions.primary()
         });
         break;
 
@@ -319,7 +332,7 @@ export function AbilityHud({
           ringColor: '#FBBF24',
           bgClass: 'border-amber-400/80 bg-amber-950/90 text-amber-100 hover:bg-amber-900',
           Icon: Radio,
-          onClick: actions.primary
+          onClick: () => actions.primary()
         });
         break;
 
@@ -334,7 +347,7 @@ export function AbilityHud({
           ringColor: '#FBBF24',
           bgClass: 'border-amber-400/80 bg-amber-950/90 text-amber-100 hover:bg-amber-900',
           Icon: Sparkles,
-          onClick: actions.primary
+          onClick: () => actions.primary()
         });
         break;
 

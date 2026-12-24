@@ -41,9 +41,9 @@ export interface ClientToServerEvents {
   'cctv:open': (payload: { source: CctvSource }, ack?: (res: ActionAck) => void) => void;
   'cctv:switchCamera': (payload: { cameraId: string }, ack?: (res: ActionAck) => void) => void;
   'cctv:close': (ack?: (res: ActionAck) => void) => void;
-  'action:q': (ack?: (res: ActionAck) => void) => void;
-  'action:primary': (ack?: (res: ActionAck) => void) => void;
-  'action:secondary': (ack?: (res: ActionAck) => void) => void;
+  'action:q': (payload?: { targetId?: string }, ack?: (res: ActionAck) => void) => void;
+  'action:primary': (payload?: { targetId?: string }, ack?: (res: ActionAck) => void) => void;
+  'action:secondary': (payload?: { targetId?: string }, ack?: (res: ActionAck) => void) => void;
   'shaft:toggle': (ack?: (res: ActionAck) => void) => void;
   'shaft:move': (payload: { toShaftId: string }, ack?: (res: ActionAck) => void) => void;
   'task:start': (payload: { nodeId: string }, ack?: (res: ActionAck) => void) => void;

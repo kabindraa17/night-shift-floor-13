@@ -1,9 +1,9 @@
 import type { ActionAck, SabotageKind, SandboxCommand } from '@ns13/shared';
 
 export interface GameActions {
-  q: () => void;
-  primary: () => void;
-  secondary: () => void;
+  q: (targetId?: string) => void;
+  primary: (targetId?: string) => void;
+  secondary: (targetId?: string) => void;
   shaftToggle: () => void;
   shaftMove: (toShaftId: string) => void;
   taskStart: (nodeId: string) => Promise<ActionAck>;

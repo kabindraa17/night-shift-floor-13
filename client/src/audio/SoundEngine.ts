@@ -7,6 +7,11 @@ export type SfxName =
   | 'medic_clang'
   | 'takedown'
   | 'takedown_victim'
+  | 'kill_windup'
+  | 'kill_slash'
+  | 'kill_zap'
+  | 'kill_laser'
+  | 'kill_thud'
   | 'vent_open'
   | 'vent_move'
   | 'stun'
@@ -261,6 +266,32 @@ class SoundEngine {
         this.playNoise(0.22, 'bandpass', 2200, 480, 0.24, 0.04, dest);
         this.playTone(520, 110, 0.36, 'square', 0.14, 0.08, dest);
         this.playTone(92, 42, 0.85, 'sine', 0.24, 0.2, dest);
+        break;
+      case 'kill_windup':
+        this.playTone(210, 740, 0.28, 'sawtooth', 0.12, 0, dest);
+        this.playTone(620, 1380, 0.22, 'sine', 0.1, 0.04, dest);
+        this.playNoise(0.16, 'bandpass', 1800, 3200, 0.08, 0.04, dest);
+        break;
+      case 'kill_slash':
+        this.playNoise(0.14, 'highpass', 2600, 700, 0.28, 0, dest);
+        this.playTone(1550, 240, 0.16, 'sawtooth', 0.22, 0, dest);
+        this.playTone(145, 36, 0.32, 'triangle', 0.36, 0.02, dest);
+        this.playNoise(0.22, 'lowpass', 360, 65, 0.36, 0.03, dest);
+        break;
+      case 'kill_zap':
+        this.playTone(1120, 180, 0.26, 'square', 0.22, 0, dest);
+        this.playTone(660, 1420, 0.09, 'sawtooth', 0.18, 0.05, dest);
+        this.playNoise(0.24, 'bandpass', 2400, 820, 0.26, 0, dest);
+        this.playTone(110, 44, 0.26, 'sine', 0.28, 0.06, dest);
+        break;
+      case 'kill_laser':
+        this.playTone(920, 110, 0.38, 'sawtooth', 0.26, 0, dest);
+        this.playTone(460, 58, 0.42, 'square', 0.18, 0.02, dest);
+        this.playNoise(0.32, 'bandpass', 1600, 260, 0.28, 0.02, dest);
+        break;
+      case 'kill_thud':
+        this.playNoise(0.18, 'lowpass', 220, 52, 0.32, 0, dest);
+        this.playTone(118, 38, 0.22, 'sine', 0.34, 0, dest);
         break;
       case 'vent_open':
         this.playNoise(0.09, 'bandpass', 1500, 420, 0.22, 0, dest);
