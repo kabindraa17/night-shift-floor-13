@@ -538,6 +538,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       let bestDist: number = POWER_CONSTANTS.TAKEDOWN_RANGE;
       for (const other of room.players.values()) {
         if (other.id === bot.id || !other.alive || other.inShaftId) continue;
+        if (other.spawnProtectionSec > 0) continue;
         if (isAntag && other.faction === 'antagonist') continue;
         const d = Math.hypot(other.x - bot.x, other.y - bot.y);
         if (d <= bestDist) {

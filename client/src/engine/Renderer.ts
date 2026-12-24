@@ -1072,6 +1072,7 @@ export class GameRenderer {
               inShaft: false,
               shieldedForViewer: false,
               allyForViewer: false,
+              spawnProtected: false,
               isLocal: false
             },
             timeSec,

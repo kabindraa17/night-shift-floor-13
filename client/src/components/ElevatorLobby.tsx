@@ -174,6 +174,13 @@ export function ElevatorLobby({
                 <Eye className="h-3.5 w-3.5" />
                 {room.settings.visionStyle === 'hybrid_flashlight' ? 'Hybrid Flashlight' : 'Classic 360°'}
               </span>
+              <span className="hidden items-center gap-1 rounded-lg border border-night-border bg-night-bg px-2 py-1 font-mono text-[11px] font-bold text-slate-300 sm:inline-flex">
+                {room.settings.spawnMode === 'hybrid'
+                  ? 'Hybrid Spawns'
+                  : room.settings.spawnMode === 'scattered'
+                    ? 'Scattered'
+                    : 'Classic Hub'}
+              </span>
               {cctvState.deskCooldownSec > 0 && !cctvState.active && (
                 <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-1 font-mono text-[11px] font-bold text-amber-200">
                   <Camera className="h-3.5 w-3.5" />
@@ -426,6 +433,29 @@ export function ElevatorLobby({
                   </select>
                 </label>
               </div>
+
+              <label className="block">
+                <span className="text-[11px] text-slate-400">Spawn Mode</span>
+                <select
+                  disabled={!isHost || room.phase !== 'lobby'}
+                  value={room.settings.spawnMode}
+                  onChange={e =>
+                    onUpdateSettings({ spawnMode: e.target.value as HostSettings['spawnMode'] })
+                  }
+                  className="mt-1 w-full rounded-lg border border-night-border bg-night-bg px-2 py-1.5 font-semibold text-white disabled:opacity-60"
+                >
+                  <option value="hybrid">Hybrid (Hub R1 → Return After Meetings)</option>
+                  <option value="classic_hub">Classic Hub (Central Bell Ring)</option>
+                  <option value="scattered">Scattered (Random Safe Rooms)</option>
+                </select>
+                <p className="mt-1 text-[10.5px] text-slate-400">
+                  {room.settings.spawnMode === 'hybrid'
+                    ? 'Round 1 begins together at the hub; after meetings players return safely to their prior rooms (3s spawn shield).'
+                    : room.settings.spawnMode === 'scattered'
+                      ? 'All Shift-Bots scatter across safe rooms with anti-1v1 trap protection (3s spawn shield).'
+                      : 'Everyone starts together around the central bell ring every round (3s spawn shield).'}
+                </p>
+              </label>
 
               {/* Map Selector with Dynamic Recommendation & Chaos Banner */}
               <div>

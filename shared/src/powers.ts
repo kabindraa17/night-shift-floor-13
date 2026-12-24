@@ -3,6 +3,8 @@ import type { RoleId } from './types.js';
 export const POWER_CONSTANTS = {
   TAKEDOWN_RANGE: 80,
   INITIAL_COOLDOWN_SEC: 10,
+  SPAWN_PROTECTION_SEC: 3,
+  SCATTER_MIN_DIST: 250,
   STUN_RANGE: 220,
   SHIELD_RANGE: 120,
   AUDIT_RANGE: 130,

@@ -143,6 +143,8 @@ export interface ServerPlayer {
   lastFootprintAtSec: number;
   lastFootprintX: number;
   lastFootprintY: number;
+  spawnProtectionSec: number;
+  preMeetingPos: { x: number; y: number; roomId: string | null } | null;
   brain: BotBrain | null;
 }
 

@@ -50,6 +50,11 @@ import {
 } from './PowerEngine.js';
 import { assignRoles, assignTasks, buildSingleAssignedTask } from './RoleAssigner.js';
 import { clearSabotage, tickSabotage, triggerSabotage } from './SabotageEngine.js';
+import {
+  applySpawnsToPlayers,
+  resolveClassicHubSpawns,
+  resolveScatteredSpawns
+} from './SpawnResolver.js';
 import type {
   ManagedRoom,
   RoomBroadcaster,
@@ -147,7 +152,8 @@ export class RoomManager {
       disguisedName: null,
       inShaft: false,
       shieldedForViewer: false,
-      allyForViewer: false
+      allyForViewer: false,
+      spawnProtected: p.alive && p.spawnProtectionSec > 0
     };
   }
 
@@ -215,6 +221,7 @@ export class RoomManager {
           ) / 10
         : null,
       activeTaskNodeId: p.activeTask?.nodeId ?? null,
+      spawnProtectionSec: Math.round(p.spawnProtectionSec * 10) / 10,
       tasks: p.tasks.map(t => toAssignedTaskView(room, t)),
       intel: p.intel
     };
@@ -415,7 +422,8 @@ export class RoomManager {
         disguisedName: outDisguiseName,
         inShaft: isHiddenPhase && isSelf && Boolean(p.inShaftId),
         shieldedForViewer: isHiddenPhase && viewer.role === 'medic' && viewer.shieldTargetId === p.id,
-        allyForViewer: viewerIsFellowAntag
+        allyForViewer: viewerIsFellowAntag,
+        spawnProtected: isHiddenPhase && p.alive && p.spawnProtectionSec > 0
       });
     }
 
@@ -525,6 +533,8 @@ export class RoomManager {
       lastFootprintAtSec: 0,
       lastFootprintX: params.x,
       lastFootprintY: params.y,
+      spawnProtectionSec: 0,
+      preMeetingPos: null,
       brain: params.isBot ? createBotBrain(params.x, params.y) : null
     };
   }
@@ -814,9 +824,14 @@ export class RoomManager {
     if (room.phase !== 'lobby') return { ok: false, error: 'Settings can only be changed in the lobby.' };
 
     const s = room.settings;
+    const validSpawnMode =
+      patch.spawnMode === 'classic_hub' || patch.spawnMode === 'scattered' || patch.spawnMode === 'hybrid'
+        ? patch.spawnMode
+        : s.spawnMode;
     room.settings = {
       gameMode: patch.gameMode ?? s.gameMode,
       visionStyle: patch.visionStyle ?? s.visionStyle,
+      spawnMode: validSpawnMode,
       mapId: patch.mapId ?? s.mapId,
       autoFillBots: patch.autoFillBots ?? s.autoFillBots,
       takedownCooldownSec: clamp(patch.takedownCooldownSec ?? s.takedownCooldownSec, 15, 45),
@@ -906,11 +921,8 @@ export class RoomManager {
     const roleMap = assignRoles(playerIds, room.settings.gameMode);
     const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
 
-    let idx = 0;
-    for (const p of room.players.values()) {
-      const pt = this.getSpawnPoint(room, idx++);
-      p.x = pt.x;
-      p.y = pt.y;
+    const allPlayers = [...room.players.values()];
+    for (const p of allPlayers) {
       p.vx = 0;
       p.vy = 0;
       p.moveX = 0;
@@ -927,16 +939,21 @@ export class RoomManager {
       p.cctvDeskCooldownSec = 0;
       p.cctvPortableCooldownSec = 0;
       p.lastFootprintAtSec = 0;
-      p.lastFootprintX = pt.x;
-      p.lastFootprintY = pt.y;
+      p.preMeetingPos = null;
 
       p.role = roleMap.get(p.id) ?? 'employee';
       initRoleStateForMatch(p);
       p.tasks = taskMap.get(p.id) ?? [];
       if (p.isBot) {
-        p.brain = createBotBrain(pt.x, pt.y);
+        p.brain = createBotBrain(p.x, p.y);
       }
     }
+
+    const initialSpawns =
+      room.settings.spawnMode === 'scattered'
+        ? resolveScatteredSpawns(room.arena, allPlayers)
+        : resolveClassicHubSpawns(room.arena, allPlayers);
+    applySpawnsToPlayers(room, initialSpawns, true);
 
     this.broadcastState(room);
     this.emitMeetingToAll(room);
@@ -1008,6 +1025,8 @@ export class RoomManager {
       p.takedownCooldownSec = 0;
       p.primaryCooldownSec = 0;
       p.primaryCharges = null;
+      p.spawnProtectionSec = 0;
+      p.preMeetingPos = null;
       p.secondaryCooldownSec = 0;
       p.secondaryCharges = null;
       p.stunShotAvailable = false;
@@ -1336,6 +1355,7 @@ export class RoomManager {
       p.takedownCooldownSec = 0;
       p.primaryCooldownSec = 0;
       p.secondaryCooldownSec = 0;
+      p.spawnProtectionSec = 0;
       const fake = !ROLE_SPECS[role].countsTowardTaskBar;
       for (const t of p.tasks) {
         t.fake = fake;
@@ -1358,6 +1378,7 @@ export class RoomManager {
     p.takedownCooldownSec = 0;
     p.primaryCooldownSec = 0;
     p.secondaryCooldownSec = 0;
+    p.spawnProtectionSec = 0;
     p.cctvDeskCooldownSec = 0;
     p.cctvPortableCooldownSec = 0;
     p.privateDirty = true;
@@ -1495,6 +1516,13 @@ export class RoomManager {
           }
 
           if (room.phase === 'playing') {
+            if (p.spawnProtectionSec > 0) {
+              const prevCeil = Math.ceil(p.spawnProtectionSec);
+              p.spawnProtectionSec = Math.max(0, p.spawnProtectionSec - dtSec);
+              if (Math.ceil(p.spawnProtectionSec) !== prevCeil || p.spawnProtectionSec === 0) {
+                p.privateDirty = true;
+              }
+            }
             if (p.takedownCooldownSec > 0) {
               p.takedownCooldownSec = Math.max(0, p.takedownCooldownSec - dtSec);
             }

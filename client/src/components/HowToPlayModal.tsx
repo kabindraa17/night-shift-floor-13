@@ -285,6 +285,9 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                       <strong className="text-white">Watch the Red LED:</strong> Hallway cameras only blink red while someone is actively watching CCTV.
                     </span>
                   </li>
+                  <li>
+                    <strong className="text-white">Spawn Modes &amp; 3s Shield:</strong> Choose <em>Hybrid</em> (Hub Round 1, return to your prior room after meetings), <em>Scattered</em> (safe rooms with anti-1v1 trap protection), or <em>Classic Hub</em>. All spawns grant 3 seconds of takedown immunity.
+                  </li>
                 </ul>
               </div>
             </div>

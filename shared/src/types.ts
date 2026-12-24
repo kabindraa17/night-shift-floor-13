@@ -222,10 +222,12 @@ export interface ShiftBotProfile {
 
 export type GameModeOption = 'vanilla' | 'power';
 export type VisionStyleOption = 'hybrid_flashlight' | 'classic_360';
+export type SpawnModeOption = 'classic_hub' | 'scattered' | 'hybrid';
 
 export interface HostSettings {
   gameMode: GameModeOption;
   visionStyle: VisionStyleOption;
+  spawnMode: SpawnModeOption;
   mapId: MapId;
   autoFillBots: boolean;
   takedownCooldownSec: number;
@@ -240,6 +242,7 @@ export interface HostSettings {
 export const DEFAULT_HOST_SETTINGS: HostSettings = {
   gameMode: 'power',
   visionStyle: 'hybrid_flashlight',
+  spawnMode: 'hybrid',
   mapId: 'basement_b2',
   autoFillBots: true,
   takedownCooldownSec: 25,
@@ -274,6 +277,8 @@ export interface PlayerPublicState {
   inShaft: boolean;
   shieldedForViewer: boolean;
   allyForViewer: boolean;
+  /** True during the brief post-spawn protection window (visible to all players equally). */
+  spawnProtected: boolean;
 }
 
 export type SabotageKind = 'power' | 'meltdown' | 'lockdown';
@@ -390,6 +395,7 @@ export interface PlayerPrivateState {
   shaftLinks: string[];
   sabotageCooldownSec: number | null;
   activeTaskNodeId: string | null;
+  spawnProtectionSec: number;
   tasks: AssignedTaskView[];
   intel: IntelEntry[];
 }

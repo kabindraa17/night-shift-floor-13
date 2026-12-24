@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { Shield } from 'lucide-react';
 import {
   MEETING_CONSTANTS,
   ROLE_SPECS,
@@ -714,6 +715,13 @@ export function GameCanvas({
           />
 
           <TaskCompletedToast toast={taskToast} />
+
+          {localAlive && (privateState?.spawnProtectionSec ?? 0) > 0 && (
+            <div className="pointer-events-none fixed top-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-sky-400/60 bg-sky-950/90 px-3.5 py-1 font-mono text-[11px] font-black tracking-wider text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.35)]">
+              <Shield className="h-3.5 w-3.5 text-sky-300" />
+              SPAWN PROTECTION · {Math.ceil(privateState?.spawnProtectionSec ?? 0)}s
+            </div>
+          )}
         </>
       )}
 

@@ -186,6 +186,13 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
       return { ok: false, error: 'No valid target within takedown range.' };
     }
 
+    if (target.spawnProtectionSec > 0) {
+      return {
+        ok: false,
+        error: `Target has spawn protection (${Math.ceil(target.spawnProtectionSec)}s).`
+      };
+    }
+
     // Check Medic Badge Shield
     let shieldMedic: ServerPlayer | null = null;
     for (const p of room.players.values()) {
@@ -259,6 +266,13 @@ export function useQ(room: ManagedRoom, actor: ServerPlayer): ActionAck {
     const target = findNearestLivingOther(room, actor, POWER_CONSTANTS.STUN_RANGE);
     if (!target) {
       return { ok: false, error: 'No living target within stun range.' };
+    }
+
+    if (target.spawnProtectionSec > 0) {
+      return {
+        ok: false,
+        error: `Target has spawn protection (${Math.ceil(target.spawnProtectionSec)}s).`
+      };
     }
 
     actor.stunShotAvailable = false;

@@ -152,6 +152,17 @@ export class SnapshotInterpolator {
       const pB = newer?.playersById.get(latest.id);
 
       if (pA && pB && older && newer && newer.receivedAt > older.receivedAt) {
+        // Snap immediately on large server teleports (e.g. post-meeting scatter) so bots never slide across walls
+        if (Math.hypot(pB.x - pA.x, pB.y - pA.y) > 160) {
+          out.push({
+            ...latest,
+            x: pB.x,
+            y: pB.y,
+            aimAngle: pB.aimAngle,
+            isLocal: false
+          });
+          continue;
+        }
         const t = Math.max(0, Math.min(1, (renderTime - older.receivedAt) / (newer.receivedAt - older.receivedAt)));
         out.push({
           ...latest,

@@ -12,6 +12,13 @@ import {
 } from '@ns13/shared';
 import { chance } from './rng.js';
 import { clearSabotage } from './SabotageEngine.js';
+import {
+  applySpawnsToPlayers,
+  findRoomIdAt,
+  resolveClassicHubSpawns,
+  resolveHybridPostMeetingSpawns,
+  resolveScatteredSpawns
+} from './SpawnResolver.js';
 import type { ManagedRoom, ServerBody, ServerMeeting, ServerPlayer } from './serverTypes.js';
 
 function findRoomAt(room: ManagedRoom, x: number, y: number): { id: string; name: string } | null {
@@ -36,7 +43,7 @@ export function startMeeting(
   const spawns = room.arena.spawnPoints;
 
   for (const p of room.players.values()) {
-    // Exit shaft cleanly before teleporting to spawn ring
+    // Exit shaft cleanly before saving pre-meeting location & teleporting to hub ring
     if (p.inShaftId) {
       const sh = room.arena.shafts.find(s => s.id === p.inShaftId);
       if (sh) {
@@ -45,6 +52,17 @@ export function startMeeting(
       }
       p.inShaftId = null;
     }
+
+    if (p.alive) {
+      p.preMeetingPos = {
+        x: p.x,
+        y: p.y,
+        roomId: findRoomIdAt(room.arena, p.x, p.y)
+      };
+    } else {
+      p.preMeetingPos = null;
+    }
+    p.spawnProtectionSec = 0;
 
     // Close CCTV without cooldown
     if (p.watchingCctv) {
@@ -342,7 +360,18 @@ export function endMeeting(room: ManagedRoom): void {
   room.meeting = null;
   room.phase = 'playing';
 
+  const livingPlayers = [...room.players.values()].filter(p => p.alive);
+  const postSpawns =
+    room.settings.spawnMode === 'scattered'
+      ? resolveScatteredSpawns(room.arena, livingPlayers)
+      : room.settings.spawnMode === 'hybrid'
+        ? resolveHybridPostMeetingSpawns(room.arena, livingPlayers)
+        : resolveClassicHubSpawns(room.arena, livingPlayers);
+
+  applySpawnsToPlayers(room, postSpawns, true);
+
   for (const p of room.players.values()) {
+    p.preMeetingPos = null;
     if (roleCanTakedown(p.role)) {
       p.takedownCooldownSec = room.settings.takedownCooldownSec;
     }

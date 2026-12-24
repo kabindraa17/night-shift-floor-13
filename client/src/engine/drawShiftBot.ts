@@ -509,6 +509,21 @@ export function drawShiftBot(ctx: CanvasRenderingContext2D, opts: DrawShiftBotOp
     ctx.stroke();
   }
 
+  // Optional Spawn Protection translucent sky-blue shimmer aura (visible to all players)
+  if (player.spawnProtected && !isGhost) {
+    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 8);
+    ctx.save();
+    ctx.strokeStyle = `rgba(56, 189, 248, ${(0.5 + pulse * 0.4).toFixed(2)})`;
+    ctx.fillStyle = `rgba(56, 189, 248, ${(0.08 + pulse * 0.08).toFixed(2)})`;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.roundRect(-24, -26, 48, 46, 15);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Optional Medic Shield emerald rim pulse (visible only to Medic)
   if (shieldedForViewer && !isGhost) {
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 5);
