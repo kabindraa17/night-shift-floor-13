@@ -6,9 +6,9 @@ import {
   type ArenaBlueprint,
   type CctvPrivateState,
   type DownedBody,
+  type EmoteId,
   type Footprint,
   type FxEvent,
-  type MapProp,
   type PlayerPrivateState,
   type RoomPhase,
   type SabotageNode,
@@ -21,8 +21,12 @@ import {
 } from '@ns13/shared';
 import type { RenderedPlayer } from './Interpolator';
 import type { InteractionTarget } from './interactions';
-import { LightingEngine } from './Lighting';
+import { LightingEngine, isInVision, type LightingParams } from './Lighting';
+import { keyFor } from '../settings/settings';
 import { StaticMapBaker } from './StaticMapBaker';
+import { HAUNT_MS, drawEmoteBubble, drawHaunt } from './art/effects';
+import { THEME_PALETTES, rgba } from './art/palette';
+import { drawProp } from './art/props';
 import { drawDownedBot, drawShiftBot } from './drawShiftBot';
 
 export const WORLD_ZOOM = 1.32;
@@ -224,416 +228,6 @@ function drawSabotageStation(
   ctx.restore();
 }
 
-function drawProp(ctx: CanvasRenderingContext2D, prop: MapProp, timeSec: number): void {
-  ctx.save();
-
-  // Floor decals (rug, cables, helipad_pad) have no drop shadow
-  const isFlatDecal = prop.kind === 'rug' || prop.kind === 'cables' || prop.kind === 'helipad_pad';
-  if (!isFlatDecal) {
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.5)';
-    ctx.beginPath();
-    ctx.roundRect(prop.x + 4, prop.y + 8, prop.width, prop.height, 9);
-    ctx.fill();
-  }
-
-  switch (prop.kind) {
-    case 'rug': {
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 18);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.22)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      ctx.roundRect(prop.x + 10, prop.y + 10, prop.width - 20, prop.height - 20, 12);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      break;
-    }
-    case 'cables': {
-      const colors = ['#06B6D4', '#F59E0B', '#F43F5E'];
-      colors.forEach((hex, idx) => {
-        const yOff = prop.y + 6 + idx * 7;
-        ctx.strokeStyle = hex;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(prop.x, yOff);
-        ctx.bezierCurveTo(
-          prop.x + prop.width * 0.35,
-          yOff + (idx - 1) * 5,
-          prop.x + prop.width * 0.65,
-          yOff - (idx - 1) * 5,
-          prop.x + prop.width,
-          yOff
-        );
-        ctx.stroke();
-      });
-      // Floor cable clamps
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(prop.x + prop.width * 0.25, prop.y + 2, 10, prop.height - 4);
-      ctx.fillRect(prop.x + prop.width * 0.72, prop.y + 2, 10, prop.height - 4);
-      break;
-    }
-    case 'helipad_pad': {
-      const cx = prop.x + prop.width / 2;
-      const cy = prop.y + prop.height / 2;
-      const r = Math.min(prop.width, prop.height) * 0.44;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([12, 10]);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r - 14, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      // Giant painted H
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
-      ctx.font = '900 72px ui-monospace, SFMono-Regular, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('H', cx, cy + 4);
-      break;
-    }
-    case 'conference_table': {
-      const cx = prop.x + prop.width / 2;
-      const cy = prop.y + prop.height / 2;
-      // Surrounding office chairs
-      const chairOffsets = [
-        { dx: -prop.width * 0.36, dy: -prop.height * 0.52 },
-        { dx: prop.width * 0.36, dy: -prop.height * 0.52 },
-        { dx: -prop.width * 0.36, dy: prop.height * 0.52 },
-        { dx: prop.width * 0.36, dy: prop.height * 0.52 }
-      ];
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 2;
-      for (const ch of chairOffsets) {
-        ctx.beginPath();
-        ctx.arc(cx + ch.dx, cy + ch.dy, 10, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      // Executive oval mahogany/slate tabletop
-      ctx.fillStyle = '#293548';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, prop.width / 2, prop.height / 2, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, prop.width / 2 - 9, prop.height / 2 - 9, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      break;
-    }
-    case 'cryo_pod': {
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 12);
-      ctx.fill();
-      ctx.stroke();
-      const glow = 0.65 + 0.3 * Math.sin(timeSec * 3.2);
-      ctx.fillStyle = `rgba(34, 211, 238, ${glow.toFixed(2)})`;
-      ctx.shadowColor = '#22D3EE';
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.roundRect(prop.x + 8, prop.y + 12, prop.width - 16, prop.height - 24, 8);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
-      ctx.fillRect(prop.x + 12, prop.y + 18, 5, prop.height - 36);
-      break;
-    }
-    case 'greenhouse_bed': {
-      ctx.fillStyle = '#3F2E21';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#14532D';
-      ctx.fillRect(prop.x + 6, prop.y + 6, prop.width - 12, prop.height - 12);
-      const bushes = Math.max(3, Math.floor(prop.width / 32));
-      for (let i = 0; i < bushes; i++) {
-        const bx = prop.x + 18 + i * ((prop.width - 36) / Math.max(1, bushes - 1));
-        const by = prop.y + prop.height / 2;
-        ctx.fillStyle = '#10B981';
-        ctx.beginPath();
-        ctx.arc(bx, by, 13, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#34D399';
-        ctx.beginPath();
-        ctx.arc(bx - 3, by - 3, 7, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      break;
-    }
-    case 'lockers': {
-      ctx.fillStyle = '#334155';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 6);
-      ctx.fill();
-      ctx.stroke();
-      const horizontal = prop.width > prop.height;
-      const bays = horizontal ? Math.max(2, Math.floor(prop.width / 28)) : Math.max(2, Math.floor(prop.height / 28));
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 2;
-      for (let i = 1; i < bays; i++) {
-        ctx.beginPath();
-        if (horizontal) {
-          const lx = prop.x + (prop.width * i) / bays;
-          ctx.moveTo(lx, prop.y + 3);
-          ctx.lineTo(lx, prop.y + prop.height - 3);
-        } else {
-          const ly = prop.y + (prop.height * i) / bays;
-          ctx.moveTo(prop.x + 3, ly);
-          ctx.lineTo(prop.x + prop.width - 3, ly);
-        }
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#38BDF8';
-      ctx.fillRect(prop.x + 6, prop.y + 6, 8, 4);
-      break;
-    }
-    case 'vending': {
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 7);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#0EA5E9';
-      ctx.fillRect(prop.x + 7, prop.y + 7, prop.width - 22, prop.height - 14);
-      ctx.fillStyle = '#F43F5E';
-      ctx.fillRect(prop.x + 10, prop.y + 11, prop.width - 28, 5);
-      ctx.fillStyle = '#FACC15';
-      ctx.fillRect(prop.x + 10, prop.y + 20, prop.width - 28, 5);
-      ctx.fillStyle = '#10B981';
-      ctx.fillRect(prop.x + 10, prop.y + 29, prop.width - 28, 5);
-      break;
-    }
-    case 'filing_cabinet': {
-      ctx.fillStyle = '#475569';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#1E293B';
-      ctx.fillRect(prop.x + 6, prop.y + 8, prop.width - 12, prop.height - 16);
-      ctx.fillStyle = '#F59E0B';
-      ctx.fillRect(prop.x + prop.width / 2 - 5, prop.y + 16, 10, 4);
-      ctx.fillRect(prop.x + prop.width / 2 - 5, prop.y + prop.height - 20, 10, 4);
-      break;
-    }
-    case 'solar_panel': {
-      ctx.fillStyle = '#0F172A';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#1D4ED8';
-      ctx.fillRect(prop.x + 5, prop.y + 5, prop.width - 10, prop.height - 10);
-      ctx.strokeStyle = 'rgba(147, 197, 253, 0.5)';
-      ctx.lineWidth = 1.5;
-      for (let gx = prop.x + 22; gx < prop.x + prop.width - 8; gx += 20) {
-        ctx.beginPath();
-        ctx.moveTo(gx, prop.y + 5);
-        ctx.lineTo(gx, prop.y + prop.height - 5);
-        ctx.stroke();
-      }
-      break;
-    }
-    case 'bell': {
-      const cx = prop.x + prop.width / 2;
-      const cy = prop.y + prop.height / 2;
-      // Conference pedestal base
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, prop.width / 2 + 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Brushed metal inner ring
-      ctx.strokeStyle = '#64748B';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, prop.width / 2 - 4, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Glowing red emergency dome button
-      ctx.fillStyle = '#EF4444';
-      ctx.shadowColor = 'rgba(239, 68, 68, 0.55)';
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.arc(cx, cy - 2, 16, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-
-      // Glass dome highlight
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-      ctx.beginPath();
-      ctx.arc(cx - 5, cy - 7, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case 'cctv_desk': {
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 8);
-      ctx.fill();
-      ctx.stroke();
-
-      // Top bezel
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(prop.x + 5, prop.y + 5, prop.width - 10, 8);
-
-      // Glowing cyan dual monitors
-      const pulse = 0.72 + 0.28 * Math.sin(timeSec * 3);
-      ctx.fillStyle = `rgba(6, 182, 212, ${pulse.toFixed(2)})`;
-      ctx.shadowColor = '#06B6D4';
-      ctx.shadowBlur = 10;
-      ctx.fillRect(prop.x + 10, prop.y + 16, 25, 19);
-      ctx.fillRect(prop.x + prop.width - 35, prop.y + 16, 25, 19);
-      ctx.shadowBlur = 0;
-
-      // Keyboard deck
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(prop.x + 14, prop.y + 48, prop.width - 28, 14);
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(prop.x + 18, prop.y + 52, prop.width - 36, 6);
-      break;
-    }
-    case 'server_rack': {
-      ctx.fillStyle = '#0F172A';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Front metallic vent grille
-      ctx.fillStyle = '#1E293B';
-      ctx.fillRect(prop.x + 6, prop.y + 6, prop.width - 12, prop.height - 12);
-
-      for (let i = 0; i < 4; i++) {
-        const blink = Math.sin(timeSec * 5 + i * 1.7) > 0;
-        ctx.fillStyle = blink ? '#10B981' : '#065F46';
-        ctx.fillRect(prop.x + 11 + i * 19, prop.y + 12, 9, 5);
-        ctx.fillStyle = i % 2 === 0 ? '#38BDF8' : '#0284C7';
-        ctx.fillRect(prop.x + 11 + i * 19, prop.y + 22, 9, 4);
-      }
-      break;
-    }
-    case 'crate':
-      ctx.fillStyle = '#45322E';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(prop.x + 7, prop.y + 7, prop.width - 14, prop.height - 14);
-      ctx.beginPath();
-      ctx.moveTo(prop.x + 7, prop.y + 7);
-      ctx.lineTo(prop.x + prop.width - 7, prop.y + prop.height - 7);
-      ctx.stroke();
-      break;
-    case 'plant': {
-      const cx = prop.x + prop.width / 2;
-      const cy = prop.y + prop.height / 2;
-      ctx.fillStyle = '#475569';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#059669';
-      ctx.beginPath();
-      ctx.arc(cx - 6, cy - 5, 8, 0, Math.PI * 2);
-      ctx.arc(cx + 7, cy - 3, 8, 0, Math.PI * 2);
-      ctx.arc(cx, cy + 6, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#34D399';
-      ctx.beginPath();
-      ctx.arc(cx - 2, cy - 2, 5, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-    case 'console':
-      ctx.fillStyle = '#1E293B';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 6);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#F59E0B';
-      ctx.fillRect(prop.x + 10, prop.y + 12, prop.width - 20, 14);
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(prop.x + 10, prop.y + 34, prop.width - 20, prop.height - 46);
-      ctx.fillStyle = '#22D3EE';
-      ctx.fillRect(prop.x + 14, prop.y + 39, prop.width - 28, 6);
-      break;
-    case 'desk':
-    case 'table':
-    default:
-      ctx.fillStyle = '#243044';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(prop.x, prop.y, prop.width, prop.height, 9);
-      ctx.fill();
-      ctx.stroke();
-      // Tabletop inner surface sheen
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
-      ctx.beginPath();
-      ctx.roundRect(prop.x + 7, prop.y + 7, prop.width - 14, prop.height - 14, 5);
-      ctx.fill();
-      // Subtle laptop/tablet prop on desks
-      if (prop.kind === 'desk') {
-        ctx.fillStyle = '#0F172A';
-        ctx.fillRect(prop.x + 18, prop.y + 12, 26, 18);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
-        ctx.fillRect(prop.x + 21, prop.y + 15, 20, 11);
-      }
-      break;
-  }
-  ctx.restore();
-}
-
 function drawCompassArrow(
   ctx: CanvasRenderingContext2D,
   ox: number,
@@ -735,6 +329,9 @@ export class GameRenderer {
   private readonly lastDustByPlayer = new Map<string, number>();
   private readonly bodyBornMs = new Map<string, { bornMs: number; knockAngle: number }>();
   private readonly worldSparks: WorldSpark[] = [];
+  private readonly emoteStarts = new Map<string, { emote: EmoteId; startedAtMs: number }>();
+  /** Kept here because a haunt outlasts the caller's one-second FX list. */
+  private haunts: ActiveFx[] = [];
 
   render(input: RenderFrameInput): void {
     const {
@@ -845,8 +442,14 @@ export class GameRenderer {
       }
     }
 
-    ctx.fillStyle = '#050810';
+    ctx.fillStyle = THEME_PALETTES[arena.theme].void;
     ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+    // World rect on screen, padded for shadows, glows and labels
+    const halfViewW = viewWidth / 2 / zoom + 60;
+    const halfViewH = viewHeight / 2 / zoom + 60;
+    const onScreen = (x: number, y: number, w = 0, h = 0): boolean =>
+      x + w > camX - halfViewW && x < camX + halfViewW && y + h > camY - halfViewH && y < camY + halfViewH;
 
     const nextTaskNodeIds = new Set<string>();
     if (privateState) {
@@ -914,6 +517,7 @@ export class GameRenderer {
 
     // Animated Service Shaft floor grilles (hinged lid swings open on vent_enter / vent_exit)
     for (const shaft of arena.shafts) {
+      if (!onScreen(shaft.x, shaft.y)) continue;
       const isOccupiedBySelf = privateState?.inShaftId === shaft.id;
 
       // Compute smooth hinged-lid open amount (0 = closed, 1 = wide open)
@@ -1021,17 +625,19 @@ export class GameRenderer {
 
     // Low floor props (!tall)
     for (const prop of arena.props) {
-      if (!prop.tall) drawProp(ctx, prop, timeSec);
+      if (!prop.tall && onScreen(prop.x, prop.y, prop.width, prop.height)) drawProp(ctx, prop, timeSec);
     }
 
     // Diegetic Task Stations
     for (const node of arena.taskNodes) {
+      if (!onScreen(node.x, node.y)) continue;
       drawTaskStation(ctx, node, nextTaskNodeIds.has(node.id), timeSec);
     }
 
     // Diegetic Sabotage Stations
     const sabKind = world.sabotage.kind;
     for (const node of arena.sabotageNodes) {
+      if (!onScreen(node.x, node.y)) continue;
       const active =
         (sabKind === 'power' && node.kind === 'power') ||
         (sabKind === 'meltdown' && (node.kind === 'meltdown_a' || node.kind === 'meltdown_b'));
@@ -1135,7 +741,7 @@ export class GameRenderer {
     const ySorted: RenderItem[] = [];
 
     for (const prop of arena.props) {
-      if (prop.tall) {
+      if (prop.tall && onScreen(prop.x, prop.y, prop.width, prop.height)) {
         ySorted.push({
           sortY: prop.y + prop.height,
           draw: () => drawProp(ctx, prop, timeSec)
@@ -1223,7 +829,8 @@ export class GameRenderer {
     // World-space FX bursts (vent dive-in, lunge dash trails, energy slashes, shockwaves)
     for (const item of fxList) {
       const age = nowMs - item.startedAtMs;
-      if (age < 0 || age > 900 || item.fx.kind === 'glitch' || item.fx.kind === 'vent_move') continue;
+      if (age < 0 || age > 900) continue;
+      if (item.fx.kind === 'glitch' || item.fx.kind === 'vent_move' || item.fx.kind === 'haunt') continue;
 
       // 1) Animated Shift-Bot diving into open vent grate (vent_enter)
       if (item.fx.kind === 'vent_enter') {
@@ -1257,6 +864,7 @@ export class GameRenderer {
               shieldedForViewer: false,
               allyForViewer: false,
               spawnProtected: false,
+              emote: null,
               isLocal: false
             },
             timeSec,
@@ -1382,6 +990,7 @@ export class GameRenderer {
     // =========================================================================
     // LAYER 3: Offscreen Darkness Mask + Volumetric Beam (Skipped for Ghosts)
     // =========================================================================
+    let vision: LightingParams | null = null;
     if (phase === 'playing' && localPlayer && localPlayer.alive) {
       const watchedCam =
         cctvState.active && cctvState.activeCameraId
@@ -1410,7 +1019,7 @@ export class GameRenderer {
         ? beamScale(localRoomDark && !powerOutage, privateState?.batteryPct ?? 100)
         : 1;
 
-      this.lighting.renderDarknessMask(ctx, {
+      vision = {
         viewWidth,
         viewHeight,
         cameraX: camX,
@@ -1426,7 +1035,8 @@ export class GameRenderer {
         visionScale,
         cctvRadius: watchedCam ? watchedCam.viewRadius : undefined,
         blackoutStatic: Boolean(watchedCam && (powerOutage || cctvState.blackoutStatic))
-      });
+      };
+      this.lighting.renderDarknessMask(ctx, vision);
 
       if (watchedCam && (powerOutage || cctvState.blackoutStatic)) {
         ctx.save();
@@ -1448,18 +1058,18 @@ export class GameRenderer {
     ctx.scale(zoom, zoom);
     ctx.translate(-camX, -camY);
 
-    // Subtle readable room labels
-    ctx.font = '800 11px ui-monospace, SFMono-Regular, monospace';
+    // Subtle readable room labels, tinted with each room's signage color
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
     for (const room of arena.rooms) {
+      if (!onScreen(room.x, room.y, room.width, room.height)) continue;
       const lightsOut = world.clock?.darkRoomIds.includes(room.id) ?? false;
-      ctx.fillStyle = lightsOut ? 'rgba(251, 113, 133, 0.5)' : 'rgba(226, 232, 240, 0.42)';
-      ctx.fillText(
-        lightsOut ? `${room.name.toUpperCase()} · LIGHTS OUT` : room.name.toUpperCase(),
-        room.x + room.width / 2,
-        room.y + 24
-      );
+      const corridor = room.kind === 'corridor';
+      const name = room.name.toUpperCase();
+      ctx.font = `800 ${corridor ? 9 : 11}px ui-monospace, SFMono-Regular, monospace`;
+      ctx.fillStyle = lightsOut
+        ? 'rgba(251, 113, 133, 0.6)'
+        : rgba(room.accent ?? THEME_PALETTES[arena.theme].accent, corridor ? 0.45 : 0.62);
+      ctx.fillText(lightsOut ? `${name} · LIGHTS OUT` : name, room.x + room.width / 2, room.y + 36, room.width - 24);
     }
 
     // Physical CCTV Camera domes + blinking red LED ONLY while someone watches
@@ -1490,6 +1100,30 @@ export class GameRenderer {
       }
       ctx.restore();
     }
+
+    // Emote bubbles sit above the darkness, so only players the viewer can actually see get one
+    const emoting = new Set<string>();
+    for (const p of players) {
+      if (!p.emote || p.inShaft) continue;
+      emoting.add(p.id);
+      let started = this.emoteStarts.get(p.id);
+      if (!started || started.emote !== p.emote) {
+        started = { emote: p.emote, startedAtMs: nowMs };
+        this.emoteStarts.set(p.id, started);
+      }
+      const ownBubble = p.id === localPlayer?.id && !cctvState.active;
+      if (vision && !ownBubble && !isInVision(vision, p.x, p.y)) continue;
+      drawEmoteBubble(ctx, p.x, p.y, p.emote, nowMs - started.startedAtMs);
+    }
+    for (const id of this.emoteStarts.keys()) {
+      if (!emoting.has(id)) this.emoteStarts.delete(id);
+    }
+
+    for (const item of fxList) {
+      if (item.fx.kind === 'haunt' && !this.haunts.includes(item)) this.haunts.push(item);
+    }
+    this.haunts = this.haunts.filter(item => nowMs - item.startedAtMs < HAUNT_MS);
+    for (const item of this.haunts) drawHaunt(ctx, item.fx.x, item.fx.y, nowMs - item.startedAtMs);
 
     // Orbiting Among Us–style Directional Compass Arrows around local player!
     if (phase === 'playing' && localPlayer && !cctvState.active && !privateState?.inShaftId) {
@@ -1581,7 +1215,7 @@ export class GameRenderer {
         }
       }
       if (nearestBody) {
-        const text = '[R] REPORT';
+        const text = `[${keyFor('report')}] REPORT`;
         ctx.font = '800 11px ui-monospace, SFMono-Regular, monospace';
         const w = ctx.measureText(text).width + 20;
         const px = nearestBody.x;
@@ -1598,7 +1232,7 @@ export class GameRenderer {
     // Floating TAP / [Q] KILL badge directly over targeted enemy in range!
     if (phase === 'playing' && qTarget && !cctvState.active) {
       const isGuard = privateState?.role === 'night_guard';
-      const tag = isGuard ? 'TAP / [Q] STUN' : 'TAP / [Q] KILL';
+      const tag = `TAP / [${keyFor('takedown')}] ${isGuard ? 'STUN' : 'KILL'}`;
       ctx.save();
       ctx.font = '900 10.5px ui-monospace, SFMono-Regular, monospace';
       const w = ctx.measureText(tag).width + 16;

@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { TASK_DEFS, type ActionAck, type AssignedTaskView } from '@ns13/shared';
 import { X } from 'lucide-react';
+import { keyLabel, moveKeysLabel } from '../../settings/bindings';
+import { useSettings } from '../../settings/settings';
 import { DragToTarget } from './DragToTarget';
+import { OrderedTap } from './OrderedTap';
+import { PatternPad } from './PatternPad';
 import { TimingHoldBar } from './TimingHoldBar';
 import { TwoStageProgress } from './TwoStageProgress';
+import { WaveTuner } from './WaveTuner';
 
 interface TaskModalProps {
   task: AssignedTaskView | null;
@@ -13,11 +18,14 @@ interface TaskModalProps {
 }
 
 export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps) {
+  const { bindings } = useSettings();
   const startedAtRef = useRef<number>(Date.now());
   const submitTimerRef = useRef<number | null>(null);
   const cancelledRef = useRef<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Bumped when the server rejects a finished mini-game, to remount it for another try. */
+  const [attempt, setAttempt] = useState(0);
 
   const clearSubmitTimer = () => {
     if (submitTimerRef.current !== null) {
@@ -50,6 +58,8 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
   const def = TASK_DEFS[task.taskType];
   const stepLabel = def.stepLabels[task.stepIndex] ?? def.name;
 
+  const gameKey = `${nodeId}:${task.stepIndex}:${attempt}`;
+
   const handlePrimitiveDone = (pin?: string) => {
     if (submitting || cancelledRef.current) return;
     setSubmitting(true);
@@ -69,6 +79,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
         if (!res.ok) {
           setSubmitting(false);
           setError(res.error ?? 'Verification failed.');
+          setAttempt(n => n + 1);
         }
       });
     }, minWaitMs);
@@ -120,7 +131,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
         <div className="mt-4">
           {def.primitive === 'drag_to_target' && (
             <DragToTarget
-              key={`${nodeId}:${task.stepIndex}`}
+              key={gameKey}
               variant={def.variant}
               taskType={task.taskType}
               onComplete={() => handlePrimitiveDone()}
@@ -128,7 +139,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           )}
           {def.primitive === 'timing_hold' && (
             <TimingHoldBar
-              key={`${nodeId}:${task.stepIndex}`}
+              key={gameKey}
               variant={def.variant}
               taskType={task.taskType}
               minStepSec={def.minStepSec}
@@ -137,7 +148,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           )}
           {def.primitive === 'two_stage' && (
             <TwoStageProgress
-              key={`${nodeId}:${task.stepIndex}`}
+              key={gameKey}
               variant={def.variant}
               taskType={task.taskType}
               stepIndex={task.stepIndex}
@@ -146,6 +157,9 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
               onComplete={pin => handlePrimitiveDone(pin)}
             />
           )}
+          {def.primitive === 'pattern' && <PatternPad key={gameKey} onComplete={() => handlePrimitiveDone()} />}
+          {def.primitive === 'ordered_tap' && <OrderedTap key={gameKey} onComplete={() => handlePrimitiveDone()} />}
+          {def.primitive === 'tune' && <WaveTuner key={gameKey} onComplete={() => handlePrimitiveDone()} />}
         </div>
 
         {error && (
@@ -161,7 +175,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
 
         <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-2.5">
           <span className="font-mono text-[10px] text-slate-500">
-            Press E, Esc, WASD, or click outside to leave
+            Press {keyLabel(bindings.interact)}, Esc, {moveKeysLabel(bindings)}, or click outside to leave
           </span>
           <button
             type="button"

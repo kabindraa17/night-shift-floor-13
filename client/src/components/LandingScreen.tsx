@@ -1,8 +1,11 @@
-import { ArrowRight, BookOpen, Building2, FlaskConical, PlusCircle, Wifi, WifiOff } from 'lucide-react';
-import { useState } from 'react';
-import { SHIFT_BOTS, SHIFT_BOT_MAP, type ShiftBotId } from '@ns13/shared';
+import { ArrowRight, BookOpen, Building2, FlaskConical, IdCard, PlusCircle, Settings, Wifi, WifiOff } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { MAP_CATALOG, ROLE_SPECS, TASK_DEFS, SHIFT_BOTS, SHIFT_BOT_MAP, type PublicRoomInfo, type ShiftBotId } from '@ns13/shared';
 import { BotAvatar } from './BotAvatar';
 import { HowToPlayModal } from './HowToPlayModal';
+import { ProfileModal } from './ProfileModal';
+import { PublicRooms } from './PublicRooms';
+import { SettingsModal } from './SettingsModal';
 
 interface LandingScreenProps {
   connected: boolean;
@@ -12,6 +15,7 @@ interface LandingScreenProps {
   onCreateRoom: (name: string, botId: ShiftBotId) => void;
   onJoinRoom: (code: string, name: string, botId: ShiftBotId) => void;
   onQuickSandbox: (name: string, botId: ShiftBotId) => void;
+  onListPublic: () => Promise<PublicRoomInfo[] | null>;
 }
 
 function loadSavedName(): string {
@@ -39,12 +43,14 @@ export function LandingScreen({
   busy,
   onCreateRoom,
   onJoinRoom,
-  onQuickSandbox
+  onQuickSandbox,
+  onListPublic
 }: LandingScreenProps) {
   const [name, setName] = useState<string>(loadSavedName);
   const [roomCode, setRoomCode] = useState(initialRoomCode);
   const [selectedBot, setSelectedBot] = useState<ShiftBotId>(loadSavedColor);
-  const [guideOpen, setGuideOpen] = useState(false);
+  const [dialog, setDialog] = useState<'guide' | 'settings' | 'profile' | null>(null);
+  const closeDialog = useCallback(() => setDialog(null), []);
 
   const trimmedName = name.trim();
   const activeColor = SHIFT_BOT_MAP[selectedBot];
@@ -61,7 +67,7 @@ export function LandingScreen({
   return (
     <div className="flex min-h-dvh w-full items-center justify-center bg-[radial-gradient(circle_at_50%_0%,#16233b_0%,#0B0F19_60%)] p-4">
       <div className="w-full max-w-lg rounded-2xl border border-night-border bg-night-panel/95 p-6 shadow-2xl">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 font-mono text-xs font-bold text-cyan-300">
             <Building2 className="h-3.5 w-3.5" />
             FLOOR 13 · 6–12 PLAYERS
@@ -69,11 +75,29 @@ export function LandingScreen({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setGuideOpen(true)}
+              onClick={() => setDialog('guide')}
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-night-bg px-2.5 py-1 font-mono text-[11px] font-bold text-slate-200 transition hover:border-cyan-400 hover:text-cyan-200"
             >
               <BookOpen className="h-3.5 w-3.5 text-cyan-300" />
               How to Play
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialog('profile')}
+              title="Staff Record & Achievements"
+              aria-label="Staff Record & Achievements"
+              className="rounded-full border border-slate-700 bg-night-bg p-1.5 text-amber-300 transition hover:border-cyan-400"
+            >
+              <IdCard className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDialog('settings')}
+              title="Settings"
+              aria-label="Settings"
+              className="rounded-full border border-slate-700 bg-night-bg p-1.5 text-slate-200 transition hover:border-cyan-400"
+            >
+              <Settings className="h-3.5 w-3.5" />
             </button>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${
@@ -213,6 +237,17 @@ export function LandingScreen({
             </form>
           </div>
 
+          <PublicRooms
+            connected={connected}
+            canJoin={trimmedName.length > 0}
+            busy={busy}
+            onList={onListPublic}
+            onJoin={code => {
+              persistChoice(trimmedName, selectedBot);
+              onJoinRoom(code, trimmedName, selectedBot);
+            }}
+          />
+
           <button
             type="button"
             disabled={!connected || busy}
@@ -228,13 +263,15 @@ export function LandingScreen({
               TESTER SANDBOX (1-CLICK)
             </span>
             <span className="font-mono text-[10px] font-semibold text-amber-300/80">
-              All 11 Roles · All 14 Tasks · Dummies · Maps
+              All {Object.keys(ROLE_SPECS).length} Roles · All {Object.keys(TASK_DEFS).length} Tasks · Dummies · {MAP_CATALOG.length} Maps
             </span>
           </button>
         </div>
       </div>
 
-      <HowToPlayModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <HowToPlayModal open={dialog === 'guide'} onClose={closeDialog} />
+      {dialog === 'settings' && <SettingsModal onClose={closeDialog} />}
+      {dialog === 'profile' && <ProfileModal onClose={closeDialog} />}
     </div>
   );
 }

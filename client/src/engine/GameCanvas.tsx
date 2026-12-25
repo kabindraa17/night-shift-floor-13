@@ -2,15 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { Shield } from 'lucide-react';
 import {
   CCTV_CONSTANTS,
+  EMOTES,
   MEETING_CONSTANTS,
   POWER_CONSTANTS,
   ROLE_SPECS,
   SABOTAGE_CONSTANTS,
   SERVER_TICK_MS,
+  SHIFT_BOT_MAP,
+  SOCIAL_CONSTANTS,
   roleCanTakedown,
   type ArenaBlueprint,
   type CctvPrivateState,
   type ChatMessage,
+  type EmoteId,
   type GameModeOption,
   type MatchOutcome,
   type MeetingView,
@@ -28,6 +32,8 @@ import {
 import { sound } from '../audio/SoundEngine';
 import { useGameAudio } from '../audio/useGameAudio';
 import { AbilityHud } from '../components/AbilityHud';
+import { EmoteWheel } from '../components/EmoteWheel';
+import { SpectateBar } from '../components/SpectateBar';
 import { CctvHud } from '../components/CctvHud';
 import { EliminatedCutscene, type EliminatedCutsceneData } from '../components/EliminatedCutscene';
 import { EndScreen } from '../components/EndScreen';
@@ -44,6 +50,8 @@ import { TaskListPanel } from '../components/TaskListPanel';
 import { TaskCompletedToast, type TaskToastData } from '../components/tasks/TaskCompletedToast';
 import { TaskModal } from '../components/tasks/TaskModal';
 import type { GameActions } from '../net/gameActions';
+import { actionForCode, isMoveAction, keyLabel, moveKeysLabel } from '../settings/bindings';
+import { getSettings, isReducedMotion, useSettings } from '../settings/settings';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
 import { computeInteraction, type InteractionTarget } from './interactions';
 import {
@@ -84,6 +92,8 @@ interface GameCanvasProps {
   glitchActive: boolean;
   eliminatedCutscene: EliminatedCutsceneData | null;
   touchControlsEnabled: boolean;
+  /** True while a dialog from outside the match covers the canvas, so keys must not reach the game. */
+  inputBlocked: boolean;
   localPlayerId: string;
   interpolator: SnapshotInterpolator;
   actions: GameActions;
@@ -96,6 +106,28 @@ interface GameCanvasProps {
   onReturnToLobby: () => void;
   onLeaveRoom: () => void;
   onRoomNameChange?: (roomName: string) => void;
+}
+
+/** Takedown FX older than this no longer shake or flash the screen in the renderer. */
+const IMPACT_FLASH_MS = 260;
+/** Holding the emote key this long turns it into hold-and-release. */
+const EMOTE_HOLD_MS = 260;
+
+function isDigitCode(code: string): number {
+  const m = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  return m ? Number(m[1]) - 1 : -1;
+}
+
+/** Appends the color each viewer already sees, so it never gives away a disguise. */
+function withColorName(p: RenderedPlayer): RenderedPlayer {
+  const color = SHIFT_BOT_MAP[p.disguisedAsBotId ?? p.botId].colorName;
+  // Bots are named after their color already
+  const label = (name: string) => (name.startsWith(color) ? name : `${name} · ${color}`);
+  return {
+    ...p,
+    name: label(p.name),
+    disguisedName: p.disguisedName ? label(p.disguisedName) : null
+  };
 }
 
 export function GameCanvas({
@@ -121,6 +153,7 @@ export function GameCanvas({
   glitchActive,
   eliminatedCutscene,
   touchControlsEnabled,
+  inputBlocked,
   localPlayerId,
   interpolator,
   actions,
@@ -175,8 +208,58 @@ export function GameCanvas({
   const [taskToast, setTaskToast] = useState<TaskToastData | null>(null);
   const taskToastTimerRef = useRef<number | null>(null);
   const localTaskDismissedRef = useRef(false);
+  const { bindings } = useSettings();
+
+  const [emoteWheelOpen, setEmoteWheelOpen] = useState(false);
+  const emoteWheelOpenRef = useRef(false);
+  emoteWheelOpenRef.current = emoteWheelOpen;
+  const hoveredEmoteRef = useRef<EmoteId | null>(null);
+  const emoteKeyDownAtRef = useRef<number | null>(null);
+
+  // Ghosts can follow a living player. The ref drives the camera; the state drives the bar.
+  const spectateIdRef = useRef<string | null>(null);
+  const spectatePosRef = useRef<Vec2 | null>(null);
+  const [spectateName, setSpectateName] = useState<string | null>(null);
+
+  const stopSpectating = useCallback(() => {
+    if (spectateIdRef.current === null) return;
+    spectateIdRef.current = null;
+    spectatePosRef.current = null;
+    setSpectateName(null);
+  }, []);
+
+  const cycleSpectate = useCallback(
+    (step: 1 | -1) => {
+      const local = localPlayerRef.current;
+      if (!local || local.alive) return;
+      const living = lastPlayersRef.current
+        .filter(p => p.alive && !p.isLocal)
+        .sort((a, b) => a.id.localeCompare(b.id));
+      if (living.length === 0) {
+        stopSpectating();
+        return;
+      }
+      const at = living.findIndex(p => p.id === spectateIdRef.current);
+      const next = living[at < 0 ? (step === 1 ? 0 : living.length - 1) : (at + step + living.length) % living.length];
+      tapMoveRef.current = null;
+      autoTargetRef.current = null;
+      spectateIdRef.current = next.id;
+      spectatePosRef.current = { x: next.x, y: next.y };
+      setSpectateName(next.name);
+    },
+    [stopSpectating]
+  );
+
+  const sendEmote = useCallback(
+    (emote: EmoteId) => {
+      setEmoteWheelOpen(false);
+      actions.emote(emote);
+    },
+    [actions]
+  );
 
   useGameAudio({
+    theme: arena.theme,
     phase,
     powerOutage,
     sabotageKind: hudState.sabotage.kind,
@@ -206,6 +289,7 @@ export function GameCanvas({
     cctvState,
     privateState,
     sabotageMenuOpen,
+    inputBlocked,
     actions,
     onOpenCctvDesk,
     onSwitchCctvCamera,
@@ -221,6 +305,7 @@ export function GameCanvas({
     cctvState,
     privateState,
     sabotageMenuOpen,
+    inputBlocked,
     actions,
     onOpenCctvDesk,
     onSwitchCctvCamera,
@@ -230,6 +315,8 @@ export function GameCanvas({
 
   useEffect(() => {
     setMinimapOpen(false);
+    setEmoteWheelOpen(false);
+    stopSpectating();
     if (phase !== 'playing') {
       setSabotageMenuOpen(false);
       setReportAvailable(false);
@@ -238,7 +325,18 @@ export function GameCanvas({
         actions.sabotageRepair(false);
       }
     }
-  }, [phase, actions]);
+  }, [phase, actions, stopSpectating]);
+
+  // Keys held when a dialog opens would otherwise stay down until pressed again
+  useEffect(() => {
+    if (!inputBlocked) return;
+    keysRef.current.clear();
+    setEmoteWheelOpen(false);
+    if (repairingKeyRef.current) {
+      repairingKeyRef.current = false;
+      actions.sabotageRepair(false);
+    }
+  }, [inputBlocked, actions]);
 
   const handleTaskComplete = useCallback(
     async (nodeId: string, pin?: string) => {
@@ -324,12 +422,18 @@ export function GameCanvas({
         return;
       }
 
+      // Leave browser shortcuts such as Ctrl+R alone
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
       const cur = propsRef.current;
+      if (cur.inputBlocked) return;
 
       // Disable all gameplay hotkeys during meetings
       if (cur.phase === 'meeting') return;
 
-      if (e.code === 'Tab' && cur.phase === 'playing') {
+      const action = actionForCode(getSettings().bindings, e.code);
+
+      if (action === 'sabotage' && cur.phase === 'playing') {
         e.preventDefault();
         if (!e.repeat && cur.privateState && ROLE_SPECS[cur.privateState.role].canSabotage && cur.privateState.alive) {
           setSabotageMenuOpen(prev => !prev);
@@ -339,7 +443,19 @@ export function GameCanvas({
 
       keysRef.current.add(e.code);
 
-      if (e.code === 'KeyM' && !e.repeat) {
+      if (emoteWheelOpenRef.current) {
+        const pick = EMOTES[isDigitCode(e.code)];
+        if (pick) {
+          sendEmote(pick.id);
+          return;
+        }
+        if (e.code === 'Escape') {
+          setEmoteWheelOpen(false);
+          return;
+        }
+      }
+
+      if (action === 'map' && !e.repeat) {
         setMinimapOpen(prev => !prev);
         return;
       }
@@ -355,21 +471,23 @@ export function GameCanvas({
         }
       }
 
+      if (action === 'emote' && (cur.phase === 'playing' || cur.phase === 'lobby')) {
+        const taskOpen = Boolean(cur.privateState?.activeTaskNodeId) && !localTaskDismissedRef.current;
+        if (!e.repeat && !taskOpen) {
+          hoveredEmoteRef.current = null;
+          emoteKeyDownAtRef.current = performance.now();
+          setEmoteWheelOpen(prev => !prev);
+        }
+        return;
+      }
+
       if (cur.phase !== 'playing') return;
 
       if (cur.privateState?.activeTaskNodeId && !localTaskDismissedRef.current) {
-        const isMoveKey =
-          e.code === 'KeyW' ||
-          e.code === 'KeyA' ||
-          e.code === 'KeyS' ||
-          e.code === 'KeyD' ||
-          e.code === 'ArrowUp' ||
-          e.code === 'ArrowDown' ||
-          e.code === 'ArrowLeft' ||
-          e.code === 'ArrowRight';
+        const isMoveKey = isMoveAction(action);
 
-        // Esc always cancels; fresh E or WASD/Arrows cancels immediately (ignoring OS key-repeat so holding W while pressing E won't cancel)
-        if (e.code === 'Escape' || (!e.repeat && (e.code === 'KeyE' || isMoveKey))) {
+        // Esc always cancels; a fresh interact or move key cancels immediately (ignoring OS key-repeat so holding a move key while interacting won't cancel)
+        if (e.code === 'Escape' || (!e.repeat && (action === 'interact' || isMoveKey))) {
           if (e.code === 'Escape' || e.code.startsWith('Arrow')) {
             e.preventDefault();
           }
@@ -384,8 +502,7 @@ export function GameCanvas({
 
       // Number keys: CCTV cameras (1-4) OR Shaft links (1-3)
       if (!e.repeat) {
-        const idx =
-          e.code === 'Digit1' ? 0 : e.code === 'Digit2' ? 1 : e.code === 'Digit3' ? 2 : e.code === 'Digit4' ? 3 : -1;
+        const idx = isDigitCode(e.code);
         if (idx >= 0) {
           if (cur.cctvState.active && cur.arena.cctvCameras[idx]) {
             cur.onSwitchCctvCamera(cur.arena.cctvCameras[idx].id);
@@ -398,7 +515,7 @@ export function GameCanvas({
         }
       }
 
-      if (e.code === 'KeyE' && !e.repeat) {
+      if (action === 'interact' && !e.repeat) {
         const inter = computeInteraction(
           localPlayerRef.current,
           cur.arena,
@@ -424,22 +541,35 @@ export function GameCanvas({
 
       if (e.repeat) return;
 
-      if (e.code === 'KeyR') {
+      if (action === 'report') {
         cur.actions.report();
-      } else if (e.code === 'KeyQ') {
+      } else if (action === 'takedown') {
         cur.actions.q();
-      } else if (e.code === 'KeyF') {
+      } else if (action === 'primary') {
         cur.actions.primary();
-      } else if (e.code === 'KeyG') {
+      } else if (action === 'secondary') {
         cur.actions.secondary();
-      } else if (e.code === 'KeyV') {
+      } else if (action === 'shaft') {
         cur.actions.shaftToggle();
+      } else if (cur.privateState && !cur.privateState.alive) {
+        if (action === 'haunt') cur.actions.haunt();
+        else if (action === 'spectate') cycleSpectate(1);
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       keysRef.current.delete(e.code);
-      if (e.code === 'KeyE' && repairingKeyRef.current) {
+      const action = actionForCode(getSettings().bindings, e.code);
+      if (action === 'emote' && emoteKeyDownAtRef.current !== null) {
+        // Hold, point, release: a quick tap leaves the wheel open instead
+        const held = performance.now() - emoteKeyDownAtRef.current >= EMOTE_HOLD_MS;
+        emoteKeyDownAtRef.current = null;
+        if (held && emoteWheelOpenRef.current) {
+          if (hoveredEmoteRef.current) sendEmote(hoveredEmoteRef.current);
+          else setEmoteWheelOpen(false);
+        }
+      }
+      if (action === 'interact' && repairingKeyRef.current) {
         repairingKeyRef.current = false;
         propsRef.current.actions.sabotageRepair(false);
       }
@@ -461,7 +591,7 @@ export function GameCanvas({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [worldRef]);
+  }, [worldRef, sendEmote, cycleSpectate]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -476,6 +606,7 @@ export function GameCanvas({
         Boolean(cur.privateState?.inShaftId) ||
         (Boolean(cur.privateState?.activeTaskNodeId) && !localTaskDismissedRef.current) ||
         cur.sabotageMenuOpen ||
+        cur.inputBlocked ||
         cur.phase === 'meeting' ||
         cur.phase === 'ended'
       ) {
@@ -484,16 +615,19 @@ export function GameCanvas({
       const k = keysRef.current;
       let mx = 0;
       let my = 0;
-      if (k.has('KeyW') || k.has('ArrowUp')) my -= 1;
-      if (k.has('KeyS') || k.has('ArrowDown')) my += 1;
-      if (k.has('KeyA') || k.has('ArrowLeft')) mx -= 1;
-      if (k.has('KeyD') || k.has('ArrowRight')) mx += 1;
+      const b = getSettings().bindings;
+      if (k.has(b.moveUp) || k.has('ArrowUp')) my -= 1;
+      if (k.has(b.moveDown) || k.has('ArrowDown')) my += 1;
+      if (k.has(b.moveLeft) || k.has('ArrowLeft')) mx -= 1;
+      if (k.has(b.moveRight) || k.has('ArrowRight')) mx += 1;
       if (mx !== 0 || my !== 0) {
+        stopSpectating();
         tapMoveRef.current = null;
         autoTargetRef.current = null;
         return { mx, my };
       }
       if (Math.hypot(touchMoveRef.current.mx, touchMoveRef.current.my) > 0.1) {
+        stopSpectating();
         tapMoveRef.current = null;
         autoTargetRef.current = null;
         return { mx: touchMoveRef.current.mx, my: touchMoveRef.current.my };
@@ -708,8 +842,18 @@ export function GameCanvas({
           ? cur.arena.cctvCameras.find(c => c.id === cur.cctvState.activeCameraId)
           : undefined;
 
-      const camTargetX = watchedCam ? watchedCam.x : local ? local.x : cur.arena.width / 2;
-      const camTargetY = watchedCam ? watchedCam.y : local ? local.y : cur.arena.height / 2;
+      if (spectateIdRef.current !== null) {
+        const followed = players.find(p => p.id === spectateIdRef.current);
+        if (local?.alive || followed?.alive === false) {
+          stopSpectating();
+        } else if (followed) {
+          // While they are in a vent the snapshot hides them, so the camera waits where they were last seen
+          spectatePosRef.current = { x: followed.x, y: followed.y };
+        }
+      }
+      const focus = watchedCam ?? spectatePosRef.current ?? local;
+      const camTargetX = focus ? focus.x : cur.arena.width / 2;
+      const camTargetY = focus ? focus.y : cur.arena.height / 2;
 
       cameraRef.current.x += (camTargetX - cameraRef.current.x) * Math.min(1, dtSec * 11);
       cameraRef.current.y += (camTargetY - cameraRef.current.y) * Math.min(1, dtSec * 11);
@@ -720,13 +864,18 @@ export function GameCanvas({
           : null;
 
       if (fxRef.current.length > 0) {
-        fxRef.current = fxRef.current.filter(item => nowMs - item.startedAtMs <= 1000);
+        fxRef.current = fxRef.current.filter(
+          item =>
+            nowMs - item.startedAtMs <=
+            (item.fx.kind === 'haunt' ? SOCIAL_CONSTANTS.HAUNT_FLICKER_SEC * 1000 : 1000)
+        );
       }
 
       // Compute decaying tactile camera micro-shake & zoom punch from recent takedown / stun / clang / vent FX
+      const calm = isReducedMotion();
       let shakeMag = 0;
       let zoomPunch = 0;
-      for (const item of fxRef.current) {
+      for (const item of calm ? [] : fxRef.current) {
         const age = nowMs - item.startedAtMs;
         if (age < 0) continue;
         if (item.fx.kind === 'takedown' && age < 380) {
@@ -760,12 +909,19 @@ export function GameCanvas({
         nowMs,
         arena: cur.arena,
         phase: cur.phase,
-        players,
+        players: getSettings().colorNames ? players.map(withColorName) : players,
         localPlayer: local,
         privateState: cur.privateState,
         world: worldRef.current,
         interaction,
-        fxList: fxRef.current,
+        // Starting impacts past their flash window skips the renderer's own shake and flash
+        fxList: calm
+          ? fxRef.current.map(item =>
+              item.fx.kind === 'takedown' || item.fx.kind === 'stun' || item.fx.kind === 'clang'
+                ? { ...item, startedAtMs: Math.min(item.startedAtMs, nowMs - IMPACT_FLASH_MS) }
+                : item
+            )
+          : fxRef.current,
         visionStyle: cur.visionStyle,
         powerOutage: cur.powerOutage,
         cctvCamerasActive: cur.cctvCamerasActive,
@@ -829,13 +985,20 @@ export function GameCanvas({
         cur.phase === 'ended' ||
         cur.cctvState.active ||
         cur.sabotageMenuOpen ||
+        cur.inputBlocked ||
         (Boolean(cur.privateState?.activeTaskNodeId) && !localTaskDismissedRef.current)
       ) {
         return;
       }
 
+      if (emoteWheelOpenRef.current) {
+        setEmoteWheelOpen(false);
+        return;
+      }
+
       const worldPt = toWorldCoords(e);
       mouseWorldRef.current = worldPt;
+      stopSpectating();
       const local = localPlayerRef.current;
       if (!local) return;
       const now = performance.now();
@@ -1093,7 +1256,7 @@ export function GameCanvas({
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
     };
-  }, [localPlayerId, interpolator, renderer, onSendInput, worldRef, fxRef]);
+  }, [localPlayerId, interpolator, renderer, onSendInput, worldRef, fxRef, stopSpectating]);
 
   const localAlive = privateState?.alive ?? true;
 
@@ -1105,6 +1268,20 @@ export function GameCanvas({
           phase === 'lobby' ? 'rounded-xl border border-night-border' : ''
         }`}
       />
+
+      {(phase === 'lobby' || phase === 'playing') && !cctvState.active && !activeTaskNodeId && (
+        <EmoteWheel
+          open={emoteWheelOpen}
+          keyCap={keyLabel(bindings.emote)}
+          aboveJoystick={touchControlsEnabled}
+          clearOfTaskList={phase === 'playing'}
+          onToggle={() => setEmoteWheelOpen(prev => !prev)}
+          onHover={id => {
+            hoveredEmoteRef.current = id;
+          }}
+          onPick={sendEmote}
+        />
+      )}
 
       <MobileTouchControls
         visible={
@@ -1123,7 +1300,7 @@ export function GameCanvas({
       />
 
       {phase === 'playing' && (
-        <>
+        <div className="ns13-ui contents">
           <TaskListPanel
             arena={arena}
             privateState={privateState}
@@ -1133,19 +1310,31 @@ export function GameCanvas({
 
           <SabotageBanner arena={arena} sabotage={hudState.sabotage} />
 
-          <Minimap
-            open={minimapOpen}
-            arena={arena}
-            playerPos={minimapPos}
-            aimAngle={minimapAim}
-            cctvCamerasActive={cctvCamerasActive}
-            privateState={privateState}
-            sabotage={hudState.sabotage}
-            clock={hudState.clock}
-            onToggle={() => setMinimapOpen(prev => !prev)}
-          />
+          {/* Zero-size anchor that drops the map button below the match bar */}
+          <div className="absolute top-10 right-0">
+            <Minimap
+              open={minimapOpen}
+              arena={arena}
+              playerPos={minimapPos}
+              aimAngle={minimapAim}
+              cctvCamerasActive={cctvCamerasActive}
+              privateState={privateState}
+              sabotage={hudState.sabotage}
+              clock={hudState.clock}
+              onToggle={() => setMinimapOpen(prev => !prev)}
+            />
+          </div>
 
           <IntelFeed intel={privateState?.intel ?? []} />
+
+          {!localAlive && (
+            <SpectateBar
+              name={spectateName}
+              keyCap={keyLabel(bindings.spectate)}
+              onCycle={cycleSpectate}
+              onStop={stopSpectating}
+            />
+          )}
 
           <AbilityHud
             arena={arena}
@@ -1171,13 +1360,6 @@ export function GameCanvas({
             activeSabotage={hudState.sabotage.kind}
             onTrigger={actions.sabotageTrigger}
             onClose={() => setSabotageMenuOpen(false)}
-          />
-
-          <TaskModal
-            task={activeTask}
-            nodeId={activeTaskNodeId}
-            onComplete={handleTaskComplete}
-            onCancel={handleTaskCancel}
           />
 
           <TaskCompletedToast toast={taskToast} />
@@ -1209,7 +1391,16 @@ export function GameCanvas({
               SPAWN PROTECTION · {Math.ceil(privateState?.spawnProtectionSec ?? 0)}s
             </div>
           )}
-        </>
+        </div>
+      )}
+
+      {phase === 'playing' && (
+        <TaskModal
+          task={activeTask}
+          nodeId={activeTaskNodeId}
+          onComplete={handleTaskComplete}
+          onCancel={handleTaskCancel}
+        />
       )}
 
       <CctvHud
@@ -1260,12 +1451,15 @@ export function GameCanvas({
         <div className="ns13-glitch-overlay pointer-events-none fixed inset-0 z-50" />
       )}
 
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-lg bg-[#0B0F19]/80 px-2.5 py-1 font-mono text-[10.5px] text-slate-400">
-        WASD or Tap: Move
-        {phase === 'playing'
-          ? ' · Tap Target / Q: Kill · Tap Object / E: Interact · R: Report · F/G/V: Powers · Tab: Sabotage · M: Map'
-          : ''}
-      </div>
+      {!touchControlsEnabled && (
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-lg bg-[#0B0F19]/80 px-2.5 py-1 font-mono text-[10.5px] text-slate-400">
+          {moveKeysLabel(bindings)} or Tap: Move · {keyLabel(bindings.emote)}: Emote
+          {phase === 'playing' &&
+            (localAlive
+              ? ` · Tap Target / ${keyLabel(bindings.takedown)}: Kill · Tap Object / ${keyLabel(bindings.interact)}: Interact · ${keyLabel(bindings.report)}: Report · ${[bindings.primary, bindings.secondary, bindings.shaft].map(keyLabel).join('/')}: Powers · ${keyLabel(bindings.sabotage)}: Sabotage · ${keyLabel(bindings.map)}: Map`
+              : ` · ${keyLabel(bindings.interact)}: Tasks · ${keyLabel(bindings.haunt)}: Haunt · ${keyLabel(bindings.spectate)}: Spectate · ${keyLabel(bindings.map)}: Map`)}
+        </div>
+      )}
     </div>
   );
 }

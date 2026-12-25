@@ -1,3 +1,4 @@
+import type { EmoteId } from './social.js';
 import type { ShiftClockView } from './shiftClock.js';
 
 export interface Vec2 {
@@ -24,6 +25,52 @@ export interface RoomZone {
   width: number;
   height: number;
   floorColor: string;
+  /** Corridors are real zones (they can go dark or be sealed) but are not counted as rooms. */
+  kind?: 'room' | 'corridor';
+  /** Floor material. Falls back to a theme guessed from the room id. */
+  floor?: FloorStyle;
+  /** Signage, trim and light-strip color for this zone. */
+  accent?: string;
+}
+
+export type FloorStyle =
+  | 'concrete'
+  | 'steel_grate'
+  | 'lab_tile'
+  | 'wood_plank'
+  | 'carpet'
+  | 'marble'
+  | 'terrazzo'
+  | 'checker'
+  | 'grass'
+  | 'roof_gravel';
+
+export type ArenaTheme = 'lobby' | 'archive' | 'skybridge' | 'corporate' | 'rooftop';
+
+export type MapDecalKind =
+  | 'arrow'
+  | 'hazard_stripe'
+  | 'floor_text'
+  | 'light_pool'
+  | 'puddle'
+  | 'crack'
+  | 'paper_scatter'
+  | 'logo_13'
+  | 'parking_line';
+
+/** Flat, non-colliding floor art, baked into the static map. x/y is the center. */
+export interface MapDecal {
+  id: string;
+  kind: MapDecalKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Radians, clockwise. */
+  rotation?: number;
+  color?: string;
+  /** Used by floor_text. */
+  text?: string;
 }
 
 export type MapId = 'basement_b2' | 'skybridge_13' | 'floor13' | 'penthouse14';
@@ -76,7 +123,10 @@ export type TaskType =
   | 'supply_delivery'
   | 'fuse_align'
   | 'server_ping'
-  | 'clinic_scan';
+  | 'clinic_scan'
+  | 'badge_pattern'
+  | 'stock_vending'
+  | 'tune_intercom';
 
 export type TaskTier = 'common' | 'short' | 'long';
 
@@ -117,7 +167,25 @@ export type MapPropKind =
   | 'solar_panel'
   | 'helipad_pad'
   | 'cables'
-  | 'rug';
+  | 'rug'
+  | 'sofa'
+  | 'bed'
+  | 'bookshelf'
+  | 'pipe_run'
+  | 'boiler'
+  | 'forklift'
+  | 'pallet'
+  | 'printer'
+  | 'whiteboard'
+  | 'water_cooler'
+  | 'kitchen_counter'
+  | 'telescope'
+  | 'generator'
+  | 'barrel'
+  | 'planter'
+  | 'fountain'
+  | 'hologram_table'
+  | 'ac_unit';
 
 export interface MapProp {
   id: string;
@@ -142,9 +210,11 @@ export interface BotWaypoint {
 export interface ArenaBlueprint {
   id: string;
   name: string;
+  theme: ArenaTheme;
   width: number;
   height: number;
   walls: WallSegment[];
+  decals?: MapDecal[];
   rooms: RoomZone[];
   spawnPoints: Vec2[];
   bellPos?: Vec2;
@@ -231,6 +301,7 @@ export interface ShiftBotProfile {
 
 export type GameModeOption = 'vanilla' | 'power' | 'sandbox';
 export type VisionStyleOption = 'hybrid_flashlight' | 'classic_360';
+export type BotDifficulty = 'trainee' | 'regular' | 'veteran';
 export type SpawnModeOption = 'classic_hub' | 'scattered' | 'hybrid';
 
 export interface SandboxState {
@@ -273,6 +344,11 @@ export interface HostSettings {
   shiftClock: boolean;
   /** Real seconds of play per in-game hour. */
   shiftHourSec: number;
+  botDifficulty: BotDifficulty;
+  /** Lets eliminated players flicker lights near the living. */
+  ghostHaunts: boolean;
+  /** Lists the room in the public room browser. */
+  isPublic: boolean;
 }
 
 export const DEFAULT_HOST_SETTINGS: HostSettings = {
@@ -289,7 +365,10 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
   confirmEjects: true,
   anonymousVoting: false,
   shiftClock: true,
-  shiftHourSec: 30
+  shiftHourSec: 30,
+  botDifficulty: 'regular',
+  ghostHaunts: true,
+  isPublic: false
 };
 
 export type RoomPhase = 'lobby' | 'playing' | 'meeting' | 'ended';
@@ -317,6 +396,8 @@ export interface PlayerPublicState {
   allyForViewer: boolean;
   /** True during the brief post-spawn protection window (visible to all players equally). */
   spawnProtected: boolean;
+  /** Emote bubble currently shown above this player. */
+  emote: EmoteId | null;
 }
 
 export type SabotageKind = 'power' | 'meltdown' | 'lockdown';
@@ -371,7 +452,8 @@ export type FxKind =
   | 'sweep'
   | 'vent_enter'
   | 'vent_exit'
-  | 'vent_move';
+  | 'vent_move'
+  | 'haunt';
 
 export type KillAnimationStyle = 'blade_slash' | 'wire_snare' | 'shock_baton' | 'visor_beam';
 
@@ -439,6 +521,8 @@ export interface PlayerPrivateState {
   activeTaskNodeId: string | null;
   spawnProtectionSec: number;
   batteryPct: number;
+  /** Seconds until this ghost can haunt again, or null when haunting is unavailable. */
+  hauntCooldownSec: number | null;
   tasks: AssignedTaskView[];
   intel: IntelEntry[];
 }
@@ -460,6 +544,64 @@ export interface MatchStats {
   endedAtLabel: string | null;
 }
 
+export type MatchTimelineKind =
+  | 'takedown'
+  | 'stun'
+  | 'misfire'
+  | 'body_found'
+  | 'emergency'
+  | 'ejected'
+  | 'no_eject'
+  | 'sabotage'
+  | 'sabotage_fixed'
+  | 'thirteenth_hour'
+  | 'match_end';
+
+/** One line of the post-match replay log. Only sent once the match is over. */
+export interface MatchTimelineEntry {
+  atSec: number;
+  /** In-game time, or null when the Shift Clock was off. */
+  clockLabel: string | null;
+  kind: MatchTimelineKind;
+  actorId: string | null;
+  targetId: string | null;
+  roomName: string | null;
+  text: string;
+}
+
+export interface MatchPlayerStats {
+  playerId: string;
+  tasksCompleted: number;
+  tasksAssigned: number;
+  takedowns: number;
+  bodiesReported: number;
+  votesCast: number;
+  /** Votes cast for a player who really was a threat. */
+  correctVotes: number;
+  sabotagesFixed: number;
+  haunts: number;
+  distancePx: number;
+  /** Match second at which the player was eliminated or ejected, or null if they survived. */
+  diedAtSec: number | null;
+}
+
+export type AwardId =
+  | 'employee_of_the_month'
+  | 'serial_offender'
+  | 'sharp_eye'
+  | 'first_out'
+  | 'handyman'
+  | 'marathon'
+  | 'wallflower'
+  | 'poltergeist';
+
+export interface MatchAward {
+  id: AwardId;
+  playerId: string;
+  title: string;
+  detail: string;
+}
+
 export interface MatchOutcome {
   winner: MatchWinner;
   reason: string;
@@ -472,6 +614,9 @@ export interface MatchOutcome {
     role: RoleId;
     alive: boolean;
   }>;
+  timeline: MatchTimelineEntry[];
+  playerStats: MatchPlayerStats[];
+  awards: MatchAward[];
 }
 
 export type MeetingKind = 'report' | 'emergency';

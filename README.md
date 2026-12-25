@@ -5,15 +5,19 @@ Real-time 6-to-12 player 2D top-down multiplayer social deduction game built as 
 ## Highlights
 
 - **12 Modular Shift-Bots** — High-readability rounded-cube office robot mascots with distinct chassis colors, glowing visor glyphs, and silhouette top accessories (`drawShiftBot.ts`).
-- **4 Interconnected Maps (Zero Dead Ends)**
-  - **Basement B2 — Archive Vault** *(Small, 8 rooms, `1800×1200`, Solid walls, 3 CCTV)* — ★ Recommended 6–8
-  - **Skybridge 13 — Observation Deck** *(Small, 8 rooms, `1900×1150`, 3-lane loop, `SOLID` + `GLASS` walls, 3 CCTV)* — ★ Recommended 6–8
-  - **Floor 13 — Corporate Wing** *(Large, 12 rooms, `2800×1800`, ≥160px doorways, Solid walls, 4 CCTV)* — ★ Recommended 9–12
-  - **Penthouse 14 — Rooftop Lab** *(Large, 11 rooms, `2600×1700`, `SOLID` + `GLASS` Atrium Hub, 4 CCTV)* — ★ Recommended 9–12
+- **4 Hand-Shaped Maps (No Dead Ends)** — Irregular rooms joined by real corridors, each with its own floors, walls, furniture and exterior. A validator checks that every map is sealed, connected and walkable for bots.
+  - **Basement B2 — Archive Vault** *(Small, 10 rooms, 4 CCTV)*: a ring corridor around the Dispatch Hub, record stacks, boilers and a glass holding cell. Best with 6–8.
+  - **Skybridge 13 — Observation Deck** *(Small, 10 rooms, 4 CCTV)*: two towers joined by glass bridges, with an observatory off the north bridge. Best with 6–8.
+  - **Floor 13 — Corporate Wing** *(Large, 14 rooms, 5 CCTV)*: a Boardroom core, a cubicle maze and a glass-walled executive corner. Best with 9–12.
+  - **Penthouse 14 — Rooftop Lab** *(Large, 14 rooms, 5 CCTV)*: a fountain atrium, labs, a greenhouse and open-air decks. Best with 9–12.
 - **3 Factions & 11 Roles** — Vanilla Mode or partial-power Power Mode (`employee`, `detective`, `medic`, `security_lead`, `night_guard`, `saboteur`, `mimic`, `cleaner`, `scapegoat`, `whistleblower`, hidden `rogue_agent`).
 - **Shift Clock & The 13th Hour** — A 12 AM → 6 AM night (30s of play per hour by default). Lights fail room by room from 2 AM and flashlight batteries start to drain; at 3 AM the clock stops for a 60s blackout with no meetings, cameras or sabotages; at 6 AM the crew needs 75% of tasks done to win.
 - **4-Layer Raycast Vision & Anti-Camp CCTV** — Hybrid Flashlight (`130px` ring + `420px` 70° cone) or Classic 360°, `GLASS` light passthrough, and server-enforced CCTV timers (`10s`/`25s` desk, `6s`/`35s` portable).
-- **14+ Tiered Tasks, 3 Sabotages & Full Meeting Loop** — 3 reusable task primitives, Power Outage / Server Meltdown / 10s Magnetic Lockdown, 12-seat `MeetingModal` with Quick-Callouts & Elevator Ejection cutscene, no-clip Ghost Mode + Ghost Chat, waypoint Bot AI, and procedural Web Audio SFX.
+- **18 Tasks, 3 Sabotages & Full Meeting Loop** — 6 reusable task primitives, Power Outage / Server Meltdown / 10s Magnetic Lockdown, 12-seat `MeetingModal` with Quick-Callouts & Elevator Ejection cutscene, no-clip Ghost Mode + Ghost Chat, waypoint Bot AI, and procedural Web Audio SFX.
+- **Life After Death** — Ghosts can spectate the living, finish tasks, and haunt: a flicker of the lights that nobody can trace back to them.
+- **Match Recap** — A timeline, per-player stats and awards, all kept secret until the match ends.
+- **Lobbies** — Public room browser, kick and make-host controls, three bot difficulties, and an emote wheel.
+- **Profile & Settings** — Local match history and achievements, rebindable keys, reduced motion, UI scale and a color-blind aid.
 - **Desktop & Mobile Controls** — `WASD`/Arrows + Mouse + `E`/`R`/`Q`/`F`/`G`/`V`/`Tab`/`M` on desktop, plus auto-detected (and toggleable) dual-stick Mobile Touch Controls & hold-to-interact HUD.
 
 ## Run Locally
@@ -36,6 +40,16 @@ pnpm dev
 ```bash
 pnpm build
 pnpm typecheck
+pnpm test
 ```
 
-See [docs/PROGRESS.md](docs/PROGRESS.md) for the complete 5-phase build log.
+These also run in GitHub Actions on pull requests and on pushes to `main`. Two scripts need Google Chrome installed:
+
+```bash
+node scripts/e2e-smoke.mjs <outDir>     # plays the real game in a browser on every map
+node scripts/map-preview.mjs <outDir>   # draws each map's layout and lists validator problems
+```
+
+To see a map with its real art while editing it, run the client and open `/map-preview.html?map=floor13`.
+
+See [docs/PROGRESS.md](docs/PROGRESS.md) for the complete build log.

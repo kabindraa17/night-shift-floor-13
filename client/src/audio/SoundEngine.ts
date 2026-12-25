@@ -1,3 +1,5 @@
+import type { ArenaTheme } from '@ns13/shared';
+
 export type SfxName =
   | 'footstep'
   | 'task_click'
@@ -26,6 +28,9 @@ export type SfxName =
   | 'chat_ping'
   | 'hour_chime'
   | 'thirteenth_hour'
+  | 'haunt'
+  | 'emote'
+  | 'achievement'
   | 'victory'
   | 'defeat';
 
@@ -61,6 +66,15 @@ function saveSettings(s: AudioSettings): void {
     // Ignore storage quota / private mode failures
   }
 }
+
+/** Room tone per map: a mains hum plus filtered noise, which reads as machinery indoors and wind outdoors. */
+const AMBIENCE: Record<ArenaTheme, { humHz: number; humGain: number; airHz: number; airGain: number; gustHz: number }> = {
+  lobby: { humHz: 55, humGain: 0.028, airHz: 190, airGain: 0.015, gustHz: 0 },
+  corporate: { humHz: 55, humGain: 0.028, airHz: 190, airGain: 0.015, gustHz: 0 },
+  archive: { humHz: 43, humGain: 0.04, airHz: 120, airGain: 0.026, gustHz: 0 },
+  skybridge: { humHz: 62, humGain: 0.01, airHz: 420, airGain: 0.022, gustHz: 0.11 },
+  rooftop: { humHz: 50, humGain: 0.012, airHz: 560, airGain: 0.024, gustHz: 0.17 }
+};
 
 interface ActiveLoop {
   stop: () => void;
@@ -258,6 +272,19 @@ class SoundEngine {
           this.playTone(233, 228, 1.1, 'sine', 0.14, i * 0.9, dest);
         }
         break;
+      case 'haunt':
+        this.playTone(310, 92, 1.1, 'sine', 0.2, 0, dest);
+        this.playTone(328, 97, 1.1, 'sine', 0.14, 0.04, dest);
+        this.playNoise(0.9, 'bandpass', 700, 2600, 0.07, 0.05, dest);
+        break;
+      case 'emote':
+        this.playTone(620, 880, 0.08, 'triangle', 0.09, 0, dest);
+        break;
+      case 'achievement':
+        this.playTone(659.25, 659.25, 0.14, 'triangle', 0.15, 0, dest);
+        this.playTone(987.77, 987.77, 0.16, 'triangle', 0.15, 0.1, dest);
+        this.playTone(1318.5, 1318.5, 0.4, 'triangle', 0.17, 0.2, dest);
+        break;
       case 'power_restore':
         this.playTone(140, 540, 0.42, 'triangle', 0.18, 0, dest);
         this.playTone(540, 810, 0.24, 'sine', 0.14, 0.22, dest);
@@ -367,30 +394,41 @@ class SoundEngine {
     }
   }
 
-  startLoop(name: LoopName): void {
+  startLoop(name: LoopName, theme: ArenaTheme = 'corporate'): void {
     if (!this.ctx || !this.masterGain) return;
     if (this.loops.has(name)) return;
 
     if (name === 'ac_hum') {
+      const tone = AMBIENCE[theme];
       const osc = this.ctx.createOscillator();
       osc.type = 'sine';
-      osc.frequency.value = 55;
+      osc.frequency.value = tone.humHz;
       const g = this.ctx.createGain();
-      g.gain.value = 0.028;
+      g.gain.value = tone.humGain;
       osc.connect(g);
       g.connect(this.masterGain);
       osc.start();
 
       let noiseSrc: AudioBufferSourceNode | null = null;
+      let gust: OscillatorNode | null = null;
       if (this.noiseBuffer) {
         noiseSrc = this.ctx.createBufferSource();
         noiseSrc.buffer = this.noiseBuffer;
         noiseSrc.loop = true;
         const lpf = this.ctx.createBiquadFilter();
         lpf.type = 'lowpass';
-        lpf.frequency.value = 190;
+        lpf.frequency.value = tone.airHz;
         const ng = this.ctx.createGain();
-        ng.gain.value = 0.015;
+        ng.gain.value = tone.airGain;
+        if (tone.gustHz > 0) {
+          gust = this.ctx.createOscillator();
+          gust.frequency.value = tone.gustHz;
+          const depth = this.ctx.createGain();
+          depth.gain.value = tone.airGain * 0.6;
+          gust.connect(depth);
+          depth.connect(ng.gain);
+          gust.start();
+        }
         noiseSrc.connect(lpf);
         lpf.connect(ng);
         ng.connect(this.masterGain);
@@ -404,6 +442,8 @@ class SoundEngine {
             osc.disconnect();
             noiseSrc?.stop();
             noiseSrc?.disconnect();
+            gust?.stop();
+            gust?.disconnect();
           } catch {
             // Already stopped
           }

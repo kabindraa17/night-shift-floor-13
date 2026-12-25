@@ -8,6 +8,11 @@
     "dev:server": "pnpm --filter @ns13/server dev",
     "dev:client": "pnpm --filter @ns13/client dev",
     "build": "pnpm --filter @ns13/shared build && pnpm --filter @ns13/server build && pnpm --filter @ns13/client build",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "vitest": "^3.2.7"
   }
 }

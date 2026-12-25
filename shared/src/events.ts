@@ -15,6 +15,7 @@ import type {
   SandboxCommand,
   ShiftBotId
 } from './types.js';
+import type { EmoteId, PublicRoomInfo } from './social.js';
 
 export interface ActionAck {
   ok: boolean;
@@ -35,6 +36,11 @@ export interface ClientToServerEvents {
   'lobby:updateSettings': (payload: Partial<HostSettings>, ack?: (res: ActionAck) => void) => void;
   'lobby:addBot': (ack?: (res: ActionAck) => void) => void;
   'lobby:removeBot': (ack?: (res: ActionAck) => void) => void;
+  'lobby:kick': (payload: { playerId: string }, ack?: (res: ActionAck) => void) => void;
+  'lobby:transferHost': (payload: { playerId: string }, ack?: (res: ActionAck) => void) => void;
+  'rooms:listPublic': (ack: (rooms: PublicRoomInfo[]) => void) => void;
+  'player:emote': (payload: { emote: EmoteId }, ack?: (res: ActionAck) => void) => void;
+  'ghost:haunt': (ack?: (res: ActionAck) => void) => void;
   'lobby:startMatch': (ack?: (res: ActionAck) => void) => void;
   'lobby:returnToLobby': (ack?: (res: ActionAck) => void) => void;
   'player:input': (packet: PlayerInputPacket) => void;
@@ -67,5 +73,7 @@ export interface ServerToClientEvents {
   'cctv:privateState': (state: CctvPrivateState) => void;
   'meeting:state': (view: MeetingView | null) => void;
   'chat:message': (msg: ChatMessage) => void;
+  /** Sent to a player the host removed, just before their seat is dropped. */
+  'room:kicked': (payload: { message: string }) => void;
   'room:notice': (payload: { kind: 'info' | 'warn' | 'error'; message: string }) => void;
 }

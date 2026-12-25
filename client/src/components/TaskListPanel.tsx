@@ -32,7 +32,7 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
   const clampedPct = Math.min(100, Math.max(0, taskBarPct));
 
   return (
-    <div className="pointer-events-auto absolute top-3 left-3 z-20 flex w-64 flex-col gap-2">
+    <div className="pointer-events-auto absolute top-14 left-3 sm:top-3 z-20 flex w-64 flex-col gap-2">
       <ShiftClockHud
         clock={clock}
         taskBarPct={clampedPct}

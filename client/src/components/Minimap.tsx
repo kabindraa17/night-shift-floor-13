@@ -1,5 +1,8 @@
-import type { ArenaBlueprint, PlayerPrivateState, SabotageState, ShiftClockView, Vec2 } from '@ns13/shared';
+import type { ArenaBlueprint, PlayerPrivateState, RoomZone, SabotageState, ShiftClockView, Vec2 } from '@ns13/shared';
 import { Map as MapIcon, X } from 'lucide-react';
+import { THEME_PALETTES, mix } from '../engine/art/palette';
+import { keyLabel } from '../settings/bindings';
+import { useSettings } from '../settings/settings';
 
 interface MinimapProps {
   open: boolean;
@@ -13,6 +16,37 @@ interface MinimapProps {
   onToggle: () => void;
 }
 
+/** Splits a room name over up to three lines and picks the largest size that fits the room. */
+function fitLabel(room: RoomZone, maxSize: number): { lines: string[]; size: number } {
+  const words = room.name.toUpperCase().split(' ');
+  const fits = (lines: string[]): number =>
+    Math.min(
+      maxSize,
+      ...lines.map(l => (room.width * 0.92) / (l.length * 0.62)),
+      (room.height * 0.8) / (lines.length * 1.1)
+    );
+  let best = { lines: [words.join(' ')], size: 0 };
+  best.size = fits(best.lines);
+  for (let count = 2; count <= Math.min(3, words.length); count++) {
+    const target = Math.ceil(words.join(' ').length / count);
+    const lines: string[] = [];
+    let cur = '';
+    for (const w of words) {
+      const next = cur ? `${cur} ${w}` : w;
+      if (cur && next.length > target && lines.length < count - 1) {
+        lines.push(cur);
+        cur = w;
+      } else {
+        cur = next;
+      }
+    }
+    lines.push(cur);
+    const size = fits(lines);
+    if (size > best.size) best = { lines, size };
+  }
+  return best;
+}
+
 export function Minimap({
   open,
   arena,
@@ -24,6 +58,7 @@ export function Minimap({
   clock,
   onToggle
 }: MinimapProps) {
+  const mapKey = keyLabel(useSettings().bindings.map);
   const remainingTasks =
     privateState?.tasks.filter(t => !t.completed && t.nextNodeId !== null) ?? [];
 
@@ -35,7 +70,7 @@ export function Minimap({
         className="absolute top-3 right-3 z-20 inline-flex items-center gap-2 rounded-xl border-2 border-slate-700 bg-[#0B101D]/92 px-3 py-2 font-mono text-xs font-black text-slate-100 shadow-2xl transition hover:border-cyan-400"
       >
         <MapIcon className="h-4 w-4 text-cyan-400" />
-        <span>MAP [M]</span>
+        <span>MAP [{mapKey}]</span>
         {sabotage.kind && (
           <span className="h-2.5 w-2.5 animate-ping rounded-full bg-rose-500" />
         )}
@@ -58,7 +93,7 @@ export function Minimap({
               {arena.name} — Tactical Floorplan
             </h3>
             <p className="font-mono text-[10.5px] text-slate-400">
-              Yellow ! = Your Tasks · Red ! = Active Emergency · Cyan Dot = Your Location · Press [M] to close
+              Yellow ! = Your Tasks · Red ! = Active Emergency · Cyan Dot = Your Location · Press [{mapKey}] to close
             </p>
           </div>
           <button
@@ -74,52 +109,93 @@ export function Minimap({
           viewBox={`0 0 ${arena.width} ${arena.height}`}
           className="h-auto max-h-[68vh] w-full rounded-xl border border-slate-800 bg-[#070B14]"
         >
-          {/* Room footprints & readable labels */}
+          {/* Rooms are filled in their signage color; corridors stay neutral so routes stand out */}
           {arena.rooms.map(room => {
             const isLocked =
               (sabotage.kind === 'lockdown' && sabotage.lockedRoomId === room.id) ||
               clock?.sealedRoomId === room.id;
             const isDark = clock?.darkRoomIds.includes(room.id) ?? false;
+            const corridor = room.kind === 'corridor';
+            const accent = room.accent ?? THEME_PALETTES[arena.theme].accent;
+            const base = corridor ? '#2C374A' : mix(room.floorColor, accent, 0.24);
             return (
-              <g key={room.id}>
-                <rect
-                  x={room.x}
-                  y={room.y}
-                  width={room.width}
-                  height={room.height}
-                  fill={isLocked ? 'rgba(244, 63, 94, 0.2)' : isDark ? '#030509' : room.floorColor}
-                  stroke={isLocked ? '#F43F5E' : 'rgba(148, 163, 184, 0.2)'}
-                  strokeWidth={isLocked ? 10 : 4}
-                />
-                <text
-                  x={room.x + room.width / 2}
-                  y={room.y + room.height / 2}
-                  textAnchor="middle"
-                  dominantBaseline="middle"
-                  fill="rgba(226, 232, 240, 0.72)"
-                  fontSize={Math.max(26, Math.round(arena.width / 62))}
-                  fontWeight="800"
-                  fontFamily="ui-monospace, SFMono-Regular, monospace"
-                >
-                  {room.name.toUpperCase()}
-                </text>
+              <rect
+                key={room.id}
+                x={room.x}
+                y={room.y}
+                width={room.width}
+                height={room.height}
+                fill={isLocked ? '#5B1626' : isDark ? '#030509' : base}
+                stroke={isLocked ? '#F43F5E' : 'none'}
+                strokeWidth={10}
+              />
+            );
+          })}
+
+          {/* Solid walls are pale lines; glass is a dashed blue you can see through */}
+          {arena.walls.map(w => {
+            const glass = w.kind === 'GLASS';
+            return (
+              <g key={w.id} strokeLinecap="round">
+                <line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke={glass ? '#0C4A6E' : '#A3B1C6'} strokeWidth={12} />
+                {glass && (
+                  <line
+                    x1={w.x1}
+                    y1={w.y1}
+                    x2={w.x2}
+                    y2={w.y2}
+                    stroke="#7DD3FC"
+                    strokeWidth={8}
+                    strokeDasharray="26 20"
+                  />
+                )}
               </g>
             );
           })}
 
-          {/* SOLID & GLASS walls */}
-          {arena.walls.map(w => (
-            <line
-              key={w.id}
-              x1={w.x1}
-              y1={w.y1}
-              x2={w.x2}
-              y2={w.y2}
-              stroke={w.kind === 'GLASS' ? '#38BDF8' : '#64748B'}
-              strokeWidth={w.kind === 'GLASS' ? 10 : 14}
-              strokeLinecap="round"
+          {/* Hallway CCTV cameras */}
+          {arena.cctvCameras.map(cam => (
+            <circle
+              key={cam.id}
+              cx={cam.x}
+              cy={cam.y}
+              r={15}
+              fill={cctvCamerasActive ? '#EF4444' : '#475569'}
+              stroke="#0B0F19"
+              strokeWidth={4}
             />
           ))}
+
+          {/* Labels sit above the walls. Narrow corridors are left unlabeled rather than unreadable. */}
+          {arena.rooms.map(room => {
+            const corridor = room.kind === 'corridor';
+            const { lines, size } = fitLabel(room, arena.width / (corridor ? 78 : 56));
+            if (corridor && size < arena.width / 110) return null;
+            const isDark = clock?.darkRoomIds.includes(room.id) ?? false;
+            const cx = room.x + room.width / 2;
+            const cy = room.y + room.height / 2 - ((lines.length - 1) * size * 1.1) / 2;
+            return (
+              <text
+                key={room.id}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill={isDark ? '#FB7185' : corridor ? '#94A3B8' : '#F1F5F9'}
+                stroke="#070B14"
+                strokeWidth={size * 0.2}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+                fontSize={size}
+                fontWeight="800"
+                fontFamily="ui-monospace, SFMono-Regular, monospace"
+              >
+                {lines.map((l, i) => (
+                  <tspan key={l} x={cx} y={cy + i * size * 1.1}>
+                    {l}
+                  </tspan>
+                ))}
+              </text>
+            );
+          })}
 
           {/* Emergency Bell */}
           {arena.bellPos && (
@@ -141,19 +217,6 @@ export function Minimap({
               strokeWidth={6}
             />
           )}
-
-          {/* Hallway CCTV cameras */}
-          {arena.cctvCameras.map(cam => (
-            <circle
-              key={cam.id}
-              cx={cam.x}
-              cy={cam.y}
-              r={15}
-              fill={cctvCamerasActive ? '#EF4444' : '#475569'}
-              stroke="#0B0F19"
-              strokeWidth={4}
-            />
-          ))}
 
           {/* Yellow ! pins for player's active next task nodes */}
           {remainingTasks.map(t => {

@@ -130,7 +130,7 @@ export function MobileTouchControls({
             }`}
           >
             <Hand className="h-4 w-4" />
-            <span>{interaction.label.replace(/^\[E\]\s*/i, '')}</span>
+            <span>{interaction.label.replace(/\[[^\]]+\]\s*/, '')}</span>
           </button>
         )}
 

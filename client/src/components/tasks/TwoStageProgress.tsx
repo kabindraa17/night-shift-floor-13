@@ -60,8 +60,9 @@ export function TwoStageProgress({
   useEffect(() => {
     if (variant !== 'pin' || stepIndex !== 1) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key >= '0' && e.key <= '9') {
+      if (e.key.length === 1 && e.key >= '0' && e.key <= '9') {
         e.stopPropagation();
+        if (e.repeat) return;
         sound.play('task_click');
         setEnteredPin(prev => (prev.length < 4 ? prev + e.key : prev));
       } else if (e.key === 'Backspace') {
@@ -70,6 +71,8 @@ export function TwoStageProgress({
         setEnteredPin(prev => prev.slice(0, -1));
       } else if (e.key === 'Enter' && enteredPinRef.current.length === 4) {
         e.stopPropagation();
+        // Otherwise Enter also clicks whichever keypad button has focus
+        e.preventDefault();
         sound.play('task_click');
         onCompleteRef.current(enteredPinRef.current);
       }

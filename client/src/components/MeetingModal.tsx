@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { ArenaBlueprint, ChatMessage, MeetingView, PlayerPublicState } from '@ns13/shared';
+import { SHIFT_BOT_MAP, type ArenaBlueprint, type ChatMessage, type MeetingView, type PlayerPublicState } from '@ns13/shared';
 import { Bell, CheckCircle2, Megaphone, SkipForward } from 'lucide-react';
 import { sound } from '../audio/SoundEngine';
+import { useSettings } from '../settings/settings';
 import { BotAvatar } from './BotAvatar';
 import { ChatPanel } from './ChatPanel';
 import { EjectionCutscene } from './EjectionCutscene';
@@ -29,6 +30,7 @@ export function MeetingModal({
   onVote,
   onSendChat
 }: MeetingModalProps) {
+  const { colorNames } = useSettings();
   const [splashMeetingId, setSplashMeetingId] = useState<number | null>(view.id);
 
   useEffect(() => {
@@ -90,7 +92,7 @@ export function MeetingModal({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/90 p-3 backdrop-blur-md">
+    <div className="ns13-ui fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/90 p-3 backdrop-blur-md">
       <div className="flex h-full max-h-[760px] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-night-border bg-night-panel shadow-2xl">
         {/* Meeting Header */}
         <div className="border-b border-night-border bg-night-panel-2 px-4 py-3">
@@ -185,6 +187,9 @@ export function MeetingModal({
                               <Megaphone className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                             )}
                           </div>
+                          {colorNames && (
+                            <div className="text-[10px] text-slate-400">{SHIFT_BOT_MAP[seat.botId].colorName}</div>
+                          )}
                           <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px]">
                             {!seat.alive ? (
                               <span className="text-rose-400">OFFLINE</span>

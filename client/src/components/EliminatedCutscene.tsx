@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Ghost, ShieldAlert, Skull, Zap } from 'lucide-react';
 import type { KillAnimationStyle, ShiftBotId } from '@ns13/shared';
+import { actionForCode, isMoveAction, moveKeysLabel } from '../settings/bindings';
+import { getSettings, useReducedMotion, useSettings } from '../settings/settings';
+import { BotAvatar } from './BotAvatar';
 import { KillAnimationCanvas } from './KillAnimationCanvas';
 
 export interface EliminatedCutsceneData {
@@ -25,8 +28,15 @@ const STYLE_LABELS: Record<KillAnimationStyle, string> = {
   visor_beam: 'PLASMA VISOR'
 };
 
+function isFleeKey(code: string): boolean {
+  const action = actionForCode(getSettings().bindings, code);
+  return isMoveAction(action) || action === 'shaft';
+}
+
 export function EliminatedCutscene({ data, onDismiss }: EliminatedCutsceneProps) {
   const [canSkip, setCanSkip] = useState(false);
+  const { bindings } = useSettings();
+  const calm = useReducedMotion();
 
   const isKillerView = data?.perspective === 'killer';
   const durationMs = isKillerView ? 1200 : 2500;
@@ -47,13 +57,7 @@ export function EliminatedCutscene({ data, onDismiss }: EliminatedCutsceneProps)
         e.code === 'Space' ||
         e.code === 'Escape' ||
         e.code === 'Enter' ||
-        (isKillerView &&
-          (e.code === 'KeyW' ||
-            e.code === 'KeyA' ||
-            e.code === 'KeyS' ||
-            e.code === 'KeyD' ||
-            e.code === 'KeyV' ||
-            e.code.startsWith('Arrow')))
+        (isKillerView && isFleeKey(e.code))
       ) {
         onDismiss();
       }
@@ -119,13 +123,20 @@ export function EliminatedCutscene({ data, onDismiss }: EliminatedCutsceneProps)
           className="relative w-full overflow-hidden rounded-2xl border-y-4 bg-[#070B14] shadow-[0_0_90px_rgba(0,0,0,0.95)]"
           style={{ borderColor: accentColor }}
         >
-          <KillAnimationCanvas
-            attackerBotId={data.attackerBotId}
-            victimBotId={data.victimBotId}
-            cause={data.cause}
-            killStyle={data.killStyle}
-            durationMs={durationMs}
-          />
+          {calm ? (
+            <div className="flex items-center justify-center gap-10 py-10">
+              <BotAvatar botId={data.attackerBotId} size={96} />
+              <BotAvatar botId={data.victimBotId} size={96} dead />
+            </div>
+          ) : (
+            <KillAnimationCanvas
+              attackerBotId={data.attackerBotId}
+              victimBotId={data.victimBotId}
+              cause={data.cause}
+              killStyle={data.killStyle}
+              durationMs={durationMs}
+            />
+          )}
           <span
             className="pointer-events-none absolute top-2.5 right-3 rounded-md border px-2 py-0.5 font-mono text-[10px] font-black tracking-widest uppercase"
             style={{
@@ -170,7 +181,7 @@ export function EliminatedCutscene({ data, onDismiss }: EliminatedCutsceneProps)
         <p className="mt-3 font-mono text-[11px] text-slate-400">
           {canSkip
             ? isKillerView
-              ? 'Move (WASD) or click to flee immediately'
+              ? `Move (${moveKeysLabel(bindings)}) or click to flee immediately`
               : 'Click anywhere or press Space to continue'
             : '...'}
         </p>

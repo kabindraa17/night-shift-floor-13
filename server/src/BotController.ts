@@ -3,15 +3,18 @@ import {
   POWER_CONSTANTS,
   ROLE_SPECS,
   SABOTAGE_CONSTANTS,
+  SOCIAL_CONSTANTS,
   TASK_DEFS,
   hasLineOfSight,
   roleCanTakedown,
   type ActionAck,
+  type EmoteId,
   type SabotageKind,
   type Vec2,
   type WallSegment
 } from '@ns13/shared';
 import { findRoute } from './botNav.js';
+import { BOT_SKILLS, type BotSkill } from './botSkill.js';
 import { reportBody } from './MeetingEngine.js';
 import { isThirteenthHour } from './ShiftClock.js';
 import {
@@ -24,6 +27,7 @@ import {
 } from './PowerEngine.js';
 import { chance, cryptoRandomInt } from './rng.js';
 import { triggerSabotage, type CloseAllCctvFn } from './SabotageEngine.js';
+import { haunt, playEmote } from './SocialEngine.js';
 import type { BotBrain, ManagedRoom, ServerPlayer } from './serverTypes.js';
 import { completeTask, startTask } from './TaskEngine.js';
 
@@ -35,6 +39,19 @@ export interface BotTickDeps {
 export interface MeetingBotDeps {
   castVote: (room: ManagedRoom, actor: ServerPlayer, targetId: string) => ActionAck;
   sendChat: (room: ManagedRoom, actor: ServerPlayer, text: string, quick: boolean) => ActionAck;
+}
+
+/** A goal that takes longer than this to walk to is abandoned. */
+const MAX_TRAVEL_SEC = 45;
+const HAUNT_CHANCE_PER_SEC = 0.12;
+
+function skillOf(room: ManagedRoom): BotSkill {
+  return BOT_SKILLS[room.settings.botDifficulty];
+}
+
+/** Chances below are written per half-second think; faster thinkers must not roll more often overall. */
+function thinkChance(room: ManagedRoom, perHalfSecond: number): boolean {
+  return chance(perHalfSecond * (skillOf(room).thinkSec / 0.5));
 }
 
 export function createBotBrain(x: number, y: number): BotBrain {
@@ -53,6 +70,7 @@ export function createBotBrain(x: number, y: number): BotBrain {
     visitedRooms: [],
     sightings: [],
     vouchedClearIds: [],
+    travelSec: 0,
     lastEventId: 0,
     shaftPlan: 0,
     scapegoatBeeped: false,
@@ -62,6 +80,16 @@ export function createBotBrain(x: number, y: number): BotBrain {
     meetingChatDone: false,
     meetingDefenseDone: false
   };
+}
+
+/** Who a witness believes they saw: a disguised Mimic passes for the player it copied. */
+function apparentPlayerId(room: ManagedRoom, actorId: string): string {
+  const disguise = room.players.get(actorId)?.disguisedAsBotId;
+  if (!disguise) return actorId;
+  for (const p of room.players.values()) {
+    if (p.botId === disguise) return p.id;
+  }
+  return actorId;
 }
 
 function getRoomAt(room: ManagedRoom, x: number, y: number): { id: string; name: string } | null {
@@ -125,7 +153,7 @@ function recordBotObservations(
         atSec: room.elapsedSec,
         workingTask: Boolean(other.activeTask) || other.repairActive
       });
-      if (brain.sightings.length > 16) brain.sightings.shift();
+      if (brain.sightings.length > skillOf(room).sightingSize) brain.sightings.shift();
     }
 
     // Vouch clear if we physically saw them repairing a sabotage or triggering a Visual Proof!
@@ -198,7 +226,7 @@ function hasLivingWitness(
     if (!other.alive || other.inShaftId) continue;
     if (isAntag && other.faction === 'antagonist') continue;
     const d = Math.hypot(other.x - killer.x, other.y - killer.y);
-    if (d <= POWER_CONSTANTS.WITNESS_RADIUS && hasLineOfSight(other.x, other.y, killer.x, killer.y, allWalls)) {
+    if (d <= POWER_CONSTANTS.WITNESS_RADIUS * skillOf(room).cautionScale && hasLineOfSight(other.x, other.y, killer.x, killer.y, allWalls)) {
       return true;
     }
   }
@@ -274,7 +302,10 @@ function computeSabotageResponders(room: ManagedRoom): Map<string, string> {
   return assignments;
 }
 
-function tickLobbyBot(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void {
+const FRIENDLY_EMOTES: readonly EmoteId[] = ['wave', 'thumbs_up', 'laugh', 'sleepy', 'heart'];
+
+/** Aimless strolling: lobby bots, and ghosts with nothing left to do. */
+function tickStrollingBot(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void {
   const brain = bot.brain;
   if (!brain) return;
 
@@ -296,6 +327,7 @@ function tickLobbyBot(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void
   if (dist < 22) {
     brain.goal = null;
     brain.pauseSec = 0.6 + Math.random() * 1.4;
+    if (chance(0.12)) playEmote(room, bot, FRIENDLY_EMOTES[cryptoRandomInt(FRIENDLY_EMOTES.length)]);
     bot.moveX = 0;
     bot.moveY = 0;
     return;
@@ -313,9 +345,16 @@ function tickGhostBot(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void
   const brain = bot.brain;
   if (!brain) return;
 
-  if (!ROLE_SPECS[bot.role].countsTowardTaskBar) {
-    bot.moveX = 0;
-    bot.moveY = 0;
+  if (room.settings.ghostHaunts && bot.hauntCooldownSec <= 0 && chance(HAUNT_CHANCE_PER_SEC * dtSec)) {
+    const someoneNear = [...room.players.values()].some(
+      p => p.alive && Math.hypot(p.x - bot.x, p.y - bot.y) <= SOCIAL_CONSTANTS.HAUNT_RADIUS
+    );
+    if (someoneNear) haunt(room, bot);
+  }
+
+  const hasWork = ROLE_SPECS[bot.role].countsTowardTaskBar && bot.tasks.some(t => !t.completed);
+  if (!hasWork) {
+    tickStrollingBot(room, bot, dtSec);
     return;
   }
 
@@ -377,7 +416,8 @@ function tickGhostBot(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void
     if (started.ok) {
       const task = bot.tasks.find(t => !t.completed && t.nodeIds[t.stepIndex] === node.id);
       const minSec = task ? TASK_DEFS[task.taskType].minStepSec : 1.5;
-      brain.waitSec = minSec + 0.3 + Math.random() * 0.7;
+      const skill = skillOf(room);
+      brain.waitSec = minSec + skill.taskExtraMinSec + Math.random() * skill.taskExtraRandSec * (7 / 9);
       bot.moveX = 0;
       bot.moveY = 0;
     } else {
@@ -394,13 +434,14 @@ function tickGhostBot(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void
 export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): void {
   if (room.phase === 'lobby') {
     for (const p of room.players.values()) {
-      if (p.isBot) tickLobbyBot(room, p, dtSec);
+      if (p.isBot) tickStrollingBot(room, p, dtSec);
     }
     return;
   }
 
   if (room.phase !== 'playing') return;
 
+  const skill = skillOf(room);
   const allWalls = getAllWalls(room);
   const sabotageResponders = computeSabotageResponders(room);
 
@@ -418,17 +459,20 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
     // 1. Observe world events within witness range & LOS
     for (const ev of room.worldEvents) {
       if (ev.id <= brain.lastEventId) continue;
-      if (ev.actorId !== bot.id) {
+      if (ev.actorId !== bot.id && (skill.noticeChance >= 1 || chance(skill.noticeChance))) {
         const d = Math.hypot(ev.x - bot.x, ev.y - bot.y);
         if (d <= POWER_CONSTANTS.WITNESS_RADIUS && hasLineOfSight(bot.x, bot.y, ev.x, ev.y, allWalls)) {
-          const evRoom = getRoomAt(room, ev.x, ev.y);
-          brain.memory.push({
-            suspectId: ev.actorId,
-            kind: ev.kind,
-            atSec: ev.atSec,
-            roomName: evRoom?.name
-          });
-          if (brain.memory.length > 12) brain.memory.shift();
+          const seenAsId = apparentPlayerId(room, ev.actorId);
+          if (seenAsId !== bot.id) {
+            const evRoom = getRoomAt(room, ev.x, ev.y);
+            brain.memory.push({
+              suspectId: seenAsId,
+              kind: ev.kind,
+              atSec: ev.atSec,
+              roomName: evRoom?.name
+            });
+            if (brain.memory.length > skillOf(room).memorySize) brain.memory.shift();
+          }
         }
       }
     }
@@ -530,7 +574,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
     // 7. Role powers & body sight think step (every 0.5s)
     brain.thinkSec -= dtSec;
     if (brain.thinkSec <= 0) {
-      brain.thinkSec = 0.5;
+      brain.thinkSec = skill.thinkSec;
       runBotRoleThink(room, bot, allWalls, deps);
       if (room.phase !== 'playing') return;
       if (bot.watchingCctv || bot.inShaftId || !bot.alive) continue;
@@ -634,6 +678,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
         brain.goal = null;
         continue;
       }
+      brain.travelSec = 0;
     }
 
     // 11. Periodic repath for moving hunt targets
@@ -699,7 +744,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       if (started.ok) {
         const task = bot.tasks.find(t => !t.completed && t.nodeIds[t.stepIndex] === nodeId);
         const minSec = task ? TASK_DEFS[task.taskType].minStepSec : 1.5;
-        brain.waitSec = minSec + 0.3 + Math.random() * 0.9;
+        brain.waitSec = minSec + skill.taskExtraMinSec + Math.random() * skill.taskExtraRandSec;
         bot.moveX = 0;
         bot.moveY = 0;
         brain.stuckSec = 0;
@@ -736,7 +781,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
 
     while (brain.route.length > 1) {
       const wp = brain.route[0];
-      if (Math.hypot(wp.x - bot.x, wp.y - bot.y) < 22) {
+      if (Math.hypot(wp.x - bot.x, wp.y - bot.y) < 14) {
         brain.route.shift();
       } else {
         break;
@@ -760,6 +805,14 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
     }
 
     // 14. Stuck detection & recovery
+    brain.travelSec += dtSec;
+    if (brain.travelSec >= MAX_TRAVEL_SEC && brain.goal.kind !== 'repair') {
+      // Walking but never arriving, e.g. pacing around an obstacle: try somewhere else first.
+      const wp = pickRandomWaypoint(room);
+      brain.travelSec = 0;
+      brain.goal = { kind: 'wander', x: wp.x, y: wp.y };
+      brain.route = findRoute(room.arena, allWalls, { x: bot.x, y: bot.y }, wp);
+    }
     brain.stuckSec += dtSec;
     if (brain.stuckSec >= 1.5) {
       const moved = Math.hypot(bot.x - brain.lastX, bot.y - brain.lastY);
@@ -773,9 +826,9 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
           brain.stuckCount = 0;
           const wp = pickRandomWaypoint(room);
           brain.goal = { kind: 'wander', x: wp.x, y: wp.y };
-          brain.route = findRoute(room.arena, allWalls, { x: bot.x, y: bot.y }, wp);
+          brain.route = findRoute(room.arena, allWalls, { x: bot.x, y: bot.y }, wp, true);
         } else {
-          brain.route = findRoute(room.arena, allWalls, { x: bot.x, y: bot.y }, goalPos);
+          brain.route = findRoute(room.arena, allWalls, { x: bot.x, y: bot.y }, goalPos, true);
         }
       } else {
         brain.stuckCount = 0;
@@ -796,6 +849,14 @@ function runBotRoleThink(
   // Record room-visit alibis, LOS player sightings, and visual/repair vouches
   recordBotObservations(room, bot, allWalls);
 
+  // Small talk with whoever is close by
+  if (thinkChance(room, 0.012)) {
+    const company = [...room.players.values()].some(
+      p => p.id !== bot.id && p.alive && !p.inShaftId && Math.hypot(p.x - bot.x, p.y - bot.y) <= 220
+    );
+    if (company) playEmote(room, bot, FRIENDLY_EMOTES[cryptoRandomInt(FRIENDLY_EMOTES.length)]);
+  }
+
   // Body sight check for living non-antagonist bots
   if (
     bot.faction !== 'antagonist' &&
@@ -807,7 +868,8 @@ function runBotRoleThink(
     for (const b of room.bodies) {
       const d = Math.hypot(b.x - bot.x, b.y - bot.y);
       if (d <= MEETING_CONSTANTS.BOT_REPORT_SIGHT && hasLineOfSight(bot.x, bot.y, b.x, b.y, allWalls)) {
-        brain.reportDelaySec = 0.6 + Math.random() * 0.8;
+        brain.reportDelaySec = skillOf(room).reportDelayMinSec + Math.random() * skillOf(room).reportDelayRandSec;
+        playEmote(room, bot, 'scared');
         break;
       }
     }
@@ -836,7 +898,7 @@ function runBotRoleThink(
               kind: 'audit',
               atSec: room.elapsedSec
             });
-            if (brain.memory.length > 12) brain.memory.shift();
+            if (brain.memory.length > skillOf(room).memorySize) brain.memory.shift();
           } else if (!brain.vouchedClearIds.includes(bot.lastAudit.targetId)) {
             brain.vouchedClearIds.push(bot.lastAudit.targetId);
           }
@@ -846,7 +908,7 @@ function runBotRoleThink(
       break;
 
     case 'security_lead':
-      if (bot.cctvPortableCooldownSec <= 0 && !room.powerOutage && chance(0.1)) {
+      if (bot.cctvPortableCooldownSec <= 0 && !room.powerOutage && thinkChance(room, 0.1)) {
         usePrimary(room, bot, deps.openPortableCctv);
       }
       break;
@@ -905,7 +967,7 @@ function runBotRoleThink(
     room.sabotage.kind === null &&
     room.elapsedSec >= SABOTAGE_CONSTANTS.START_DELAY_SEC &&
     room.sabotageCooldownSec <= 0 &&
-    chance(0.02)
+    thinkChance(room, 0.02)
   ) {
     const roll = cryptoRandomInt(100);
     const kind: SabotageKind = roll < 45 ? 'power' : roll < 80 ? 'lockdown' : 'meltdown';
@@ -955,7 +1017,7 @@ function findRecentSightingNearBody(room: ManagedRoom, bot: ServerPlayer): { pla
 
   for (let i = brain.sightings.length - 1; i >= 0; i--) {
     const s = brain.sightings[i];
-    if (room.elapsedSec - s.atSec > 18) break;
+    if (room.elapsedSec - s.atSec > skillOf(room).recallSec) break;
     if (s.roomId !== m.reportedBodyRoomId) continue;
     if (brain.vouchedClearIds.includes(s.playerId)) continue;
     const cand = room.players.get(s.playerId);
@@ -973,7 +1035,7 @@ function findRecentSafeBuddy(room: ManagedRoom, bot: ServerPlayer): { player: Se
 
   for (let i = brain.sightings.length - 1; i >= 0; i--) {
     const s = brain.sightings[i];
-    if (room.elapsedSec - s.atSec > 18) break;
+    if (room.elapsedSec - s.atSec > skillOf(room).recallSec) break;
     if (m?.reportedBodyRoomId && s.roomId === m.reportedBodyRoomId) continue;
     const cand = room.players.get(s.playerId);
     if (!cand || !cand.alive || cand.id === bot.id) continue;
@@ -1083,7 +1145,7 @@ function composeBotChat(room: ManagedRoom, bot: ServerPlayer): string {
           .find(
             s =>
               s.playerId === targetId &&
-              room.elapsedSec - s.atSec <= 16 &&
+              room.elapsedSec - s.atSec <= skillOf(room).recallSec - 2 &&
               (!m.reportedBodyRoomId || s.roomId !== m.reportedBodyRoomId)
           );
         if (safeSight) {
@@ -1209,6 +1271,15 @@ function decideBotVote(room: ManagedRoom, bot: ServerPlayer): string {
   const isAntag = bot.faction === 'antagonist';
   const isKiller = isAntag || bot.role === 'rogue_agent';
 
+  const skill = skillOf(room);
+  if (skill.wildVoteChance > 0 && chance(skill.wildVoteChance)) {
+    const guesses = [...room.players.values()].filter(
+      p => p.alive && p.id !== bot.id && !(isAntag && p.faction === 'antagonist')
+    );
+    if (guesses.length > 0 && chance(0.5)) return guesses[cryptoRandomInt(guesses.length)].id;
+    return 'skip';
+  }
+
   // Hard personal witness always wins first
   const topHard = pickTopMemorySuspect(room, bot);
   if (topHard) return topHard.suspect.id;
@@ -1236,7 +1307,11 @@ function decideBotVote(room: ManagedRoom, bot: ServerPlayer): string {
   }
 
   // Signal 3: Structured claims made in this meeting (hard accusations, soft leads, vouches)
+  const caught = new Set(
+    skill.distrustsAccused ? m.claims.filter(c => c.kind === 'accuse' && c.hardProof).map(c => c.targetId) : []
+  );
   for (const claim of m.claims) {
+    if (caught.has(claim.speakerId)) continue;
     if (!claim.targetId || !scores.has(claim.targetId)) continue;
     if (claim.speakerId === bot.id) continue;
     const cur = scores.get(claim.targetId) ?? 0;

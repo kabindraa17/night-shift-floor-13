@@ -1,70 +1,4 @@
-import type { ArenaBlueprint, MapId, MapSummary, WallSegment } from '../types.js';
-
-export const MAP_CATALOG: readonly MapSummary[] = [
-  {
-    id: 'basement_b2',
-    name: 'Basement B2 — Archive Vault',
-    subtitle: '8 Rooms · Tight solid corridors',
-    sizeClass: 'small',
-    recommendedMin: 6,
-    recommendedMax: 8,
-    roomCount: 8,
-    width: 1800,
-    height: 1200,
-    hasGlassWalls: false,
-    cctvCount: 3
-  },
-  {
-    id: 'skybridge_13',
-    name: 'Skybridge 13 — Observation Deck',
-    subtitle: '8 Rooms · 3-lane loop + Glass walls',
-    sizeClass: 'small',
-    recommendedMin: 6,
-    recommendedMax: 8,
-    roomCount: 8,
-    width: 1900,
-    height: 1150,
-    hasGlassWalls: true,
-    cctvCount: 3
-  },
-  {
-    id: 'floor13',
-    name: 'Floor 13 — Corporate Wing',
-    subtitle: '12 Rooms · Wide corporate hallways',
-    sizeClass: 'large',
-    recommendedMin: 9,
-    recommendedMax: 12,
-    roomCount: 12,
-    width: 2800,
-    height: 1800,
-    hasGlassWalls: false,
-    cctvCount: 4
-  },
-  {
-    id: 'penthouse14',
-    name: 'Penthouse 14 — Rooftop Lab',
-    subtitle: '11 Rooms · Circular Glass Atrium',
-    sizeClass: 'large',
-    recommendedMin: 9,
-    recommendedMax: 12,
-    roomCount: 11,
-    width: 2600,
-    height: 1700,
-    hasGlassWalls: true,
-    cctvCount: 4
-  }
-] as const;
-
-export function getMapRecommendation(mapId: MapId, playerCount: number): {
-  recommended: boolean;
-  crowdedWarning: boolean;
-} {
-  const map = MAP_CATALOG.find(m => m.id === mapId);
-  if (!map) return { recommended: false, crowdedWarning: false };
-  const recommended = playerCount >= map.recommendedMin && playerCount <= map.recommendedMax;
-  const crowdedWarning = map.sizeClass === 'small' && playerCount >= 9;
-  return { recommended, crowdedWarning };
-}
+import type { ArenaBlueprint, WallSegment } from '../types.js';
 
 function rectWalls(prefix: string, x: number, y: number, w: number, h: number, kind: 'SOLID' | 'GLASS'): WallSegment[] {
   return [
@@ -82,6 +16,7 @@ function rectWalls(prefix: string, x: number, y: number, w: number, h: number, k
 export const ELEVATOR_LOBBY_ARENA: ArenaBlueprint = {
   id: 'elevator_lobby',
   name: 'Floor 13 — Elevator Lobby',
+  theme: 'lobby',
   width: 1100,
   height: 700,
   rooms: [

@@ -128,7 +128,7 @@ export function SandboxPanel({
   }
 
   return (
-    <aside className="fixed top-14 right-3 z-30 flex max-h-[calc(100dvh-136px)] w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-amber-400/45 bg-night-panel/95 text-slate-100 shadow-2xl backdrop-blur-md">
+    <aside className="fixed top-14 right-3 z-30 flex max-h-[calc(100dvh/var(--ns13-ui-scale,1)-136px)] w-80 max-w-[calc(100vw/var(--ns13-ui-scale,1)-24px)] flex-col overflow-hidden rounded-2xl border border-amber-400/45 bg-night-panel/95 text-slate-100 shadow-2xl backdrop-blur-md">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-night-border bg-amber-500/10 px-3 py-2">
         <div className="flex items-center gap-2">

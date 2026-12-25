@@ -234,3 +234,32 @@
 .ns13-task-toast {
   animation: ns13-task-toast 2.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+/* Interface size setting. The canvas, joysticks and drag tasks stay unscaled because they read pointer coordinates. */
+.ns13-ui {
+  zoom: var(--ns13-ui-scale, 1);
+}
+
+/* Reduced motion setting: animations jump to their end state and loops stop. */
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+html[data-reduced-motion='true'] .ns13-cutscene-flash {
+  display: none;
+}
+
+html[data-reduced-motion='true'] .ns13-glitch-overlay {
+  opacity: 0.35;
+}
+
+/* The toast's animation ends invisible, so it has to be switched off rather than shortened. */
+html[data-reduced-motion='true'] .ns13-task-toast {
+  animation: none !important;
+  transform: translate(-50%, 0);
+}

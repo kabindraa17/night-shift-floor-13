@@ -1,4 +1,4 @@
-import { castLightRay, type Vec2, type VisionStyleOption, type WallSegment } from '@ns13/shared';
+import { castLightRay, hasLineOfSight, type Vec2, type VisionStyleOption, type WallSegment } from '@ns13/shared';
 
 export interface LightingParams {
   viewWidth: number;
@@ -17,6 +17,31 @@ export interface LightingParams {
   visionScale?: number;
   cctvRadius?: number;
   blackoutStatic?: boolean;
+}
+
+const CONE_HALF_ARC = (35 * Math.PI) / 180;
+
+/** Radius seen in every direction, plus the longer flashlight cone when there is one. */
+function visionShape(p: LightingParams): { ring: number; cone: number } {
+  if (p.cctvRadius !== undefined) return { ring: p.cctvRadius, cone: 0 };
+  if (p.nightVision) return { ring: 340, cone: 0 };
+  const scale = p.visionScale ?? 1;
+  if (p.visionStyle === 'classic_360') return { ring: (p.powerOutage ? 120 : 320) * scale, cone: 0 };
+  return { ring: p.powerOutage ? 75 : 130, cone: (p.powerOutage ? 180 : 420) * scale };
+}
+
+/** Whether a world point is inside the area the darkness mask leaves visible. */
+export function isInVision(p: LightingParams, x: number, y: number): boolean {
+  if (p.blackoutStatic) return false;
+  const dx = x - p.originX;
+  const dy = y - p.originY;
+  const dist = Math.hypot(dx, dy);
+  const { ring, cone } = visionShape(p);
+  if (dist > ring) {
+    const off = Math.atan2(dy, dx) - p.aimAngle;
+    if (dist > cone || Math.cos(off) < Math.cos(CONE_HALF_ARC)) return false;
+  }
+  return hasLineOfSight(p.originX, p.originY, x, y, p.walls);
 }
 
 /**
@@ -153,7 +178,6 @@ export class LightingEngine {
       visionStyle,
       powerOutage,
       nightVision,
-      visionScale = 1,
       cctvRadius,
       blackoutStatic
     } = params;
@@ -178,6 +202,7 @@ export class LightingEngine {
       return;
     }
 
+    const shape = visionShape(params);
     let coneFanForGlow: Vec2[] | null = null;
     let coneRadiusForGlow = 0;
 
@@ -185,27 +210,26 @@ export class LightingEngine {
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, cctvRadius);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, cctvRadius, false, 0.97);
     } else if (nightVision) {
-      const r = 340;
+      const r = shape.ring;
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.94);
     } else if (visionStyle === 'classic_360') {
-      const r = (powerOutage ? 120 : 320) * visionScale;
+      const r = shape.ring;
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.98);
     } else {
       // Hybrid Flashlight (Default):
-      const ringRadius = powerOutage ? 75 : 130;
+      const ringRadius = shape.ring;
       const ringFan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 64, ringRadius);
       this.punchPolygon(mctx, oxScreen, oyScreen, ringFan, cameraX, cameraY, halfW, halfH, zoom, ringRadius, false, 0.93);
 
-      const coneRadius = (powerOutage ? 180 : 420) * visionScale;
-      const halfArc = (35 * Math.PI) / 180;
+      const coneRadius = shape.cone;
       const coneFan = this.buildRayFan(
         originX,
         originY,
         walls,
-        aimAngle - halfArc,
-        aimAngle + halfArc,
+        aimAngle - CONE_HALF_ARC,
+        aimAngle + CONE_HALF_ARC,
         56,
         coneRadius
       );
