@@ -17,11 +17,14 @@ import {
   type TaskNode,
   type VisionStyleOption,
   type VisualProofFx,
-  type WallSegment
+  type WallSegment,
+  isInVision,
+  type Vec2,
+  type VisionParams
 } from '@ns13/shared';
 import type { RenderedPlayer } from './Interpolator';
 import type { InteractionTarget } from './interactions';
-import { LightingEngine, isInVision, type LightingParams } from './Lighting';
+import { LightingEngine } from './Lighting';
 import { keyFor } from '../settings/settings';
 import { StaticMapBaker } from './StaticMapBaker';
 import { HAUNT_MS, drawEmoteBubble, drawHaunt } from './art/effects';
@@ -315,6 +318,51 @@ export function findNearestQTarget(
   return best;
 }
 
+/** Points on a Shift-Bot that count as seeing it, so it does not vanish while half in the light. */
+const SILHOUETTE: readonly Vec2[] = [
+  { x: 0, y: 0 },
+  { x: -14, y: 0 },
+  { x: 14, y: 0 },
+  { x: 0, y: -14 },
+  { x: 0, y: 14 }
+];
+
+/** What the local player can see right now, or null when nothing is hidden from them. */
+function buildVision(input: RenderFrameInput): VisionParams | null {
+  const { arena, phase, localPlayer, privateState, world, visionStyle, powerOutage, cctvState } = input;
+  if (phase !== 'playing' || !localPlayer?.alive) return null;
+
+  const watchedCam =
+    cctvState.active && cctvState.activeCameraId
+      ? arena.cctvCameras.find(c => c.id === cctvState.activeCameraId)
+      : undefined;
+  const darkRoomIds = world.clock?.darkRoomIds ?? [];
+  const localRoomDark = arena.rooms.some(
+    r =>
+      darkRoomIds.includes(r.id) &&
+      localPlayer.x >= r.x &&
+      localPlayer.x <= r.x + r.width &&
+      localPlayer.y >= r.y &&
+      localPlayer.y <= r.y + r.height
+  );
+
+  return {
+    originX: watchedCam ? watchedCam.x : localPlayer.x,
+    originY: watchedCam ? watchedCam.y : localPlayer.y,
+    aimAngle: localPlayer.aimAngle,
+    walls: world.lockdownWalls.length > 0 ? [...arena.walls, ...world.lockdownWalls] : arena.walls,
+    visionStyle,
+    powerOutage,
+    nightVision: privateState?.faction === 'antagonist' || privateState?.role === 'rogue_agent',
+    // A power outage already shrinks the beam, so the dark-room penalty does not stack with it.
+    visionScale: world.clock
+      ? beamScale(localRoomDark && !powerOutage, privateState?.batteryPct ?? 100)
+      : 1,
+    cctvRadius: watchedCam?.viewRadius,
+    blackoutStatic: Boolean(watchedCam && (powerOutage || cctvState.blackoutStatic))
+  };
+}
+
 /**
  * 4-Layer Canvas Renderer (Among Us–grade 2.5D polish):
  * 1) Room-themed floors, footprints, visual proofs, vents, diegetic task/sabotage consoles, low props & 2.5D walls
@@ -330,6 +378,8 @@ export class GameRenderer {
   private readonly bodyBornMs = new Map<string, { bornMs: number; knockAngle: number }>();
   private readonly worldSparks: WorldSpark[] = [];
   private readonly emoteStarts = new Map<string, { emote: EmoteId; startedAtMs: number }>();
+  /** Players drawn in the last frame. Hovering, tapping and targeting may only use these. */
+  visibleIds: ReadonlySet<string> = new Set();
   /** Kept here because a haunt outlasts the caller's one-second FX list. */
   private haunts: ActiveFx[] = [];
 
@@ -344,13 +394,12 @@ export class GameRenderer {
       nowMs,
       arena,
       phase,
-      players,
+      players: allPlayers,
       localPlayer,
       privateState,
       world,
       interaction,
       fxList,
-      visionStyle,
       powerOutage,
       cctvCamerasActive,
       cctvState,
@@ -362,11 +411,17 @@ export class GameRenderer {
 
     const zoom = (phase === 'lobby' ? 1.16 : WORLD_ZOOM) + zoomPunch;
 
+    // Nobody outside the lit area is drawn at all, not even as a dim outline under the darkness
+    const vision = buildVision(input);
+    const canSee = (p: Vec2) => !vision || SILHOUETTE.some(o => isInVision(vision, p.x + o.x, p.y + o.y));
+    const players = allPlayers.filter(p => p.id === localPlayer?.id || canSee(p));
+    const bodies = world.bodies.filter(canSee);
+    this.visibleIds = new Set(players.map(p => p.id));
+
     // Track freshly downed bodies for animated knockback/topple + physics spark burst
-    const activeBodyIds = new Set<string>();
-    for (const body of world.bodies) {
-      activeBodyIds.add(body.id);
-      if (!this.bodyBornMs.has(body.id)) {
+    const activeBodyIds = new Set(world.bodies.map(b => b.id));
+    for (const body of bodies) {
+      if (body.fresh && !this.bodyBornMs.has(body.id)) {
         let knockAngle = -0.35;
         let sparkColor = '#F43F5E';
         for (const item of fxList) {
@@ -749,7 +804,7 @@ export class GameRenderer {
       }
     }
 
-    for (const body of world.bodies) {
+    for (const body of bodies) {
       const born = this.bodyBornMs.get(body.id);
       const deathAnimT = born ? Math.min(1, (nowMs - born.bornMs) / 480) : 1;
       const knockAngle = born ? born.knockAngle : -0.35;
@@ -990,55 +1045,17 @@ export class GameRenderer {
     // =========================================================================
     // LAYER 3: Offscreen Darkness Mask + Volumetric Beam (Skipped for Ghosts)
     // =========================================================================
-    let vision: LightingParams | null = null;
-    if (phase === 'playing' && localPlayer && localPlayer.alive) {
-      const watchedCam =
-        cctvState.active && cctvState.activeCameraId
-          ? arena.cctvCameras.find(c => c.id === cctvState.activeCameraId)
-          : undefined;
-
-      const lightWalls =
-        world.lockdownWalls.length > 0
-          ? [...arena.walls, ...world.lockdownWalls]
-          : arena.walls;
-
-      const hasNightVision =
-        privateState?.faction === 'antagonist' || privateState?.role === 'rogue_agent';
-
-      const darkRoomIds = world.clock?.darkRoomIds ?? [];
-      const localRoomDark = arena.rooms.some(
-        r =>
-          darkRoomIds.includes(r.id) &&
-          localPlayer.x >= r.x &&
-          localPlayer.x <= r.x + r.width &&
-          localPlayer.y >= r.y &&
-          localPlayer.y <= r.y + r.height
-      );
-      // A power outage already shrinks the beam, so the dark-room penalty does not stack with it.
-      const visionScale = world.clock
-        ? beamScale(localRoomDark && !powerOutage, privateState?.batteryPct ?? 100)
-        : 1;
-
-      vision = {
+    if (vision) {
+      this.lighting.renderDarknessMask(ctx, {
+        ...vision,
         viewWidth,
         viewHeight,
         cameraX: camX,
         cameraY: camY,
-        zoom,
-        originX: watchedCam ? watchedCam.x : localPlayer.x,
-        originY: watchedCam ? watchedCam.y : localPlayer.y,
-        aimAngle: localPlayer.aimAngle,
-        walls: lightWalls,
-        visionStyle,
-        powerOutage,
-        nightVision: hasNightVision,
-        visionScale,
-        cctvRadius: watchedCam ? watchedCam.viewRadius : undefined,
-        blackoutStatic: Boolean(watchedCam && (powerOutage || cctvState.blackoutStatic))
-      };
-      this.lighting.renderDarknessMask(ctx, vision);
+        zoom
+      });
 
-      if (watchedCam && (powerOutage || cctvState.blackoutStatic)) {
+      if (vision.blackoutStatic) {
         ctx.save();
         ctx.fillStyle = 'rgba(226, 232, 240, 0.08)';
         for (let i = 0; i < 90; i++) {
@@ -1111,8 +1128,8 @@ export class GameRenderer {
         started = { emote: p.emote, startedAtMs: nowMs };
         this.emoteStarts.set(p.id, started);
       }
-      const ownBubble = p.id === localPlayer?.id && !cctvState.active;
-      if (vision && !ownBubble && !isInVision(vision, p.x, p.y)) continue;
+      // The viewer's own body is far from the camera while they watch CCTV
+      if (p.id === localPlayer?.id && cctvState.active && !canSee(p)) continue;
       drawEmoteBubble(ctx, p.x, p.y, p.emote, nowMs - started.startedAtMs);
     }
     for (const id of this.emoteStarts.keys()) {
@@ -1207,7 +1224,7 @@ export class GameRenderer {
     ) {
       let nearestBody = null;
       let bestDist: number = MEETING_CONSTANTS.REPORT_RANGE;
-      for (const b of world.bodies) {
+      for (const b of bodies) {
         const d = Math.hypot(b.x - localPlayer.x, b.y - localPlayer.y);
         if (d <= bestDist) {
           bestDist = d;

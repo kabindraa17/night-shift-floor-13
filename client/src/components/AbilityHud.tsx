@@ -83,13 +83,13 @@ function CircularGameButton({ btn }: { btn: CircleBtnSpec }) {
       onPointerUp={btn.onPointerUp}
       onPointerLeave={btn.onPointerUp}
       onPointerCancel={btn.onPointerUp}
-      className={`group relative flex h-[78px] w-[78px] touch-none flex-col items-center justify-center rounded-full border-[3px] font-mono shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${btn.bgClass} ${
+      className={`group relative flex h-[78px] w-[78px] touch-none max-sm:h-[60px] max-sm:w-[60px] flex-col items-center justify-center rounded-full border-[3px] font-mono shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${btn.bgClass} ${
         btn.pulse && !btn.disabled ? 'animate-pulse ring-4 ring-white/25' : ''
       }`}
     >
       {/* Radial Cooldown Ring */}
       {cdRatio > 0 && (
-        <svg className="pointer-events-none absolute -inset-[3px] h-[74px] w-[74px] -rotate-90">
+        <svg viewBox="0 0 74 74" className="pointer-events-none absolute -inset-[3px] h-[calc(100%+6px)] w-[calc(100%+6px)] -rotate-90">
           <circle
             cx="37"
             cy="37"
@@ -124,7 +124,7 @@ function CircularGameButton({ btn }: { btn: CircleBtnSpec }) {
         <Icon className="h-6 w-6 drop-shadow" />
       )}
 
-      <span className="mt-0.5 max-w-[62px] truncate text-[9.5px] font-black tracking-wide uppercase">
+      <span className="mt-0.5 max-w-[62px] truncate text-[9.5px] max-sm:max-w-[52px] max-sm:text-[8.5px] font-black tracking-wide uppercase">
         {btn.activeLabel ?? btn.label}
       </span>
     </button>
@@ -472,7 +472,7 @@ export function AbilityHud({
   });
 
   return (
-    <div className="absolute right-4 bottom-4 z-20 flex flex-wrap items-end justify-end gap-2.5">
+    <div className="absolute right-4 bottom-4 z-20 flex flex-wrap items-end justify-end gap-2.5 max-sm:right-3 max-sm:max-w-[200px] max-sm:gap-2">
       {buttons.map(btn => (
         <CircularGameButton key={btn.id} btn={btn} />
       ))}

@@ -32,6 +32,7 @@ import { saveMatch } from './profile/profileStore';
 import {
   clearSessionSeat,
   createGameSocket,
+  getClientId,
   loadSessionSeat,
   saveSessionSeat,
   type GameSocket
@@ -592,7 +593,7 @@ export default function App() {
       if (!socket) return;
       setBusy(true);
       setErrorMessage(null);
-      socket.emit('room:join', { roomCode, playerName, botId }, res => {
+      socket.emit('room:join', { roomCode, playerName, botId, clientId: getClientId() }, res => {
         setBusy(false);
         if (!res.ok || !res.data) {
           setErrorMessage(res.error ?? 'Failed to join room.');

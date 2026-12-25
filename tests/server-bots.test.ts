@@ -77,6 +77,8 @@ it('keeps regular bots at the values the game shipped with', () => {
     wildVoteChance: 0,
     distrustsAccused: false,
     cautionScale: 1,
+    huntLeadSec: 3,
+    huntDistanceWeight: 0.25,
     taskExtraMinSec: 0.3,
     taskExtraRandSec: 0.9
   });

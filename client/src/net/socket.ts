@@ -33,6 +33,22 @@ export function createGameSocket(): GameSocket {
   });
 }
 
+const CLIENT_ID_KEY = 'ns13.clientId';
+
+/** Random id for this browser. It carries no personal data and only lets a host's removal stick. */
+export function getClientId(): string {
+  const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  try {
+    const saved = localStorage.getItem(CLIENT_ID_KEY);
+    if (saved) return saved;
+    const id = fresh();
+    localStorage.setItem(CLIENT_ID_KEY, id);
+    return id;
+  } catch {
+    return fresh();
+  }
+}
+
 export function saveSessionSeat(seat: StoredSeat): void {
   try {
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(seat));

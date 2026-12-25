@@ -427,6 +427,8 @@ export interface DownedBody {
   victimName: string;
   x: number;
   y: number;
+  /** True for about a second after the takedown, so only a fresh fall is animated. */
+  fresh: boolean;
 }
 
 export interface Footprint {

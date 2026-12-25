@@ -93,6 +93,7 @@ import {
   tickAutoCancelTasks,
   toAssignedTaskView
 } from './TaskEngine.js';
+import { apparentPlayer, assignPublicIds, couldSee } from './Visibility.js';
 import { evaluateWinCondition } from './WinChecker.js';
 
 export type { RoomBroadcaster, RoomDebugState };
@@ -354,7 +355,9 @@ export class RoomManager {
         for (const pid of item.playerIds) {
           const p = room.players.get(pid);
           if (p?.socketId && !p.isBot) {
-            this.broadcaster.emitFx(p.socketId, item.fx);
+            // The victim sees who the attacker looked like, not who a disguised Mimic really is.
+            const { attackerId, ...seen } = item.fx;
+            this.broadcaster.emitFx(p.socketId, attackerId === p.id ? item.fx : seen);
           }
         }
       }
@@ -433,15 +436,24 @@ export class RoomManager {
   ): RoomSnapshot {
     const isHiddenPhase = room.phase === 'playing' || room.phase === 'meeting';
     const players: PlayerPublicState[] = [];
+    const sightWalls =
+      room.lockdownWalls.length > 0 ? [...room.arena.walls, ...room.lockdownWalls] : room.arena.walls;
 
-    for (const p of room.players.values()) {
-      if (isHiddenPhase) {
-        const isSelf = p.id === viewer.id;
-        if (!isSelf) {
-          if (p.inShaftId) continue;
-          if (!p.alive && viewer.alive) continue;
-        }
-      }
+    // Players the viewer cannot see are left out entirely, so a modified client has nothing to reveal.
+    const visible = [...room.players.values()].filter(p => {
+      if (!isHiddenPhase || p.id === viewer.id) return true;
+      if (p.inShaftId || (!p.alive && viewer.alive)) return false;
+      return couldSee(room, viewer, p, sightWalls);
+    });
+    const publicIds = assignPublicIds(
+      room,
+      viewer,
+      visible,
+      p =>
+        !isHiddenPhase || p.id === viewer.id || (viewer.faction === 'antagonist' && p.faction === 'antagonist')
+    );
+
+    for (const p of visible) {
 
       const isSelf = p.id === viewer.id;
       const viewerIsFellowAntag =
@@ -464,14 +476,16 @@ export class RoomManager {
           outName = p.disguisedName ?? p.name;
         }
       }
+      // Everything that could tell a copy from the original follows the disguise.
+      const looksLike = outBotId === p.botId ? p : apparentPlayer(room, p);
 
       players.push({
-        id: p.id,
+        id: publicIds.get(p) ?? p.id,
         name: outName,
         botId: outBotId,
-        isBot: p.isBot,
-        isHost: p.id === room.hostId,
-        connected: p.connected,
+        isBot: looksLike.isBot,
+        isHost: looksLike.id === room.hostId,
+        connected: looksLike.connected,
         alive: p.alive,
         x: Math.round(p.x * 10) / 10,
         y: Math.round(p.y * 10) / 10,
@@ -483,7 +497,7 @@ export class RoomManager {
         disguisedAsBotId: outDisguiseBot,
         disguisedName: outDisguiseName,
         inShaft: isHiddenPhase && isSelf && Boolean(p.inShaftId),
-        shieldedForViewer: isHiddenPhase && viewer.role === 'medic' && viewer.shieldTargetId === p.id,
+        shieldedForViewer: isHiddenPhase && viewer.role === 'medic' && viewer.shieldTargetId === looksLike.id,
         allyForViewer: viewerIsFellowAntag,
         spawnProtected: isHiddenPhase && p.alive && p.spawnProtectionSec > 0,
         emote: p.emote
@@ -500,14 +514,17 @@ export class RoomManager {
           }))
         : [];
 
-    const bodies = room.bodies.map(b => ({
-      id: b.id,
-      victimId: b.victimId,
-      victimBotId: b.victimBotId,
-      victimName: b.victimName,
-      x: b.x,
-      y: b.y
-    }));
+    const bodies = room.bodies
+      .filter(b => !isHiddenPhase || couldSee(room, viewer, b, sightWalls))
+      .map(b => ({
+        id: b.id,
+        victimId: b.victimId,
+        victimBotId: b.victimBotId,
+        victimName: b.victimName,
+        x: b.x,
+        y: b.y,
+        fresh: room.elapsedSec - b.atSec < 1
+      }));
 
     const visualProofs = room.visualProofs.map(vp => ({
       nodeId: vp.nodeId,
@@ -558,6 +575,9 @@ export class RoomManager {
       connected: true,
       alive: true,
       publiclyDead: false,
+      clientId: null,
+      seenIds: new Map(),
+      idHolders: new Map(),
       role: 'employee',
       faction: 'protagonist',
       x: params.x,
@@ -642,6 +662,7 @@ export class RoomManager {
       phase: 'lobby',
       hostId: playerId,
       settings: { ...DEFAULT_HOST_SETTINGS },
+      removedClientIds: new Set(),
       arena: ELEVATOR_LOBBY_ARENA,
       powerOutage: false,
       tick: 0,
@@ -699,12 +720,17 @@ export class RoomManager {
     socketId: string,
     rawCode: string,
     playerName: string,
-    preferredBotId?: ShiftBotId
+    preferredBotId?: ShiftBotId,
+    clientId?: string
   ): { ok: true; data: JoinSuccessPayload } | { ok: false; error: string } {
     const code = String(rawCode).trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) {
       return { ok: false, error: `Room "${code}" not found.` };
+    }
+    // Once someone has been removed, a join that will not say who it is cannot be told apart from them.
+    if (room.removedClientIds.size > 0 && (!clientId || room.removedClientIds.has(clientId))) {
+      return { ok: false, error: 'The host removed you from this room.' };
     }
     if (room.phase !== 'lobby') {
       return { ok: false, error: 'Shift already in progress. Wait for the next round.' };
@@ -731,6 +757,7 @@ export class RoomManager {
       y: spawn.y
     });
 
+    player.clientId = clientId ?? null;
     room.players.set(playerId, player);
     this.socketToSeat.set(socketId, { roomCode: code, playerId });
     this.broadcastState(room);
@@ -995,6 +1022,7 @@ export class RoomManager {
     const target = room.players.get(playerId);
     if (!target) return { ok: false, error: 'That player is no longer here.' };
 
+    if (!target.isBot) room.removedClientIds.add(target.clientId ?? '');
     if (target.socketId) {
       this.socketToSeat.delete(target.socketId);
       this.broadcaster.kickSocket(room.code, target.socketId, 'The host removed you from the room.');
@@ -1381,10 +1409,15 @@ export class RoomManager {
   // Phase 3 & Phase 4 Action Façades
   // =========================================================================
 
+  /** Clients name targets by the ids in their own snapshot, which a disguise can change. */
+  private resolveTarget(player: ServerPlayer, targetId?: string): string | undefined {
+    return targetId === undefined ? undefined : player.seenIds.get(targetId) ?? targetId;
+  }
+
   actionQ(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
-    const res = useQ(ctx.room, ctx.player, targetId);
+    const res = useQ(ctx.room, ctx.player, this.resolveTarget(ctx.player, targetId));
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
     return res;
@@ -1397,7 +1430,7 @@ export class RoomManager {
       ctx.room,
       ctx.player,
       (r, p) => this.openCctvForPlayer(r, p, 'portable'),
-      targetId
+      this.resolveTarget(ctx.player, targetId)
     );
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
@@ -1407,7 +1440,7 @@ export class RoomManager {
   actionSecondary(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
-    const res = useSecondary(ctx.room, ctx.player, targetId);
+    const res = useSecondary(ctx.room, ctx.player, this.resolveTarget(ctx.player, targetId));
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
     return res;

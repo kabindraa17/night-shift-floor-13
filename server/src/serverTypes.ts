@@ -109,6 +109,12 @@ export interface ServerPlayer {
   connected: boolean;
   alive: boolean;
   publiclyDead: boolean;
+  /** Random per-browser id, used only to keep removed players out. */
+  clientId: string | null;
+  /** Ids in this player's latest snapshot, mapped to the real player ids. */
+  seenIds: Map<string, string>;
+  /** Real id of whoever last appeared to this player under each public id. */
+  idHolders: Map<string, string>;
   role: RoleId;
   faction: Faction;
   x: number;
@@ -158,7 +164,7 @@ export interface ServerPlayer {
   brain: BotBrain | null;
 }
 
-export interface ServerBody extends DownedBody {
+export interface ServerBody extends Omit<DownedBody, 'fresh'> {
   atSec: number;
   killerId: string;
 }
@@ -263,6 +269,8 @@ export interface ManagedRoom {
   phase: RoomPhase;
   hostId: string;
   settings: HostSettings;
+  /** Browsers the host has removed from this room. */
+  removedClientIds: Set<string>;
   arena: ArenaBlueprint;
   powerOutage: boolean;
   tick: number;
@@ -339,6 +347,6 @@ export interface RoomDebugState {
   meetingStage: MeetingStage | null;
   meetingId: number | null;
   stats: RoomStats;
-  bodies: DownedBody[];
+  bodies: Array<Omit<DownedBody, 'fresh'>>;
   players: RoomDebugPlayer[];
 }

@@ -799,7 +799,6 @@ export function GameCanvas({
         isGhostNoClip
       );
       const players = interpolator.samplePlayers(localPlayerId, nowMs);
-      lastPlayersRef.current = players;
       const local = players.find(p => p.isLocal);
       localPlayerRef.current = local;
 
@@ -937,6 +936,7 @@ export function GameCanvas({
         tapMoveTarget: tapMoveRef.current,
         zoomPunch
       });
+      lastPlayersRef.current = players.filter(p => renderer.visibleIds.has(p.id));
 
       rafId = requestAnimationFrame(frame);
     };

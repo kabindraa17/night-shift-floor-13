@@ -1,47 +1,11 @@
-import { castLightRay, hasLineOfSight, type Vec2, type VisionStyleOption, type WallSegment } from '@ns13/shared';
+import { CONE_HALF_ARC, castLightRay, visionShape, type Vec2, type VisionParams, type WallSegment } from '@ns13/shared';
 
-export interface LightingParams {
+export interface LightingParams extends VisionParams {
   viewWidth: number;
   viewHeight: number;
   cameraX: number;
   cameraY: number;
   zoom?: number;
-  originX: number;
-  originY: number;
-  aimAngle: number;
-  walls: readonly WallSegment[];
-  visionStyle: VisionStyleOption;
-  powerOutage: boolean;
-  nightVision: boolean;
-  /** Shrinks normal vision for dark rooms and low battery (1 = full). */
-  visionScale?: number;
-  cctvRadius?: number;
-  blackoutStatic?: boolean;
-}
-
-const CONE_HALF_ARC = (35 * Math.PI) / 180;
-
-/** Radius seen in every direction, plus the longer flashlight cone when there is one. */
-function visionShape(p: LightingParams): { ring: number; cone: number } {
-  if (p.cctvRadius !== undefined) return { ring: p.cctvRadius, cone: 0 };
-  if (p.nightVision) return { ring: 340, cone: 0 };
-  const scale = p.visionScale ?? 1;
-  if (p.visionStyle === 'classic_360') return { ring: (p.powerOutage ? 120 : 320) * scale, cone: 0 };
-  return { ring: p.powerOutage ? 75 : 130, cone: (p.powerOutage ? 180 : 420) * scale };
-}
-
-/** Whether a world point is inside the area the darkness mask leaves visible. */
-export function isInVision(p: LightingParams, x: number, y: number): boolean {
-  if (p.blackoutStatic) return false;
-  const dx = x - p.originX;
-  const dy = y - p.originY;
-  const dist = Math.hypot(dx, dy);
-  const { ring, cone } = visionShape(p);
-  if (dist > ring) {
-    const off = Math.atan2(dy, dx) - p.aimAngle;
-    if (dist > cone || Math.cos(off) < Math.cos(CONE_HALF_ARC)) return false;
-  }
-  return hasLineOfSight(p.originX, p.originY, x, y, p.walls);
 }
 
 /**

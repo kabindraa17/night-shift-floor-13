@@ -77,7 +77,7 @@ export function CrewManifest({
               {asking ? (
                 <>
                   <span className="min-w-0 flex-1 truncate text-slate-200">
-                    {asking === 'kick' ? `Remove ${p.name}?` : `Make ${p.name} the host?`}
+                    {asking === 'kick' ? p.isBot ? `Remove ${p.name}?` : `Remove ${p.name}? They can't rejoin.` : `Make ${p.name} the host?`}
                   </span>
                   <button
                     type="button"

@@ -28,7 +28,8 @@ export interface JoinAck extends ActionAck {
 
 export interface ClientToServerEvents {
   'room:create': (payload: { playerName: string; botId?: ShiftBotId }, ack: (res: JoinAck) => void) => void;
-  'room:join': (payload: { roomCode: string; playerName: string; botId?: ShiftBotId }, ack: (res: JoinAck) => void) => void;
+  /** `clientId` is a random per-browser id. It lets a host's removal stick and is never sent to other players. */
+  'room:join': (payload: { roomCode: string; playerName: string; botId?: ShiftBotId; clientId?: string }, ack: (res: JoinAck) => void) => void;
   'room:reconnect': (payload: { roomCode: string; reconnectToken: string }, ack: (res: JoinAck) => void) => void;
   'room:leave': (ack?: (res: ActionAck) => void) => void;
   'lobby:selectBot': (payload: { botId: ShiftBotId }, ack?: (res: ActionAck) => void) => void;

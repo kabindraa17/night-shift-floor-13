@@ -14,6 +14,7 @@ import {
   type WallSegment
 } from '@ns13/shared';
 import { findRoute } from './botNav.js';
+import { apparentPlayer } from './Visibility.js';
 import { BOT_SKILLS, type BotSkill } from './botSkill.js';
 import { reportBody } from './MeetingEngine.js';
 import { isThirteenthHour } from './ShiftClock.js';
@@ -80,16 +81,6 @@ export function createBotBrain(x: number, y: number): BotBrain {
     meetingChatDone: false,
     meetingDefenseDone: false
   };
-}
-
-/** Who a witness believes they saw: a disguised Mimic passes for the player it copied. */
-function apparentPlayerId(room: ManagedRoom, actorId: string): string {
-  const disguise = room.players.get(actorId)?.disguisedAsBotId;
-  if (!disguise) return actorId;
-  for (const p of room.players.values()) {
-    if (p.botId === disguise) return p.id;
-  }
-  return actorId;
 }
 
 function getRoomAt(room: ManagedRoom, x: number, y: number): { id: string; name: string } | null {
@@ -236,7 +227,7 @@ function hasLivingWitness(
 function pickIsolatedVictim(room: ManagedRoom, killer: ServerPlayer): ServerPlayer | null {
   const isAntag = killer.faction === 'antagonist';
   let best: ServerPlayer | null = null;
-  let bestIsolation = -1;
+  let bestIsolation = -Infinity;
 
   for (const cand of room.players.values()) {
     if (cand.id === killer.id || !cand.alive || cand.inShaftId) continue;
@@ -252,7 +243,7 @@ function pickIsolatedVictim(room: ManagedRoom, killer: ServerPlayer): ServerPlay
     }
 
     const distFromKiller = Math.hypot(cand.x - killer.x, cand.y - killer.y);
-    const score = (nearestOther === Infinity ? 1200 : nearestOther) - distFromKiller * 0.25;
+    const score = (nearestOther === Infinity ? 1200 : nearestOther) - distFromKiller * skillOf(room).huntDistanceWeight;
     if (score > bestIsolation) {
       bestIsolation = score;
       best = cand;
@@ -462,7 +453,9 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       if (ev.actorId !== bot.id && (skill.noticeChance >= 1 || chance(skill.noticeChance))) {
         const d = Math.hypot(ev.x - bot.x, ev.y - bot.y);
         if (d <= POWER_CONSTANTS.WITNESS_RADIUS && hasLineOfSight(bot.x, bot.y, ev.x, ev.y, allWalls)) {
-          const seenAsId = apparentPlayerId(room, ev.actorId);
+          const actor = room.players.get(ev.actorId);
+          // A witness blames whoever a disguised Mimic was passing for.
+          const seenAsId = actor ? apparentPlayer(room, actor).id : ev.actorId;
           if (seenAsId !== bot.id) {
             const evRoom = getRoomAt(room, ev.x, ev.y);
             brain.memory.push({
@@ -642,7 +635,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
 
     // 10. Select a new goal if none
     if (!brain.goal) {
-      if (roleCanTakedown(bot.role) && bot.takedownCooldownSec <= 3) {
+      if (roleCanTakedown(bot.role) && bot.takedownCooldownSec <= skill.huntLeadSec) {
         const victim = pickIsolatedVictim(room, bot);
         if (victim) {
           brain.goal = { kind: 'hunt', targetId: victim.id };
@@ -683,7 +676,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
 
     // 11. Periodic repath for moving hunt targets
     if (brain.goal.kind === 'hunt') {
-      if (bot.takedownCooldownSec > 3) {
+      if (bot.takedownCooldownSec > skill.huntLeadSec) {
         brain.goal = null;
         brain.route = [];
         continue;
@@ -918,7 +911,7 @@ function runBotRoleThink(
         const suspectIds = new Set(
           brain.memory.filter(m => m.kind === 'takedown').map(m => m.suspectId)
         );
-        let sawSuspectInRange = false;
+        let spotted: string | undefined;
         for (const id of suspectIds) {
           const p = room.players.get(id);
           if (
@@ -928,12 +921,12 @@ function runBotRoleThink(
             Math.hypot(p.x - bot.x, p.y - bot.y) <= POWER_CONSTANTS.STUN_RANGE &&
             hasLineOfSight(bot.x, bot.y, p.x, p.y, allWalls)
           ) {
-            sawSuspectInRange = true;
+            spotted = id;
             break;
           }
         }
-        if (sawSuspectInRange) {
-          useQ(room, bot);
+        if (spotted) {
+          useQ(room, bot, spotted);
         }
       }
       break;

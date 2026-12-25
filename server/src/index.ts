@@ -131,7 +131,8 @@ io.on('connection', socket => {
       socket.id,
       str(p.roomCode),
       str(p.playerName),
-      optionalStr(p.botId) as ShiftBotId | undefined
+      optionalStr(p.botId) as ShiftBotId | undefined,
+      optionalStr(p.clientId)?.slice(0, 64)
     );
     if (res.ok) enterRoom(prev, res.data.roomCode);
     return res;

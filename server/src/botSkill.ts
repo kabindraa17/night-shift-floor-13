@@ -17,6 +17,10 @@ export interface BotSkill {
   distrustsAccused: boolean;
   /** Scales the distance at which a killer worries about witnesses. */
   cautionScale: number;
+  /** Starts stalking this many seconds before the next takedown is ready. */
+  huntLeadSec: number;
+  /** How much a long walk counts against a lone victim when a killer picks a target. */
+  huntDistanceWeight: number;
   taskExtraMinSec: number;
   taskExtraRandSec: number;
 }
@@ -33,6 +37,8 @@ export const BOT_SKILLS: Record<BotDifficulty, BotSkill> = {
     wildVoteChance: 0.4,
     distrustsAccused: false,
     cautionScale: 0.45,
+    huntLeadSec: 0,
+    huntDistanceWeight: 0.25,
     taskExtraMinSec: 1.6,
     taskExtraRandSec: 1.8
   },
@@ -47,6 +53,8 @@ export const BOT_SKILLS: Record<BotDifficulty, BotSkill> = {
     wildVoteChance: 0,
     distrustsAccused: false,
     cautionScale: 1,
+    huntLeadSec: 3,
+    huntDistanceWeight: 0.25,
     taskExtraMinSec: 0.3,
     taskExtraRandSec: 0.9
   },
@@ -57,11 +65,13 @@ export const BOT_SKILLS: Record<BotDifficulty, BotSkill> = {
     noticeChance: 1,
     memorySize: 24,
     sightingSize: 32,
-    recallSec: 30,
+    recallSec: 24,
     wildVoteChance: 0,
     distrustsAccused: true,
-    cautionScale: 1.4,
-    taskExtraMinSec: 0.1,
-    taskExtraRandSec: 0.3
+    cautionScale: 1.2,
+    huntLeadSec: 9,
+    huntDistanceWeight: 0.8,
+    taskExtraMinSec: 0,
+    taskExtraRandSec: 0.2
   }
 };

@@ -45,10 +45,11 @@ describe('emotes', () => {
     rm.debugSetRoles(code, { [amy.playerId]: 'mimic' });
     rm.setPlayerPositionForTest('amy', shaft.x, shaft.y);
     rm.setPlayerPositionForTest('ben', shaft.x + 40, shaft.y);
+    rm.setPlayerPositionForTest('host', shaft.x + 80, shaft.y); // near enough to see it happen
     rm.playerEmote('amy', 'laugh');
     expect(rm.actionPrimary('amy', ben.playerId).ok).toBe(true);
     tick(0.05);
-    const seen = snapshots.get('host')?.players.find(p => p.id === amy.playerId);
+    const seen = snapshots.get('host')?.players.find(p => p.x === shaft.x && p.y === shaft.y);
     expect(seen).toMatchObject({ name: 'ben', emote: null });
     expect(rm.shaftToggle('amy').ok).toBe(true);
     tick(2);
