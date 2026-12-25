@@ -11,7 +11,7 @@ import {
   Users,
   X
 } from 'lucide-react';
-import { MAP_CATALOG, ROLE_SPECS, type RoleId } from '@ns13/shared';
+import { MAP_CATALOG, ROLE_SPECS, SHIFT_CLOCK_CONSTANTS, type RoleId } from '@ns13/shared';
 
 interface HowToPlayModalProps {
   open: boolean;
@@ -173,6 +173,23 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                     Report bodies ([R]) or ring the central bell to share room alibis. Bots remember sightings and respond directly to your chat callouts!
                   </p>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/8 p-4">
+                <h3 className="font-mono text-xs font-black tracking-wider text-indigo-300 uppercase">
+                  The Night: 12 AM to 6 AM
+                </h3>
+                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
+                  <li>
+                    <b className="text-slate-100">2 AM:</b> lights fail room by room. Your flashlight battery drains in dark rooms and recharges in lit ones.
+                  </li>
+                  <li>
+                    <b className="text-rose-200">3 AM, The 13th Hour:</b> the clock stops for {SHIFT_CLOCK_CONSTANTS.THIRTEENTH_HOUR_SEC}s. Total blackout, no meetings, no cameras, no sabotages, and doors slam at random.
+                  </li>
+                  <li>
+                    <b className="text-slate-100">6 AM:</b> the shift ends. The crew wins with {SHIFT_CLOCK_CONSTANTS.QUOTA_PCT}% of tasks done; otherwise the surviving threats win.
+                  </li>
+                </ul>
               </div>
 
               <div className="rounded-xl border border-night-border bg-night-panel/70 p-4">

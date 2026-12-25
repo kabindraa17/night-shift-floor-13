@@ -44,6 +44,7 @@ const INITIAL_CCTV_STATE: CctvPrivateState = {
 };
 
 const INITIAL_WORLD: WorldDynamicState = {
+  clock: null,
   bodies: [],
   footprints: [],
   lockdownWalls: [],
@@ -53,6 +54,7 @@ const INITIAL_WORLD: WorldDynamicState = {
 
 const INITIAL_HUD: HudSnapshotState = {
   taskBarPct: 0,
+  clock: null,
   sabotage: { ...EMPTY_SABOTAGE }
 };
 
@@ -313,6 +315,7 @@ export default function App() {
       setCctvCamerasActive(snapshot.cctvCamerasActive);
 
       worldRef.current = {
+        clock: snapshot.clock,
         bodies: snapshot.bodies,
         footprints: snapshot.footprints,
         lockdownWalls: snapshot.lockdownWalls,
@@ -322,6 +325,7 @@ export default function App() {
 
       const nextHud: HudSnapshotState = {
         taskBarPct: Math.round(snapshot.taskBarPct * 100) / 100,
+        clock: snapshot.clock,
         sabotage: {
           ...snapshot.sabotage,
           remainingSec: Math.ceil(snapshot.sabotage.remainingSec),

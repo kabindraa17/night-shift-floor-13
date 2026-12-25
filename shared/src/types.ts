@@ -1,3 +1,5 @@
+import type { ShiftClockView } from './shiftClock.js';
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -250,6 +252,7 @@ export type SandboxCommand =
   | { kind: 'trigger_sabotage'; sabotage: SabotageKind; roomId?: string }
   | { kind: 'clear_sabotage' }
   | { kind: 'force_meeting' }
+  | { kind: 'set_shift_hour'; hour: number }
   | { kind: 'simulate_killed'; cause: 'takedown' | 'stun' | 'misfire' }
   | { kind: 'switch_map'; mapId: MapId };
 
@@ -266,6 +269,10 @@ export interface HostSettings {
   visualTaskProof: boolean;
   confirmEjects: boolean;
   anonymousVoting: boolean;
+  /** Runs the 12 AM → 6 AM night, including The 13th Hour. */
+  shiftClock: boolean;
+  /** Real seconds of play per in-game hour. */
+  shiftHourSec: number;
 }
 
 export const DEFAULT_HOST_SETTINGS: HostSettings = {
@@ -280,7 +287,9 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
   tasksPerEmployee: 6,
   visualTaskProof: true,
   confirmEjects: true,
-  anonymousVoting: false
+  anonymousVoting: false,
+  shiftClock: true,
+  shiftHourSec: 30
 };
 
 export type RoomPhase = 'lobby' | 'playing' | 'meeting' | 'ended';
@@ -429,6 +438,7 @@ export interface PlayerPrivateState {
   sabotageCooldownSec: number | null;
   activeTaskNodeId: string | null;
   spawnProtectionSec: number;
+  batteryPct: number;
   tasks: AssignedTaskView[];
   intel: IntelEntry[];
 }
@@ -446,6 +456,8 @@ export interface MatchStats {
   meetingsHeld: number;
   takedowns: number;
   ejectedNames: string[];
+  /** In-game time when the match ended, or null when the Shift Clock was off. */
+  endedAtLabel: string | null;
 }
 
 export interface MatchOutcome {
@@ -550,6 +562,7 @@ export interface RoomSnapshot {
   powerOutage: boolean;
   cctvCamerasActive: boolean;
   taskBarPct: number;
+  clock: ShiftClockView | null;
   sabotage: SabotageState;
   bodies: DownedBody[];
   footprints: Footprint[];

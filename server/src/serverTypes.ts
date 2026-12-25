@@ -144,6 +144,7 @@ export interface ServerPlayer {
   lastFootprintX: number;
   lastFootprintY: number;
   spawnProtectionSec: number;
+  batteryPct: number;
   preMeetingPos: { x: number; y: number; roomId: string | null } | null;
   brain: BotBrain | null;
 }
@@ -216,6 +217,20 @@ export interface ServerMeeting {
   dirty: boolean;
 }
 
+export interface ServerShiftClock {
+  sec: number;
+  hourSec: number;
+  running: boolean;
+  /** Room ids in the order their lights fail tonight. */
+  failOrder: string[];
+  thirteenthHourActive: boolean;
+  thirteenthHourDone: boolean;
+  /** Seconds left in The 13th Hour while it is active. */
+  thirteenthHourSec: number;
+  doorTimerSec: number;
+  sealedRoomId: string | null;
+}
+
 export interface RoomStats {
   meetingsHeld: number;
   takedowns: number;
@@ -238,6 +253,7 @@ export interface ManagedRoom {
   tick: number;
   realSec: number;
   elapsedSec: number;
+  clock: ServerShiftClock | null;
   outcome: MatchOutcome | null;
   sabotage: SabotageState;
   sabotageCooldownSec: number;

@@ -9,6 +9,7 @@ import {
   POWER_CONSTANTS,
   ROLE_SPECS,
   SABOTAGE_CONSTANTS,
+  SHIFT_CLOCK_CONSTANTS,
   SHIFT_BOTS,
   SHIFT_BOT_MAP,
   TASK_DEFS,
@@ -59,6 +60,13 @@ import {
 } from './PowerEngine.js';
 import { assignRoles, assignTasks, buildSingleAssignedTask } from './RoleAssigner.js';
 import { clearSabotage, tickSabotage, triggerSabotage } from './SabotageEngine.js';
+import {
+  buildShiftClockView,
+  createShiftClock,
+  jumpToHour,
+  takedownRechargeRate,
+  tickShiftClock
+} from './ShiftClock.js';
 import {
   applySpawnsToPlayers,
   findRoomIdAt,
@@ -240,6 +248,7 @@ export class RoomManager {
         : null,
       activeTaskNodeId: p.activeTask?.nodeId ?? null,
       spawnProtectionSec: Math.round(p.spawnProtectionSec * 10) / 10,
+      batteryPct: Math.round(p.batteryPct),
       tasks: p.tasks.map(t => toAssignedTaskView(room, t)),
       intel: p.intel
     };
@@ -479,6 +488,7 @@ export class RoomManager {
       powerOutage: room.powerOutage,
       cctvCamerasActive,
       taskBarPct: Math.round(taskBarPct * 100) / 100,
+      clock: room.phase === 'playing' || room.phase === 'meeting' ? buildShiftClockView(room) : null,
       sabotage: {
         ...room.sabotage,
         remainingSec: Math.round(room.sabotage.remainingSec * 10) / 10,
@@ -553,6 +563,7 @@ export class RoomManager {
       lastFootprintX: params.x,
       lastFootprintY: params.y,
       spawnProtectionSec: 0,
+      batteryPct: 100,
       preMeetingPos: null,
       brain: params.isBot ? createBotBrain(params.x, params.y) : null
     };
@@ -597,6 +608,7 @@ export class RoomManager {
       tick: 0,
       realSec: 0,
       elapsedSec: 0,
+      clock: null,
       outcome: null,
       sabotage: { ...EMPTY_SABOTAGE },
       sabotageCooldownSec: 0,
@@ -885,7 +897,13 @@ export class RoomManager {
       tasksPerEmployee: clamp(patch.tasksPerEmployee ?? s.tasksPerEmployee, 4, 9),
       visualTaskProof: patch.visualTaskProof ?? s.visualTaskProof,
       confirmEjects: patch.confirmEjects ?? s.confirmEjects,
-      anonymousVoting: patch.anonymousVoting ?? s.anonymousVoting
+      anonymousVoting: patch.anonymousVoting ?? s.anonymousVoting,
+      shiftClock: patch.shiftClock ?? s.shiftClock,
+      shiftHourSec: clamp(
+        patch.shiftHourSec ?? s.shiftHourSec,
+        SHIFT_CLOCK_CONSTANTS.MIN_HOUR_SEC,
+        SHIFT_CLOCK_CONSTANTS.MAX_HOUR_SEC
+      )
     };
 
     this.broadcastState(room);
@@ -945,6 +963,7 @@ export class RoomManager {
     room.arena = getPlayableArena(room.settings.mapId);
     room.phase = 'playing';
     room.elapsedSec = isSandbox ? SABOTAGE_CONSTANTS.START_DELAY_SEC : 0;
+    room.clock = createShiftClock(room.arena, room.settings);
     room.outcome = null;
     room.powerOutage = false;
     room.sabotage = { ...EMPTY_SABOTAGE };
@@ -1004,6 +1023,7 @@ export class RoomManager {
       p.cctvPortableCooldownSec = 0;
       p.lastFootprintAtSec = 0;
       p.preMeetingPos = null;
+      p.batteryPct = 100;
 
       p.role = roleMap.get(p.id) ?? 'employee';
       initRoleStateForMatch(p);
@@ -1051,6 +1071,7 @@ export class RoomManager {
     room.arena = ELEVATOR_LOBBY_ARENA;
     room.phase = 'lobby';
     room.elapsedSec = 0;
+    room.clock = null;
     room.outcome = null;
     clearSabotage(room);
     room.sabotageCooldownSec = 0;
@@ -1732,6 +1753,14 @@ export class RoomManager {
         return { ok: true };
       }
 
+      case 'set_shift_hour': {
+        if (!jumpToHour(room, cmd.hour)) {
+          return { ok: false, error: 'Shift Clock is off or that hour is invalid.' };
+        }
+        this.flushOutbox(room);
+        return { ok: true };
+      }
+
       case 'simulate_killed': {
         if (!player.socketId) return { ok: false, error: 'Host not connected.' };
         const bots = [...room.players.values()].filter(p => p.isBot);
@@ -1770,6 +1799,7 @@ export class RoomManager {
         room.settings.mapId = cmd.mapId;
         room.arena = nextArena;
         clearSabotage(room);
+        room.clock = createShiftClock(room.arena, room.settings);
         room.sabotageCooldownSec = 0;
         room.bodies = [];
         room.footprints = [];
@@ -2047,6 +2077,7 @@ export class RoomManager {
       } else {
         if (room.phase === 'playing') {
           room.elapsedSec += dtSec;
+          tickShiftClock(room, dtSec);
           if (room.emergencyCooldownSec > 0) {
             room.emergencyCooldownSec = Math.max(0, room.emergencyCooldownSec - dtSec);
           }
@@ -2074,7 +2105,10 @@ export class RoomManager {
               }
             }
             if (p.takedownCooldownSec > 0) {
-              p.takedownCooldownSec = Math.max(0, p.takedownCooldownSec - dtSec);
+              p.takedownCooldownSec = Math.max(
+                0,
+                p.takedownCooldownSec - dtSec * takedownRechargeRate(room)
+              );
             }
             if (p.primaryCooldownSec > 0) {
               p.primaryCooldownSec = Math.max(0, p.primaryCooldownSec - dtSec);

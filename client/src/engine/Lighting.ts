@@ -13,6 +13,8 @@ export interface LightingParams {
   visionStyle: VisionStyleOption;
   powerOutage: boolean;
   nightVision: boolean;
+  /** Shrinks normal vision for dark rooms and low battery (1 = full). */
+  visionScale?: number;
   cctvRadius?: number;
   blackoutStatic?: boolean;
 }
@@ -151,6 +153,7 @@ export class LightingEngine {
       visionStyle,
       powerOutage,
       nightVision,
+      visionScale = 1,
       cctvRadius,
       blackoutStatic
     } = params;
@@ -186,7 +189,7 @@ export class LightingEngine {
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.94);
     } else if (visionStyle === 'classic_360') {
-      const r = powerOutage ? 120 : 320;
+      const r = (powerOutage ? 120 : 320) * visionScale;
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.98);
     } else {
@@ -195,7 +198,7 @@ export class LightingEngine {
       const ringFan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 64, ringRadius);
       this.punchPolygon(mctx, oxScreen, oyScreen, ringFan, cameraX, cameraY, halfW, halfH, zoom, ringRadius, false, 0.93);
 
-      const coneRadius = powerOutage ? 180 : 420;
+      const coneRadius = (powerOutage ? 180 : 420) * visionScale;
       const halfArc = (35 * Math.PI) / 180;
       const coneFan = this.buildRayFan(
         originX,

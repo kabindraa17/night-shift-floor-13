@@ -21,6 +21,7 @@ import {
   type RoomPhase,
   type SabotageState,
   type SandboxState,
+  type ShiftClockView,
   type Vec2,
   type VisionStyleOption
 } from '@ns13/shared';
@@ -56,6 +57,7 @@ import {
 
 export interface HudSnapshotState {
   taskBarPct: number;
+  clock: ShiftClockView | null;
   sabotage: SabotageState;
 }
 
@@ -178,6 +180,7 @@ export function GameCanvas({
     phase,
     powerOutage,
     sabotageKind: hudState.sabotage.kind,
+    clock: hudState.clock,
     meetingView,
     outcome,
     privateState,
@@ -604,6 +607,7 @@ export function GameCanvas({
         if (cur.phase === 'playing' && local.alive && !cur.privateState?.inShaftId && !cur.cctvState.active) {
           const canRep =
             worldRef.current.sabotage.kind !== 'meltdown' &&
+            !worldRef.current.clock?.thirteenthHourSec &&
             worldRef.current.bodies.some(
               b => Math.hypot(b.x - local.x, b.y - local.y) <= MEETING_CONSTANTS.REPORT_RANGE
             );
@@ -941,7 +945,11 @@ export function GameCanvas({
       }
 
       // 3) Tap/Click directly on a Downed Body -> Report (or walk & report)
-      if (local.alive && worldRef.current.sabotage.kind !== 'meltdown') {
+      if (
+        local.alive &&
+        worldRef.current.sabotage.kind !== 'meltdown' &&
+        !worldRef.current.clock?.thirteenthHourSec
+      ) {
         for (const body of worldRef.current.bodies) {
           if (Math.hypot(body.x - worldPt.x, body.y - worldPt.y) <= 36) {
             const dist = Math.hypot(body.x - local.x, body.y - local.y);
@@ -1120,6 +1128,7 @@ export function GameCanvas({
             arena={arena}
             privateState={privateState}
             taskBarPct={hudState.taskBarPct}
+            clock={hudState.clock}
           />
 
           <SabotageBanner arena={arena} sabotage={hudState.sabotage} />
@@ -1132,6 +1141,7 @@ export function GameCanvas({
             cctvCamerasActive={cctvCamerasActive}
             privateState={privateState}
             sabotage={hudState.sabotage}
+            clock={hudState.clock}
             onToggle={() => setMinimapOpen(prev => !prev)}
           />
 
@@ -1188,6 +1198,7 @@ export function GameCanvas({
               sandbox={sandbox}
               privateState={privateState}
               sabotage={hudState.sabotage}
+              clock={hudState.clock}
               onCommand={actions.sandboxCmd}
             />
           )}

@@ -11,6 +11,7 @@ Real-time 6-to-12 player 2D top-down multiplayer social deduction game built as 
   - **Floor 13 — Corporate Wing** *(Large, 12 rooms, `2800×1800`, ≥160px doorways, Solid walls, 4 CCTV)* — ★ Recommended 9–12
   - **Penthouse 14 — Rooftop Lab** *(Large, 11 rooms, `2600×1700`, `SOLID` + `GLASS` Atrium Hub, 4 CCTV)* — ★ Recommended 9–12
 - **3 Factions & 11 Roles** — Vanilla Mode or partial-power Power Mode (`employee`, `detective`, `medic`, `security_lead`, `night_guard`, `saboteur`, `mimic`, `cleaner`, `scapegoat`, `whistleblower`, hidden `rogue_agent`).
+- **Shift Clock & The 13th Hour** — A 12 AM → 6 AM night (30s of play per hour by default). Lights fail room by room from 2 AM and flashlight batteries start to drain; at 3 AM the clock stops for a 60s blackout with no meetings, cameras or sabotages; at 6 AM the crew needs 75% of tasks done to win.
 - **4-Layer Raycast Vision & Anti-Camp CCTV** — Hybrid Flashlight (`130px` ring + `420px` 70° cone) or Classic 360°, `GLASS` light passthrough, and server-enforced CCTV timers (`10s`/`25s` desk, `6s`/`35s` portable).
 - **14+ Tiered Tasks, 3 Sabotages & Full Meeting Loop** — 3 reusable task primitives, Power Outage / Server Meltdown / 10s Magnetic Lockdown, 12-seat `MeetingModal` with Quick-Callouts & Elevator Ejection cutscene, no-clip Ghost Mode + Ghost Chat, waypoint Bot AI, and procedural Web Audio SFX.
 - **Desktop & Mobile Controls** — `WASD`/Arrows + Mouse + `E`/`R`/`Q`/`F`/`G`/`V`/`Tab`/`M` on desktop, plus auto-detected (and toggleable) dual-stick Mobile Touch Controls & hold-to-interact HUD.

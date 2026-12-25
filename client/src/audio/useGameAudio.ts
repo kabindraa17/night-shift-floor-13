@@ -4,7 +4,8 @@ import type {
   MeetingView,
   PlayerPrivateState,
   RoomPhase,
-  SabotageKind
+  SabotageKind,
+  ShiftClockView
 } from '@ns13/shared';
 import { sound } from './SoundEngine';
 
@@ -12,6 +13,7 @@ interface UseGameAudioParams {
   phase: RoomPhase;
   powerOutage: boolean;
   sabotageKind: SabotageKind | null;
+  clock: ShiftClockView | null;
   meetingView: MeetingView | null;
   outcome: MatchOutcome | null;
   privateState: PlayerPrivateState | null;
@@ -22,6 +24,7 @@ export function useGameAudio({
   phase,
   powerOutage,
   sabotageKind,
+  clock,
   meetingView,
   outcome,
   privateState,
@@ -70,6 +73,25 @@ export function useGameAudio({
       sound.stopLoop('klaxon');
     };
   }, [phase, sabotageKind]);
+
+  // Shift Clock: a chime on each new hour, bells for The 13th Hour, slams for its doors
+  const hour = clock?.hour ?? null;
+  const eventActive = (clock?.thirteenthHourSec ?? 0) > 0;
+  const sealedRoomId = clock?.sealedRoomId ?? null;
+  const prevHourRef = useRef<number | null>(hour);
+  useEffect(() => {
+    if (phase === 'playing' && eventActive) sound.play('thirteenth_hour');
+  }, [phase, eventActive]);
+  useEffect(() => {
+    const prev = prevHourRef.current;
+    prevHourRef.current = hour;
+    if (phase === 'playing' && prev !== null && hour !== null && hour > prev && !eventActive) {
+      sound.play('hour_chime');
+    }
+  }, [phase, hour, eventActive]);
+  useEffect(() => {
+    if (phase === 'playing' && sealedRoomId !== null) sound.play('lockdown_slam');
+  }, [phase, sealedRoomId]);
 
   // Blackout tension heartbeat for living non-night-vision players walking in the dark
   const hasNightVision =

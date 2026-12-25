@@ -13,6 +13,7 @@ import {
 } from '@ns13/shared';
 import { findRoute } from './botNav.js';
 import { reportBody } from './MeetingEngine.js';
+import { isThirteenthHour } from './ShiftClock.js';
 import {
   moveShaft,
   toggleShaft,
@@ -149,6 +150,10 @@ function pickRandomWaypoint(room: ManagedRoom): Vec2 {
   const pts = room.arena.spawnPoints;
   const pt = pts[cryptoRandomInt(pts.length)];
   return { x: pt.x, y: pt.y };
+}
+
+function canReportNow(room: ManagedRoom): boolean {
+  return room.sabotage.kind !== 'meltdown' && !isThirteenthHour(room);
 }
 
 function getAllWalls(room: ManagedRoom): WallSegment[] {
@@ -489,7 +494,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       brain.reportDelaySec -= dtSec;
       if (brain.reportDelaySec <= 0) {
         brain.reportDelaySec = null;
-        if (room.sabotage.kind !== 'meltdown' && room.bodies.length > 0) {
+        if (canReportNow(room) && room.bodies.length > 0) {
           let bestBody = null;
           let bestDist = MEETING_CONSTANTS.BOT_REPORT_SIGHT + 80;
           for (const b of room.bodies) {
@@ -794,7 +799,7 @@ function runBotRoleThink(
   // Body sight check for living non-antagonist bots
   if (
     bot.faction !== 'antagonist' &&
-    room.sabotage.kind !== 'meltdown' &&
+    canReportNow(room) &&
     brain.reportDelaySec === null &&
     brain.goal?.kind !== 'report' &&
     room.bodies.length > 0
