@@ -29,6 +29,9 @@ export function triggerSabotage(
   bypassChecks = false
 ): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
+  if (room.clock?.thirteenthHourActive) {
+    return { ok: false, error: 'The floor controls the building during The 13th Hour.' };
+  }
   if (bypassChecks) {
     clearSabotage(room);
   } else {

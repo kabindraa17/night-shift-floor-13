@@ -24,6 +24,8 @@ export type SfxName =
   | 'eject_whoosh'
   | 'lockdown_slam'
   | 'chat_ping'
+  | 'hour_chime'
+  | 'thirteenth_hour'
   | 'victory'
   | 'defeat';
 
@@ -245,6 +247,16 @@ class SoundEngine {
       case 'blackout_drop':
         this.playTone(400, 60, 0.55, 'sawtooth', 0.22, 0, dest);
         this.playNoise(0.25, 'lowpass', 500, 90, 0.12, 0.05, dest);
+        break;
+      case 'hour_chime':
+        this.playTone(392, 390, 0.9, 'sine', 0.14, 0, dest);
+        this.playTone(784, 780, 0.5, 'sine', 0.05, 0, dest);
+        break;
+      case 'thirteenth_hour':
+        for (let i = 0; i < 3; i++) {
+          this.playTone(98, 96, 1.4, 'triangle', 0.3, i * 0.9, dest);
+          this.playTone(233, 228, 1.1, 'sine', 0.14, i * 0.9, dest);
+        }
         break;
       case 'power_restore':
         this.playTone(140, 540, 0.42, 'triangle', 0.18, 0, dest);

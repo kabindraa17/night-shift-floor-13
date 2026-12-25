@@ -1,6 +1,7 @@
 import {
   MEETING_CONSTANTS,
   POWER_CONSTANTS,
+  beamScale,
   roleCanTakedown,
   type ArenaBlueprint,
   type CctvPrivateState,
@@ -12,6 +13,7 @@ import {
   type RoomPhase,
   type SabotageNode,
   type SabotageState,
+  type ShiftClockView,
   type TaskNode,
   type VisionStyleOption,
   type VisualProofFx,
@@ -35,6 +37,7 @@ export interface WorldDynamicState {
   bodies: DownedBody[];
   footprints: Footprint[];
   lockdownWalls: WallSegment[];
+  clock: ShiftClockView | null;
   visualProofs: VisualProofFx[];
   sabotage: SabotageState;
 }
@@ -1393,6 +1396,20 @@ export class GameRenderer {
       const hasNightVision =
         privateState?.faction === 'antagonist' || privateState?.role === 'rogue_agent';
 
+      const darkRoomIds = world.clock?.darkRoomIds ?? [];
+      const localRoomDark = arena.rooms.some(
+        r =>
+          darkRoomIds.includes(r.id) &&
+          localPlayer.x >= r.x &&
+          localPlayer.x <= r.x + r.width &&
+          localPlayer.y >= r.y &&
+          localPlayer.y <= r.y + r.height
+      );
+      // A power outage already shrinks the beam, so the dark-room penalty does not stack with it.
+      const visionScale = world.clock
+        ? beamScale(localRoomDark && !powerOutage, privateState?.batteryPct ?? 100)
+        : 1;
+
       this.lighting.renderDarknessMask(ctx, {
         viewWidth,
         viewHeight,
@@ -1406,6 +1423,7 @@ export class GameRenderer {
         visionStyle,
         powerOutage,
         nightVision: hasNightVision,
+        visionScale,
         cctvRadius: watchedCam ? watchedCam.viewRadius : undefined,
         blackoutStatic: Boolean(watchedCam && (powerOutage || cctvState.blackoutStatic))
       });
@@ -1435,7 +1453,13 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
     for (const room of arena.rooms) {
-      ctx.fillText(room.name.toUpperCase(), room.x + room.width / 2, room.y + 24);
+      const lightsOut = world.clock?.darkRoomIds.includes(room.id) ?? false;
+      ctx.fillStyle = lightsOut ? 'rgba(251, 113, 133, 0.5)' : 'rgba(226, 232, 240, 0.42)';
+      ctx.fillText(
+        lightsOut ? `${room.name.toUpperCase()} · LIGHTS OUT` : room.name.toUpperCase(),
+        room.x + room.width / 2,
+        room.y + 24
+      );
     }
 
     // Physical CCTV Camera domes + blinking red LED ONLY while someone watches

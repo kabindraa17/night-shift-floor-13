@@ -25,6 +25,8 @@ import {
   CORE_TASK_TYPES,
   MAP_CATALOG,
   ROLE_SPECS,
+  SHIFT_CLOCK_CONSTANTS,
+  SHIFT_HOURS,
   TASK_DEFS,
   type ArenaBlueprint,
   type MapId,
@@ -33,6 +35,7 @@ import {
   type SabotageState,
   type SandboxCommand,
   type SandboxState,
+  type ShiftClockView,
   type TaskType
 } from '@ns13/shared';
 
@@ -43,6 +46,7 @@ interface SandboxPanelProps {
   sandbox: SandboxState | null;
   privateState: PlayerPrivateState | null;
   sabotage: SabotageState;
+  clock: ShiftClockView | null;
   onCommand: (cmd: SandboxCommand) => void;
 }
 
@@ -65,6 +69,7 @@ export function SandboxPanel({
   sandbox,
   privateState,
   sabotage,
+  clock,
   onCommand
 }: SandboxPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -415,6 +420,30 @@ export function SandboxPanel({
 
         {tab === 'world' && (
           <>
+            {clock && (
+              <div>
+                <p className="mb-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                  Shift Clock {clock.running ? '' : '(paused until you pick an hour)'}
+                </p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SHIFT_HOURS.map((spec, hour) => (
+                    <button
+                      key={spec.label}
+                      type="button"
+                      onClick={e => fire(e, { kind: 'set_shift_hour', hour })}
+                      className={`rounded-lg border px-2 py-1.5 font-mono text-[10px] font-bold transition ${
+                        hour === SHIFT_CLOCK_CONSTANTS.THIRTEENTH_HOUR
+                          ? 'border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                          : 'border-indigo-500/40 bg-indigo-500/10 text-indigo-200 hover:bg-indigo-500/20'
+                      }`}
+                    >
+                      {hour === SHIFT_CLOCK_CONSTANTS.THIRTEENTH_HOUR ? '13th Hour' : spec.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Dummy Controls */}
             <div>
               <p className="mb-1.5 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-cyan-300">

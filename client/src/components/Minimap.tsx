@@ -1,4 +1,4 @@
-import type { ArenaBlueprint, PlayerPrivateState, SabotageState, Vec2 } from '@ns13/shared';
+import type { ArenaBlueprint, PlayerPrivateState, SabotageState, ShiftClockView, Vec2 } from '@ns13/shared';
 import { Map as MapIcon, X } from 'lucide-react';
 
 interface MinimapProps {
@@ -9,6 +9,7 @@ interface MinimapProps {
   cctvCamerasActive: boolean;
   privateState: PlayerPrivateState | null;
   sabotage: SabotageState;
+  clock: ShiftClockView | null;
   onToggle: () => void;
 }
 
@@ -20,6 +21,7 @@ export function Minimap({
   cctvCamerasActive,
   privateState,
   sabotage,
+  clock,
   onToggle
 }: MinimapProps) {
   const remainingTasks =
@@ -74,7 +76,10 @@ export function Minimap({
         >
           {/* Room footprints & readable labels */}
           {arena.rooms.map(room => {
-            const isLocked = sabotage.kind === 'lockdown' && sabotage.lockedRoomId === room.id;
+            const isLocked =
+              (sabotage.kind === 'lockdown' && sabotage.lockedRoomId === room.id) ||
+              clock?.sealedRoomId === room.id;
+            const isDark = clock?.darkRoomIds.includes(room.id) ?? false;
             return (
               <g key={room.id}>
                 <rect
@@ -82,7 +87,7 @@ export function Minimap({
                   y={room.y}
                   width={room.width}
                   height={room.height}
-                  fill={isLocked ? 'rgba(244, 63, 94, 0.2)' : room.floorColor}
+                  fill={isLocked ? 'rgba(244, 63, 94, 0.2)' : isDark ? '#030509' : room.floorColor}
                   stroke={isLocked ? '#F43F5E' : 'rgba(148, 163, 184, 0.2)'}
                   strokeWidth={isLocked ? 10 : 4}
                 />

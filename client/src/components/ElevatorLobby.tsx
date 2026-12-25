@@ -20,6 +20,7 @@ import { useEffect, useState, type MutableRefObject } from 'react';
 import {
   MAP_CATALOG,
   SHIFT_BOTS,
+  SHIFT_CLOCK_CONSTANTS,
   getMapRecommendation,
   type CctvPrivateState,
   type ChatMessage,
@@ -667,6 +668,24 @@ export function ElevatorLobby({
                     className="mt-1 w-full accent-cyan-400"
                   />
                 </label>
+
+                {room.settings.shiftClock && (
+                  <label className="col-span-2 block">
+                    <span className="text-[11px] text-slate-400">
+                      Shift Clock: 1 hour = {room.settings.shiftHourSec}s of play
+                    </span>
+                    <input
+                      type="range"
+                      min={SHIFT_CLOCK_CONSTANTS.MIN_HOUR_SEC}
+                      max={SHIFT_CLOCK_CONSTANTS.MAX_HOUR_SEC}
+                      step={5}
+                      disabled={!isHost || room.phase !== 'lobby'}
+                      value={room.settings.shiftHourSec}
+                      onChange={e => onUpdateSettings({ shiftHourSec: Number(e.target.value) })}
+                      className="mt-1 w-full accent-cyan-400"
+                    />
+                  </label>
+                )}
               </div>
 
               {/* Toggles */}
@@ -710,6 +729,16 @@ export function ElevatorLobby({
                     className="accent-cyan-400"
                   />
                   <span>Anon Votes</span>
+                </label>
+                <label className="col-span-2 flex items-center gap-2 rounded-lg border border-night-border bg-night-bg/70 px-2.5 py-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!isHost || room.phase !== 'lobby'}
+                    checked={room.settings.shiftClock}
+                    onChange={e => onUpdateSettings({ shiftClock: e.target.checked })}
+                    className="accent-cyan-400"
+                  />
+                  <span>Shift Clock &amp; The 13th Hour</span>
                 </label>
               </div>
             </div>

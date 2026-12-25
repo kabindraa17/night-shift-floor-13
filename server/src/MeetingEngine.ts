@@ -12,6 +12,7 @@ import {
 } from '@ns13/shared';
 import { chance } from './rng.js';
 import { clearSabotage } from './SabotageEngine.js';
+import { isThirteenthHour } from './ShiftClock.js';
 import {
   applySpawnsToPlayers,
   findRoomIdAt,
@@ -163,6 +164,7 @@ export function startMeeting(
 
 export function reportBody(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
+  if (isThirteenthHour(room)) return { ok: false, error: 'No meetings during The 13th Hour.' };
   if (!actor.alive) return { ok: false, error: 'Eliminated players cannot report bodies.' };
   if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
   if (actor.inShaftId) return { ok: false, error: 'Exit the service shaft first.' };
@@ -190,6 +192,7 @@ export function reportBody(room: ManagedRoom, actor: ServerPlayer): ActionAck {
 
 export function callEmergency(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
+  if (isThirteenthHour(room)) return { ok: false, error: 'No meetings during The 13th Hour.' };
   if (!actor.alive) return { ok: false, error: 'Eliminated players cannot call meetings.' };
   if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
   if (actor.inShaftId) return { ok: false, error: 'Exit the service shaft first.' };

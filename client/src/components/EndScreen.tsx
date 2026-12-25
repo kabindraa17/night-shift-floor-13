@@ -74,6 +74,11 @@ export function EndScreen({
             <div className="mt-0.5 font-mono text-sm font-black text-white">
               {formatDuration(outcome.stats.durationSec)}
             </div>
+            {outcome.stats.endedAtLabel && (
+              <div className="font-mono text-[10px] text-slate-400">
+                Ended {outcome.stats.endedAtLabel}
+              </div>
+            )}
           </div>
           <div className="rounded-xl border border-night-border bg-night-bg/85 p-2.5 text-center">
             <div className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400 uppercase">

@@ -1,4 +1,5 @@
-import type { MatchOutcome, MatchWinner } from '@ns13/shared';
+import { SHIFT_CLOCK_CONSTANTS, type MatchOutcome, type MatchWinner } from '@ns13/shared';
+import { hasShiftEnded, shiftTimeLabel } from './ShiftClock.js';
 import { computeTaskBar } from './TaskEngine.js';
 import type { ManagedRoom } from './serverTypes.js';
 
@@ -18,7 +19,8 @@ function buildOutcome(
       taskBarPct: Math.round(taskBar.pct * 100) / 100,
       meetingsHeld: room.stats.meetingsHeld,
       takedowns: room.stats.takedowns,
-      ejectedNames: [...room.stats.ejectedNames]
+      ejectedNames: [...room.stats.ejectedNames],
+      endedAtLabel: shiftTimeLabel(room)
     },
     roleReveal: [...room.players.values()].map(p => ({
       playerId: p.id,
@@ -31,7 +33,7 @@ function buildOutcome(
 }
 
 /**
- * Ordered 5-Tier Server Win Priority:
+ * Ordered 6-Tier Server Win Priority:
  * 1) Scapegoat voted out -> Scapegoat solo win
  * 2) Critical Sabotage (Meltdown) hits 0s -> Antagonists win
  * 3) Whistleblower reaches tag target (3 or 4) -> Whistleblower solo win
@@ -40,6 +42,9 @@ function buildOutcome(
  *    - 0 Antagonists & 0 Rogue Agents alive -> Protagonists win
  *    - 1 Rogue Agent alive & total living <= 2 -> Rogue Agent solo win
  *    - 0 Rogue Agents alive & livingAntagonists >= livingNonAntagonists -> Antagonists win
+ * 6) 6 AM with threats still alive:
+ *    - Task quota met -> Protagonists win
+ *    - Quota missed -> Antagonists win (or the Rogue Agent, if no Antagonist is left)
  */
 export function evaluateWinCondition(room: ManagedRoom): MatchOutcome | null {
   if (room.phase !== 'playing') return null;
@@ -127,6 +132,24 @@ export function evaluateWinCondition(room: ManagedRoom): MatchOutcome | null {
         antagonistIds
       );
     }
+  }
+
+  // Tier 6: The shift ends at 6 AM
+  if (hasShiftEnded(room)) {
+    const pct = Math.floor(taskBar.pct);
+    const quota = SHIFT_CLOCK_CONSTANTS.QUOTA_PCT;
+    if (taskBar.pct >= quota) {
+      return buildOutcome(
+        room,
+        'protagonists',
+        `6 AM — the crew met the ${quota}% task quota and clocked out!`,
+        protagonistIds
+      );
+    }
+    const reason = `6 AM — only ${pct}% of tasks done. The crew missed the ${quota}% quota.`;
+    return livingAntags.length > 0
+      ? buildOutcome(room, 'antagonists', reason, antagonistIds)
+      : buildOutcome(room, 'rogue_agent', reason, livingRogues.map(p => p.id));
   }
 
   return null;

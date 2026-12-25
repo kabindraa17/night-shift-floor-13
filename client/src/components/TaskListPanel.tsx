@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { ROLE_SPECS, type ArenaBlueprint, type PlayerPrivateState } from '@ns13/shared';
+import { ROLE_SPECS, type ArenaBlueprint, type PlayerPrivateState, type ShiftClockView } from '@ns13/shared';
 import { CheckCircle2, ChevronDown, ChevronUp, Circle } from 'lucide-react';
+import { ShiftClockHud } from './ShiftClockHud';
 
 interface TaskListPanelProps {
   arena: ArenaBlueprint;
   privateState: PlayerPrivateState | null;
   taskBarPct: number;
+  clock: ShiftClockView | null;
 }
 
-export function TaskListPanel({ arena, privateState, taskBarPct }: TaskListPanelProps) {
+export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskListPanelProps) {
   const [collapsed, setCollapsed] = useState(false);
 
   if (!privateState) return null;
@@ -21,10 +23,23 @@ export function TaskListPanel({ arena, privateState, taskBarPct }: TaskListPanel
         ? 'border-amber-500/60 bg-amber-500/25 text-amber-200'
         : 'border-cyan-400/60 bg-cyan-500/20 text-cyan-100';
 
+  const usesBattery =
+    privateState.alive &&
+    privateState.faction !== 'antagonist' &&
+    privateState.role !== 'rogue_agent';
+  const sealedRoomName = arena.rooms.find(r => r.id === clock?.sealedRoomId)?.name ?? null;
+
   const clampedPct = Math.min(100, Math.max(0, taskBarPct));
 
   return (
     <div className="pointer-events-auto absolute top-3 left-3 z-20 flex w-64 flex-col gap-2">
+      <ShiftClockHud
+        clock={clock}
+        taskBarPct={clampedPct}
+        batteryPct={usesBattery ? privateState.batteryPct : null}
+        sealedRoomName={sealedRoomName}
+      />
+
       {/* Iconic Among Us–style Segmented Total Tasks Bar */}
       <div className="rounded-xl border-2 border-slate-700/90 bg-[#0B101D]/90 px-2.5 py-2 shadow-2xl backdrop-blur-sm">
         <div className="mb-1 flex items-center justify-between font-mono text-[10px] font-black tracking-wider text-slate-200 uppercase">
