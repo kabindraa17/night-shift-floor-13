@@ -661,6 +661,12 @@ export function taskFailed(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   return { ok: true };
 }
 
+/** Talking on the radio carries about as far as walking. */
+export function radioNoise(room: ManagedRoom, actor: ServerPlayer): void {
+  const m = room.night.manager;
+  if (m.active) m.noises.push({ x: actor.x, y: actor.y, radius: MANAGER_RULES.WALK_NOISE * managerRules(room).SENSES });
+}
+
 export function lureCooldownFor(room: ManagedRoom, p: ServerPlayer): number | null {
   if (!p.alive || !roleCanTakedown(p.role)) return null;
   const readyAt = room.night.manager.lureReadyAtSec.get(p.id) ?? MANAGER_RULES.FIRST_LURE_SEC;

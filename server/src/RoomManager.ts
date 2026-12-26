@@ -96,6 +96,7 @@ import {
   toAssignedTaskView
 } from './TaskEngine.js';
 import { createArrangeState } from './ArenaRearranger.js';
+import { helpNearest, isHelping, openPairJob } from './PairEngine.js';
 import {
   buildNightPrivate,
   buildNightSnapshot,
@@ -509,7 +510,7 @@ export class RoomManager {
         vy: Math.round(p.vy * 10) / 10,
         aimAngle: Math.round(p.aimAngle * 1000) / 1000,
         watchingCctv: p.watchingCctv,
-        workingTask: Boolean(p.activeTask) || p.repairActive,
+        workingTask: Boolean(p.activeTask) || p.repairActive || isHelping(room, p),
         disguisedAsBotId: outDisguiseBot,
         disguisedName: outDisguiseName,
         inShaft: isHiddenPhase && isSelf && Boolean(p.inShaftId),
@@ -1002,6 +1003,8 @@ export class RoomManager {
       evidence: boolOr(patch.evidence, s.evidence),
       altPunishments: boolOr(patch.altPunishments, s.altPunishments),
       secretGoals: boolOr(patch.secretGoals, s.secretGoals),
+      pairJobs: boolOr(patch.pairJobs, s.pairJobs),
+      radio: boolOr(patch.radio, s.radio),
       isPublic: boolOr(patch.isPublic, s.isPublic)
     };
 
@@ -1179,7 +1182,7 @@ export class RoomManager {
     } else {
       roleMap = assignRoles(playerIds, room.settings.gameMode);
     }
-    const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
+    const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap, room.settings.pairJobs);
 
     const allPlayers = [...room.players.values()];
     for (const p of allPlayers) {
@@ -1743,6 +1746,8 @@ export class RoomManager {
           targetTask = built;
         }
 
+        // Testers ask for the mini-game, which a two-person job does not have.
+        targetTask.pairWork = null;
         const targetNodeId = targetTask.nodeIds[targetTask.stepIndex];
         const node = room.arena.taskNodes.find(n => n.id === targetNodeId);
         if (!node) {
@@ -1776,7 +1781,7 @@ export class RoomManager {
         for (const p of room.players.values()) {
           roleMap.set(p.id, p.role);
         }
-        const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
+        const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap, room.settings.pairJobs);
         for (const p of room.players.values()) {
           p.activeTask = null;
           p.tasks = taskMap.get(p.id) ?? [];
@@ -1970,6 +1975,23 @@ export class RoomManager {
         return { ok: true };
       }
 
+      case 'call_helper': {
+        const job = openPairJob(room, player);
+        const bots = [...room.players.values()].filter(p => p.isBot && p.alive);
+        if (!job || bots.length === 0) return { ok: false, error: 'Start a two-person job first.' };
+        const far = (p: ServerPlayer) => Math.hypot(p.x - player.x, p.y - player.y);
+        const bot = bots.sort((a, b) => far(a) - far(b))[0];
+        // Beside the player where there is room, otherwise on the same spot.
+        for (const [dx, dy] of [[34, 0], [-34, 0], [0, 34], [0, -34], [0, 0]]) {
+          const spot = this.resolveSafePos(room, player.x + dx, player.y + dy);
+          Object.assign(bot, {
+            x: spot.x, y: spot.y, vx: 0, vy: 0, activeTask: null, repairActive: false, inShaftId: null, watchingCctv: false
+          });
+          if (helpNearest(room, bot).ok) return { ok: true };
+        }
+        return { ok: false, error: 'No room for a helper here.' };
+      }
+
       case 'set_shift_hour': {
         if (!jumpToHour(room, cmd.hour)) {
           return { ok: false, error: 'Shift Clock is off or that hour is invalid.' };
@@ -2042,7 +2064,7 @@ export class RoomManager {
           roleMap.set(p.id, p.role);
         }
 
-        const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap);
+        const taskMap = assignTasks(room.arena, room.settings.tasksPerEmployee, roleMap, room.settings.pairJobs);
         for (const p of allPlayers) {
           p.tasks = taskMap.get(p.id) ?? [];
           if (p.isBot) {

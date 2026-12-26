@@ -55,3 +55,9 @@
 - [x] Secret goals: 7 kinds, private progress that leaks nothing the player cannot see, a recap list, an achievement and bots that pursue them.
 - [x] Night Manager levels (Calm, Normal, Relentless) with a guaranteed warning before a catch. In 9-player bot matches it makes 0.5, 0.85 and 1.6 kills on average.
 - [x] Handcuffed bots flee and hide from the Night Manager as a pair.
+
+## Phase 9 — Two-Person Jobs, Radio & Guided Shift
+- [x] One task per list is quick with a helper and slow alone, with a host setting, names that follow disguises, and bots that help each other.
+- [x] Walkie-talkies: six set phrases, public or private, with jamming, listening in, radio noise and bots that call for help and answer.
+- [x] A guided first shift on the title screen, run on a quiet sandbox floor.
+- [x] Players no longer overlap furniture that stands close to a wall.

@@ -15,7 +15,7 @@ import {
 import { keyFor } from '../settings/settings';
 import type { RenderedPlayer } from './Interpolator';
 
-export type InteractionKind = 'cctv_close' | 'repair' | 'task' | 'emergency' | 'cctv_desk' | 'evidence';
+export type InteractionKind = 'cctv_close' | 'repair' | 'task' | 'emergency' | 'cctv_desk' | 'evidence' | 'help';
 
 export interface InteractionTarget {
   kind: InteractionKind;
@@ -47,7 +47,7 @@ export function evidenceInReach(
 /**
  * Priority order for the interact key & canvas prompt pill:
  * - Ghosts (!local.alive): ONLY next assigned Task step (<=70px)
- * - Living: Close CCTV > Repair active Sabotage (<=75px) > Evidence > Next Task (<=70px)
+ * - Living: Close CCTV > Repair active Sabotage (<=75px) > Evidence > Help with a job > Next Task (<=70px)
  *           > Emergency Bell (<=90px, no active sabotage) > Security CCTV Desk (<=95px)
  */
 export function computeInteraction(
@@ -130,6 +130,13 @@ export function computeInteraction(
       return { kind: 'evidence', nodeId: item.id, x: item.x, y: item.y, label: `[${use}] TAKE EVIDENCE` };
     }
   }
+
+  const offer = priv?.night.pairOffer;
+  if (offer) {
+    return { kind: 'help', x: offer.x, y: offer.y, label: `[${use}] HELP ${offer.ownerName.toUpperCase()}` };
+  }
+  // Pressing the key again would drop the job to start another
+  if (priv?.night.pairJob) return null;
 
   // 3. Next task node
   if (priv && !priv.activeTaskNodeId) {

@@ -9,6 +9,8 @@ export * from './shiftClock.js';
 export * from './social.js';
 export * from './night.js';
 export * from './goals.js';
+export * from './pairs.js';
+export * from './radio.js';
 export * from './ghosts.js';
 export * from './events.js';
 export * from './collision.js';

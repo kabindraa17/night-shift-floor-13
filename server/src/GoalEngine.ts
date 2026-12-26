@@ -8,6 +8,7 @@ import {
   type Vec2,
   type VisionParams
 } from '@ns13/shared';
+import { isHelping } from './PairEngine.js';
 import { cryptoRandomInt } from './rng.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 import { buildShiftClockView } from './ShiftClock.js';
@@ -235,7 +236,7 @@ const SILHOUETTE: readonly Vec2[] = [
  * The same area the client leaves lit. Snapshots carry a little more than that, so judging goals by
  * them would hint at people standing just outside the light.
  */
-function litArea(room: ManagedRoom, p: ServerPlayer, darkRooms: readonly string[]): VisionParams {
+export function litArea(room: ManagedRoom, p: ServerPlayer, darkRooms: readonly string[]): VisionParams {
   const at = findRoomIdAt(room.arena, p.x, p.y);
   const inDark = at !== null && darkRooms.includes(at) && !room.powerOutage;
   return {
@@ -292,7 +293,7 @@ function earned(room: ManagedRoom, p: ServerPlayer, entry: GoalEntry, track: Goa
       return p.lightOff ? stepSec : 0;
     case 'stand_still': {
       const moved = Math.hypot(p.x - track.x, p.y - track.y) >= 1;
-      return isInside && !moved && !p.activeTask && !p.repairActive ? stepSec : 0;
+      return isInside && !moved && !p.activeTask && !p.repairActive && !isHelping(room, p) ? stepSec : 0;
     }
     case 'visit_room': {
       if (!isInside) {

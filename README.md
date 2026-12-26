@@ -18,6 +18,9 @@ Real-time 6-to-12 player 2D top-down multiplayer social deduction game built as 
 - **Moving Doors** — After each meeting the elevator arrives and some doorways change. Every map has 8 arrangements, all checked by the map validator.
 - **Physical Evidence** — Collect badge logs, CCTV stills and footprint casts, then present them in meetings. Antagonists can forge one and destroy two.
 - **Secret Goals** — Everyone gets a private side objective, such as being alone with someone for 10 seconds. Goals never decide who wins; they make innocent players look guilty, and are revealed in the recap.
+- **Two-Person Jobs** — One task on each list takes 5 seconds with a helper and 20 alone. Anyone nearby can help, killers included.
+- **Walkie-Talkies** — Short set messages to everyone or one person during the shift. Killers can jam all radios or listen in, and the Night Manager hears you talk.
+- **Guided First Shift** — A practice match from the title screen that teaches walking, tasks, helping, reporting and voting one step at a time.
 - **Three Punishments** — A vote can eject a player, suspend their abilities, or handcuff two players together until the next meeting.
 - **Life After Death** — Ghosts can spectate the living and finish tasks to earn energy, then spend it to flicker lights, knock on doors or write one word on a whiteboard. Nobody can tell which ghost did it.
 - **Match Recap** — A timeline, per-player stats and awards, all kept secret until the match ends.

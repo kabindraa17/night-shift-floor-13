@@ -241,6 +241,24 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 </p>
               </div>
 
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/8 p-4">
+                <h3 className="font-mono text-xs font-black tracking-wider text-emerald-300 uppercase">Two-person jobs</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                  One task on your list may need two people. With a helper it takes 5 seconds; alone it takes 20, stuck in
+                  the open. To help someone, stand by them and press [{keyLabel(bindings.interact)}]. Killers can help
+                  too, so watch who offers.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/8 p-4">
+                <h3 className="font-mono text-xs font-black tracking-wider text-cyan-300 uppercase">Walkie-talkies</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                  Press [{keyLabel(bindings.radio)}] to send a short message to everyone or to one person. Nothing checks
+                  that it is true. Killers can jam every radio for a while or listen in on private messages, and the Night
+                  Manager can hear you talking.
+                </p>
+              </div>
+
               <div className="rounded-xl border border-violet-500/30 bg-violet-500/8 p-4">
                 <h3 className="font-mono text-xs font-black tracking-wider text-violet-300 uppercase">After you are out</h3>
                 <p className="mt-2 text-xs leading-relaxed text-slate-300">

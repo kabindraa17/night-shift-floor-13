@@ -1,4 +1,5 @@
 import {
+  PAIR_RULES,
   POWER_CONSTANTS,
   ROLE_SPECS,
   TASK_DEFS,
@@ -23,7 +24,8 @@ export function toAssignedTaskView(room: ManagedRoom, t: AssignedTask): Assigned
     nextNodeLabel: node?.label ?? null,
     nextRoomId: node?.roomId ?? null,
     pin: t.pinRevealed ? t.pin : null,
-    fake: t.fake
+    fake: t.fake,
+    pair: t.pairWork !== null
   };
 }
 
@@ -93,7 +95,9 @@ export function completeTask(
 
   const def = TASK_DEFS[task.taskType];
   const elapsed = room.elapsedSec - player.activeTask.startedAtSec;
-  if (elapsed < def.minStepSec - 1e-6) {
+  // The server itself finishes a two-person job, once enough work has gone into it.
+  const unfinished = task.pairWork !== null && task.pairWork < PAIR_RULES.WORK_SEC;
+  if (unfinished || elapsed < def.minStepSec - 1e-6) {
     return { ok: false, error: 'Task verification failed (too fast).' };
   }
 

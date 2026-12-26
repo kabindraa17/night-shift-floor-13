@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Building2, FlaskConical, IdCard, PlusCircle, Settings, Wifi, WifiOff } from 'lucide-react';
+import { ArrowRight, BookOpen, Building2, FlaskConical, GraduationCap, IdCard, PlusCircle, Settings, Wifi, WifiOff } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { MAP_CATALOG, ROLE_SPECS, TASK_DEFS, SHIFT_BOTS, SHIFT_BOT_MAP, type PublicRoomInfo, type ShiftBotId } from '@ns13/shared';
 import { BotAvatar } from './BotAvatar';
@@ -15,6 +15,7 @@ interface LandingScreenProps {
   onCreateRoom: (name: string, botId: ShiftBotId) => void;
   onJoinRoom: (code: string, name: string, botId: ShiftBotId) => void;
   onQuickSandbox: (name: string, botId: ShiftBotId) => void;
+  onGuidedShift: (name: string, botId: ShiftBotId) => void;
   onListPublic: () => Promise<PublicRoomInfo[] | null>;
 }
 
@@ -44,6 +45,7 @@ export function LandingScreen({
   onCreateRoom,
   onJoinRoom,
   onQuickSandbox,
+  onGuidedShift,
   onListPublic
 }: LandingScreenProps) {
   const [name, setName] = useState<string>(loadSavedName);
@@ -186,6 +188,22 @@ export function LandingScreen({
               })}
             </div>
           </div>
+
+          <button
+            type="button"
+            disabled={!connected || busy}
+            onClick={() => {
+              if (trimmedName) persistChoice(trimmedName, selectedBot);
+              onGuidedShift(trimmedName, selectedBot);
+            }}
+            className="flex w-full items-center gap-3 rounded-xl border border-emerald-400/50 bg-emerald-500/12 px-4 py-2.5 text-left transition hover:border-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50"
+          >
+            <GraduationCap className="h-5 w-5 shrink-0 text-emerald-300" />
+            <span>
+              <span className="block text-sm font-bold text-white">New here? Play a guided shift</span>
+              <span className="block text-xs text-slate-300">Learn by doing, on your own with bots</span>
+            </span>
+          </button>
 
           {errorMessage && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2.5 text-xs font-semibold text-rose-200">

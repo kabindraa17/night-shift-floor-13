@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ROLE_SPECS, type ArenaBlueprint, type PlayerPrivateState, type ShiftClockView } from '@ns13/shared';
-import { CheckCircle2, ChevronDown, ChevronUp, Circle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, Circle, Users } from 'lucide-react';
 import { SecretGoalLine } from './SecretGoal';
 import { ShiftClockHud } from './ShiftClockHud';
 
@@ -123,6 +123,13 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
                           {t.name}
                           {t.fake ? ' (fake)' : ''}
                         </span>
+                        {t.pair && !t.completed && (
+                          <Users
+                            role="img"
+                            aria-label="Two-person job"
+                            className="h-3.5 w-3.5 shrink-0 text-emerald-300"
+                          />
+                        )}
                         {t.steps > 1 && (
                           <span className="shrink-0 font-mono text-[10px] font-bold text-amber-300">
                             ({t.stepIndex}/{t.steps})

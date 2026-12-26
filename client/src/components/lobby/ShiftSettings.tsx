@@ -25,6 +25,8 @@ const TOGGLES: ReadonlyArray<{ key: ToggleKey; label: string; hint?: string; wid
   { key: 'evidence', label: 'Evidence', hint: 'Collect clues and show them in meetings. Some may be forged' },
   { key: 'altPunishments', label: 'Suspend & Cuff', hint: 'Votes can suspend or handcuff instead of ejecting' },
   { key: 'secretGoals', label: 'Secret Goals', hint: 'Everyone gets a private side goal, so innocent players act strangely too' },
+  { key: 'pairJobs', label: 'Two-Person Jobs', hint: 'One task each is quick with a helper and slow alone. Killers can help too' },
+  { key: 'radio', label: 'Walkie-Talkies', hint: 'Short set messages during the shift. Killers can jam them or listen in' },
   { key: 'isPublic', label: 'Public Room', hint: 'Anyone can find and join this room from the title screen' }
 ];
 

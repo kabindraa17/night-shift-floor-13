@@ -29,6 +29,7 @@ import { LandingScreen } from './components/LandingScreen';
 import type { HudSnapshotState } from './engine/GameCanvas';
 import { SnapshotInterpolator } from './engine/Interpolator';
 import type { ActiveFx, WorldDynamicState } from './engine/Renderer';
+import { GUIDED_SETTINGS } from './components/guidedSteps';
 import type { GameActions } from './net/gameActions';
 import type { AchievementSpec } from './profile/profile';
 import { saveMatch } from './profile/profileStore';
@@ -148,6 +149,11 @@ export default function App() {
     setNotice(msg);
     window.setTimeout(() => setNotice(prev => (prev === msg ? null : prev)), 2800);
   }, []);
+
+  /** Set while the player is in the guided first shift. */
+  const [guided, setGuided] = useState(false);
+  const guidedRef = useRef(false);
+  guidedRef.current = guided;
 
   const resetMatchClientState = useCallback(() => {
     setCctvState(INITIAL_CCTV_STATE);
@@ -425,6 +431,8 @@ export default function App() {
     });
 
     socket.on('room:notice', payload => {
+      // The guide explains what is happening; the tester's messages would only confuse.
+      if (guidedRef.current) return;
       showNotice(payload.message);
     });
 
@@ -568,16 +576,16 @@ export default function App() {
   );
 
   const handleQuickSandbox = useCallback(
-    (playerName: string, botId: ShiftBotId) => {
+    (playerName: string, botId: ShiftBotId, asGuide = false) => {
       const socket = socketRef.current;
       if (!socket) return;
-      const safeName = playerName.trim() || 'Tester';
+      const safeName = playerName.trim() || (asGuide ? 'New Hire' : 'Tester');
       setBusy(true);
       setErrorMessage(null);
       socket.emit('room:create', { playerName: safeName, botId }, res => {
         if (!res.ok || !res.data) {
           setBusy(false);
-          setErrorMessage(res.error ?? 'Failed to launch Tester Sandbox.');
+          setErrorMessage(res.error ?? (asGuide ? 'Could not start the guided shift.' : 'Failed to launch Tester Sandbox.'));
           return;
         }
         interpolator.reset();
@@ -588,12 +596,14 @@ export default function App() {
           reconnectToken: res.data.reconnectToken
         });
         gameModeRef.current = 'sandbox';
+        setGuided(asGuide);
+        guidedRef.current = asGuide;
         setLocalPlayerId(res.data.playerId);
         setRoom(res.data.room);
 
         socket.emit(
           'lobby:updateSettings',
-          { gameMode: 'sandbox', autoFillBots: true },
+          asGuide ? GUIDED_SETTINGS : { gameMode: 'sandbox', autoFillBots: true },
           settingsRes => {
             if (!settingsRes.ok) {
               setBusy(false);
@@ -642,6 +652,7 @@ export default function App() {
   const handleLeaveRoom = useCallback(() => {
     socketRef.current?.emit('room:leave');
     clearSessionSeat();
+    setGuided(false);
     interpolator.reset();
     resetMatchClientState();
     setRoom(null);
@@ -798,6 +809,7 @@ export default function App() {
         >
           <ElevatorLobby
             room={room}
+            guided={guided}
             localPlayerId={localPlayerId}
             interpolator={interpolator}
             powerOutage={powerOutage}
@@ -841,6 +853,7 @@ export default function App() {
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
           onQuickSandbox={handleQuickSandbox}
+          onGuidedShift={(name, botId) => handleQuickSandbox(name, botId, true)}
           onListPublic={handleListPublic}
         />
       )}

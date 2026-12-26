@@ -2,6 +2,7 @@ import {
   CORE_TASK_TYPES,
   ROLE_SPECS,
   TASK_DEFS,
+  canBePairTask,
   tierCountsFor,
   type ArenaBlueprint,
   type GameModeOption,
@@ -121,18 +122,21 @@ export function buildSingleAssignedTask(
     completed: false,
     pin: taskType === 'reboot_code' ? generatePin(r) : null,
     pinRevealed: false,
-    fake
+    fake,
+    pairWork: null
   };
 }
 
 /**
  * Assigns tiered tasks (shared Common + per-player Short & Long).
  * Non-protagonists receive the same count/structure marked `fake: true` as cover tasks.
+ * With `pairJobs` on, one suitable task on every list, fake or not, becomes a two-person job.
  */
 export function assignTasks(
   arena: ArenaBlueprint,
   tasksPerEmployee: number,
   roles: Map<string, RoleId>,
+  pairJobs: boolean,
   r: RandomInt = cryptoRandomInt
 ): Map<string, AssignedTask[]> {
   const availableTypes: TaskType[] = [];
@@ -180,6 +184,8 @@ export function assignTasks(
       const built = buildSingleAssignedTask(arena, t, fake, r);
       if (built) tasks.push(built);
     }
+    const suitable = tasks.filter(t => canBePairTask(t.taskType));
+    if (pairJobs && suitable.length > 0) suitable[r(suitable.length)].pairWork = 0;
     result.set(playerId, tasks);
   }
 

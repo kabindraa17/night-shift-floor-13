@@ -36,6 +36,8 @@ import { triggerSabotage, type CloseAllCctvFn } from './SabotageEngine.js';
 import { tickBotHaunting } from './ghostBots.js';
 import { playEmote } from './SocialEngine.js';
 import type { BotBrain, ManagedRoom, ServerPlayer } from './serverTypes.js';
+import { lendAHand } from './pairBots.js';
+import { useRadio } from './radioBots.js';
 import { completeTask, startTask } from './TaskEngine.js';
 
 export interface BotTickDeps {
@@ -201,6 +203,11 @@ function getGoalTargetPos(room: ManagedRoom, bot: ServerPlayer): Vec2 | null {
   if (g.kind === 'report') {
     const body = room.bodies.find(b => b.id === g.bodyId);
     return body ? { x: body.x, y: body.y } : null;
+  }
+  if (g.kind === 'help') {
+    const owner = room.players.get(g.ownerId);
+    const node = owner && room.arena.taskNodes.find(n => n.id === owner.activeTask?.nodeId);
+    return node ? { x: node.x, y: node.y } : null;
   }
   if (g.kind === 'hunt') {
     const target = room.players.get(g.targetId);
@@ -508,6 +515,8 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
     if (reactToManager(room, bot, allWalls, skill.noticeChance, dtSec)) continue;
 
     pursueSecretGoal(room, bot);
+    useRadio(room, bot);
+    if (lendAHand(room, bot)) continue;
 
     // 4. Completing an active task
     if (bot.activeTask) {

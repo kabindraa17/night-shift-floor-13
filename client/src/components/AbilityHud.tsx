@@ -440,7 +440,7 @@ export function AbilityHud({
               bgClass: 'border-cyan-300 bg-cyan-500/90 text-slate-950 hover:bg-cyan-400'
             }
           : {
-              label: 'USE',
+              label: interaction.kind === 'help' ? 'HELP' : 'USE',
               Icon: Hand,
               bgClass: 'border-emerald-300 bg-emerald-500/90 text-slate-950 hover:bg-emerald-400'
             };
