@@ -1,4 +1,4 @@
-import type { ActionAck, EmoteId, SabotageKind, SandboxCommand } from '@ns13/shared';
+import type { ActionAck, EmoteId, NightAction, PunishmentKind, SabotageKind, SandboxCommand } from '@ns13/shared';
 
 export interface GameActions {
   q: (targetId?: string) => void;
@@ -13,7 +13,8 @@ export interface GameActions {
   sabotageRepair: (active: boolean) => void;
   report: () => void;
   emergency: () => void;
-  vote: (targetId: string) => void;
+  vote: (targetId: string, punishment?: PunishmentKind) => void;
+  night: (action: NightAction) => void;
   sendChat: (text: string, quick?: boolean) => void;
   emote: (emote: EmoteId) => void;
   haunt: () => void;

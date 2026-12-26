@@ -7,9 +7,10 @@ interface TimingHoldBarProps {
   taskType?: string;
   minStepSec: number;
   onComplete: () => void;
+  onFail: () => void;
 }
 
-export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: TimingHoldBarProps) {
+export function TimingHoldBar({ variant, taskType, minStepSec, onComplete, onFail }: TimingHoldBarProps) {
   const [done, setDone] = useState(false);
   const doneRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
@@ -463,6 +464,7 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
       if (next >= 3) finish();
     } else {
       setFeedback('PRESSURE OFF — TRY AGAIN');
+      onFail();
     }
   };
 

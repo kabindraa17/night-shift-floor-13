@@ -1,7 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CCTV_CONSTANTS,
+  EMPTY_NIGHT_SNAPSHOT,
   EMPTY_SABOTAGE,
+  GHOST_CONSTANTS,
   MEETING_CONSTANTS,
   SOCIAL_CONSTANTS,
   type ActionAck,
@@ -19,6 +21,7 @@ import {
   type SandboxCommand,
   type ShiftBotId
 } from '@ns13/shared';
+import { ManagerAttackScene } from './components/ManagerAttackScene';
 import { sound } from './audio/SoundEngine';
 import { AchievementToast } from './components/AchievementToast';
 import type { EliminatedCutsceneData } from './components/EliminatedCutscene';
@@ -61,6 +64,7 @@ const INITIAL_WORLD: WorldDynamicState = {
   footprints: [],
   lockdownWalls: [],
   visualProofs: [],
+  night: EMPTY_NIGHT_SNAPSHOT,
   sabotage: { ...EMPTY_SABOTAGE }
 };
 
@@ -96,6 +100,9 @@ export default function App() {
   const [hudState, setHudState] = useState<HudSnapshotState>(INITIAL_HUD);
   const [glitchActive, setGlitchActive] = useState(false);
   const [eliminatedCutscene, setEliminatedCutscene] = useState<EliminatedCutsceneData | null>(null);
+
+  const [managerAttack, setManagerAttack] = useState(false);
+  const dismissManagerAttack = useCallback(() => setManagerAttack(false), []);
 
   const [unlocked, setUnlocked] = useState<AchievementSpec[]>([]);
   const clearUnlocked = useCallback(() => setUnlocked([]), []);
@@ -154,6 +161,7 @@ export default function App() {
     setCctvCamerasActive(false);
     setGlitchActive(false);
     setEliminatedCutscene(null);
+    setManagerAttack(false);
     worldRef.current = { ...INITIAL_WORLD };
     fxRef.current = [];
     lastHudJsonRef.current = JSON.stringify(INITIAL_HUD);
@@ -199,6 +207,7 @@ export default function App() {
         resetMatchClientState();
       } else if (nextRoom.phase !== 'playing') {
         setEliminatedCutscene(null);
+        setManagerAttack(false);
       }
     });
 
@@ -240,7 +249,7 @@ export default function App() {
 
     socket.on('game:fx', fx => {
       const localPos = interpolator.getLocalPosition();
-      const playPos = (sfx: 'medic_clang' | 'stun' | 'vent_open' | 'alert_beep' | 'task_click' | 'haunt', maxDist = 560) => {
+      const playPos = (sfx: 'medic_clang' | 'stun' | 'vent_open' | 'alert_beep' | 'task_click' | 'haunt' | 'knock' | 'lure' | 'manager_alert', maxDist = 560) => {
         if (localPos) {
           sound.playSpatial(sfx, fx.x - localPos.x, fx.y - localPos.y, maxDist);
         } else {
@@ -344,6 +353,19 @@ export default function App() {
         case 'haunt':
           playPos('haunt', SOCIAL_CONSTANTS.HAUNT_RADIUS * 1.5);
           break;
+        case 'knock':
+          playPos('knock', GHOST_CONSTANTS.KNOCK_HEAR_RADIUS * 1.3);
+          break;
+        case 'lure':
+          playPos('lure', 850);
+          break;
+        case 'manager_alert':
+          playPos('manager_alert', 700);
+          return;
+        case 'manager_attack':
+          sound.play('manager_attack');
+          setManagerAttack(true);
+          return;
         case 'sweep':
           playPos('task_click', 480);
           break;
@@ -361,6 +383,7 @@ export default function App() {
         footprints: snapshot.footprints,
         lockdownWalls: snapshot.lockdownWalls,
         visualProofs: snapshot.visualProofs,
+        night: snapshot.night,
         sabotage: snapshot.sabotage
       };
 
@@ -490,8 +513,11 @@ export default function App() {
       emergency: () => {
         socketRef.current?.emit('meeting:emergency', notifyErr);
       },
-      vote: (targetId: string) => {
-        socketRef.current?.emit('meeting:vote', { targetId }, notifyErr);
+      night: action => {
+        socketRef.current?.emit('night:action', action, notifyErr);
+      },
+      vote: (targetId, punishment) => {
+        socketRef.current?.emit('meeting:vote', { targetId, punishment }, notifyErr);
       },
       sendChat: (text: string, quick = false) => {
         socketRef.current?.emit('chat:send', { text, quick }, notifyErr);
@@ -757,6 +783,8 @@ export default function App() {
           {notice}
         </div>
       )}
+
+      <ManagerAttackScene open={managerAttack} onDismiss={dismissManagerAttack} />
 
       <AchievementToast unlocked={unlocked} onDone={clearUnlocked} />
 

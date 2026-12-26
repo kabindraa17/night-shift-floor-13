@@ -8,9 +8,19 @@ import {
   type MeetingResult,
   type MeetingSeat,
   type MeetingView,
-  type MeetingVoteTally
+  type MeetingVoteTally,
+  type PunishmentKind
 } from '@ns13/shared';
+import { onMeetingEnd, onMeetingStart, presentedEvidence } from './NightFeatures.js';
 import { isThreat, logEvent, markDead, statsFor } from './MatchLog.js';
+import {
+  canPunishMildly,
+  countPunishments,
+  handcuffPlayer,
+  pickPunishment,
+  placeCuffedPair,
+  suspendPlayer
+} from './PunishmentEngine.js';
 import { chance } from './rng.js';
 import { clearSabotage } from './SabotageEngine.js';
 import { isThirteenthHour } from './ShiftClock.js';
@@ -39,6 +49,7 @@ export function startMeeting(
 ): void {
   room.phase = 'meeting';
   clearSabotage(room);
+  onMeetingStart(room);
 
   const bodyRoom = body ? findRoomAt(room, body.x, body.y) : null;
   if (body) {
@@ -161,6 +172,7 @@ export function startMeeting(
     stageDurationSec: duration,
     stageElapsedSec: 0,
     votes: new Map(),
+    punishmentVotes: new Map(),
     result: null,
     dirty: true
   };
@@ -269,6 +281,8 @@ export function finishVoting(room: ManagedRoom): void {
       ejectedBotId: null,
       reason: 'no_votes',
       revealText: 'No one was ejected (skipped).',
+      punishedNames: [],
+      punishmentVotes: null,
       tallies
     };
   } else {
@@ -282,6 +296,8 @@ export function finishVoting(room: ManagedRoom): void {
         ejectedBotId: null,
         reason: 'tie',
         revealText: 'No one was ejected (tie).',
+        punishedNames: [],
+        punishmentVotes: null,
         tallies
       };
     } else if (leaders[0].targetId === 'skip') {
@@ -291,6 +307,8 @@ export function finishVoting(room: ManagedRoom): void {
         ejectedBotId: null,
         reason: 'skipped',
         revealText: 'No one was ejected (skipped).',
+        punishedNames: [],
+        punishmentVotes: null,
         tallies
       };
     } else {
@@ -302,38 +320,71 @@ export function finishVoting(room: ManagedRoom): void {
           ejectedBotId: null,
           reason: 'skipped',
           revealText: 'No one was ejected (skipped).',
+          punishedNames: [],
+          punishmentVotes: null,
           tallies
         };
       } else {
-        target.alive = false;
-        target.publiclyDead = true;
-        target.privateDirty = true;
-        room.stats.ejectedNames.push(target.name);
-        room.lastEjectedPlayerId = target.id;
-        markDead(room, target);
-
-        const spec = ROLE_SPECS[target.role];
-        const revealText = room.settings.confirmEjects
-          ? target.faction === 'antagonist'
-            ? `${target.name} was the ${spec.name}.`
-            : `${target.name} was not an Antagonist (${spec.name}).`
-          : `${target.name} was ejected.`;
-
-        result = {
-          ejectedId: target.id,
-          ejectedName: target.name,
-          ejectedBotId: target.botId,
-          reason: 'ejected',
-          revealText,
+        const counts = countPunishments(m.votes, m.punishmentVotes, target.id);
+        const wanted = pickPunishment(counts);
+        const kind = wanted === 'eject' || canPunishMildly(room) ? wanted : 'eject';
+        const partner = kind === 'handcuff' ? handcuffPlayer(room, target, tallies) : null;
+        const punished = {
+          ejectedId: null,
+          ejectedName: null,
+          ejectedBotId: null,
+          punishmentVotes: room.settings.altPunishments ? counts : null,
           tallies
         };
+
+        if (kind === 'suspend') {
+          suspendPlayer(room, target);
+          result = {
+            ...punished,
+            reason: 'suspended',
+            revealText: `${target.name} is suspended until the next meeting.`,
+            punishedNames: [target.name]
+          };
+          logEvent(room, 'suspended', `${target.name} was suspended.`, { targetId: target.id });
+        } else if (partner) {
+          result = {
+            ...punished,
+            reason: 'handcuffed',
+            revealText: `${target.name} and ${partner.name} are handcuffed together until the next meeting.`,
+            punishedNames: [target.name, partner.name]
+          };
+          logEvent(room, 'handcuffed', `${target.name} was handcuffed to ${partner.name}.`, { targetId: target.id });
+        } else {
+          target.alive = false;
+          target.publiclyDead = true;
+          target.privateDirty = true;
+          room.stats.ejectedNames.push(target.name);
+          room.lastEjectedPlayerId = target.id;
+          markDead(room, target);
+
+          const spec = ROLE_SPECS[target.role];
+          const outcomeText = room.settings.confirmEjects
+            ? target.faction === 'antagonist'
+              ? `${target.name} was the ${spec.name}.`
+              : `${target.name} was not an Antagonist (${spec.name}).`
+            : `${target.name} was ejected.`;
+
+          result = {
+            ...punished,
+            ejectedId: target.id,
+            ejectedName: target.name,
+            ejectedBotId: target.botId,
+            reason: 'ejected',
+            revealText: wanted === 'eject' ? outcomeText : `Too few crew left for that, so it is an ejection. ${outcomeText}`,
+            punishedNames: []
+          };
+          logEvent(room, 'ejected', `${target.name} was voted out.`, { targetId: target.id });
+        }
       }
     }
   }
 
-  if (result.ejectedId) {
-    logEvent(room, 'ejected', `${result.ejectedName} was voted out.`, { targetId: result.ejectedId });
-  } else {
+  if (result.reason === 'tie' || result.reason === 'skipped' || result.reason === 'no_votes') {
     logEvent(room, 'no_eject', result.reason === 'tie' ? 'The vote was a tie.' : 'Nobody was voted out.');
   }
 
@@ -345,7 +396,7 @@ export function finishVoting(room: ManagedRoom): void {
   m.dirty = true;
 }
 
-export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: string): ActionAck {
+export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: string, punishment?: PunishmentKind): ActionAck {
   if (room.phase !== 'meeting' || !room.meeting) {
     return { ok: false, error: 'No active meeting.' };
   }
@@ -368,6 +419,10 @@ export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: strin
   }
 
   m.votes.set(actor.id, targetId);
+  if (targetId !== 'skip') {
+    const allowed = punishment === 'suspend' || punishment === 'handcuff';
+    m.punishmentVotes.set(actor.id, room.settings.altPunishments && allowed ? punishment : 'eject');
+  }
   m.dirty = true;
 
   // Check if all living players have voted
@@ -388,6 +443,7 @@ export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: strin
 export function endMeeting(room: ManagedRoom): void {
   room.meeting = null;
   room.phase = 'playing';
+  onMeetingEnd(room);
 
   const livingPlayers = [...room.players.values()].filter(p => p.alive);
   const postSpawns =
@@ -398,6 +454,7 @@ export function endMeeting(room: ManagedRoom): void {
         : resolveClassicHubSpawns(room.arena, livingPlayers);
 
   applySpawnsToPlayers(room, postSpawns, true);
+  placeCuffedPair(room);
 
   for (const p of room.players.values()) {
     p.preMeetingPos = null;
@@ -555,6 +612,9 @@ export function buildMeetingView(room: ManagedRoom, viewer: ServerPlayer): Meeti
     myVote: m.votes.get(viewer.id) ?? null,
     canVote: m.stage === 'voting' && viewer.alive && !m.votes.has(viewer.id),
     anonymousVoting: room.settings.anonymousVoting,
+    altPunishments: room.settings.altPunishments,
+    myPunishment: m.punishmentVotes.get(viewer.id) ?? null,
+    evidence: presentedEvidence(room),
     result: m.stage === 'reveal' ? m.result : null
   };
 }

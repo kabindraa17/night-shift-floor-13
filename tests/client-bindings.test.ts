@@ -47,6 +47,13 @@ describe('key bindings', () => {
     expect(sanitizeBindings({ interact: 'KeyX' }).interact).toBe('KeyX');
   });
 
+  it('keeps a returning player\'s keys when a newer action wants one of them', () => {
+    const { knock: _knock, write: _write, ...older } = DEFAULT_BINDINGS;
+    const res = sanitizeBindings({ ...older, interact: 'KeyK', map: 'KeyB' });
+    expect(res).toMatchObject({ interact: 'KeyK', map: 'KeyB', report: 'KeyR' });
+    expect(new Set(Object.values(res)).size).toBe(Object.keys(DEFAULT_BINDINGS).length);
+  });
+
   it('labels keys for prompts', () => {
     expect(keyLabel('KeyE')).toBe('E');
     expect(keyLabel('Space')).toBe('SPACE');

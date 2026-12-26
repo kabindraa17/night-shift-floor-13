@@ -33,6 +33,7 @@ if (params.get('view') === 'minimap') {
       privateState={null}
       sabotage={{ ...EMPTY_SABOTAGE }}
       clock={null}
+      floorChange={null}
       onToggle={() => undefined}
     />
   );

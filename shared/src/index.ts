@@ -7,6 +7,8 @@ export * from './doors.js';
 export * from './meetings.js';
 export * from './shiftClock.js';
 export * from './social.js';
+export * from './night.js';
+export * from './ghosts.js';
 export * from './events.js';
 export * from './collision.js';
 export * from './vision.js';

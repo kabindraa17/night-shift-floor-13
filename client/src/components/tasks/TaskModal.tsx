@@ -15,9 +15,11 @@ interface TaskModalProps {
   nodeId: string | null;
   onComplete: (nodeId: string, pin?: string) => Promise<ActionAck>;
   onCancel: () => void;
+  /** A mistake inside a mini-game. The task stays open. */
+  onFail: () => void;
 }
 
-export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps) {
+export function TaskModal({ task, nodeId, onComplete, onCancel, onFail }: TaskModalProps) {
   const { bindings } = useSettings();
   const startedAtRef = useRef<number>(Date.now());
   const submitTimerRef = useRef<number | null>(null);
@@ -80,6 +82,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
           setSubmitting(false);
           setError(res.error ?? 'Verification failed.');
           setAttempt(n => n + 1);
+          onFail();
         }
       });
     }, minWaitMs);
@@ -135,6 +138,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
               variant={def.variant}
               taskType={task.taskType}
               onComplete={() => handlePrimitiveDone()}
+              onFail={onFail}
             />
           )}
           {def.primitive === 'timing_hold' && (
@@ -144,6 +148,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
               taskType={task.taskType}
               minStepSec={def.minStepSec}
               onComplete={() => handlePrimitiveDone()}
+              onFail={onFail}
             />
           )}
           {def.primitive === 'two_stage' && (
@@ -157,8 +162,8 @@ export function TaskModal({ task, nodeId, onComplete, onCancel }: TaskModalProps
               onComplete={pin => handlePrimitiveDone(pin)}
             />
           )}
-          {def.primitive === 'pattern' && <PatternPad key={gameKey} onComplete={() => handlePrimitiveDone()} />}
-          {def.primitive === 'ordered_tap' && <OrderedTap key={gameKey} onComplete={() => handlePrimitiveDone()} />}
+          {def.primitive === 'pattern' && <PatternPad key={gameKey} onComplete={() => handlePrimitiveDone()} onFail={onFail} />}
+          {def.primitive === 'ordered_tap' && <OrderedTap key={gameKey} onComplete={() => handlePrimitiveDone()} onFail={onFail} />}
           {def.primitive === 'tune' && <WaveTuner key={gameKey} onComplete={() => handlePrimitiveDone()} />}
         </div>
 

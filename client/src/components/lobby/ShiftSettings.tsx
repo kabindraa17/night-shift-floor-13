@@ -19,7 +19,11 @@ const TOGGLES: ReadonlyArray<{ key: ToggleKey; label: string; hint?: string; wid
   { key: 'confirmEjects', label: 'Confirm Ejects', hint: 'Reveal the faction of an ejected player' },
   { key: 'anonymousVoting', label: 'Anon Votes' },
   { key: 'shiftClock', label: 'Shift Clock & The 13th Hour', wide: true },
-  { key: 'ghostHaunts', label: 'Ghost Haunts', hint: 'Eliminated players can flicker lights near the living' },
+  { key: 'ghostHaunts', label: 'Ghost Haunts', hint: 'Eliminated players can flicker lights, knock on doors and write on whiteboards' },
+  { key: 'nightManager', label: 'Night Manager', hint: 'Something roams the floor and hunts by noise and light' },
+  { key: 'rearrange', label: 'Moving Doors', hint: 'Some doorways change after each meeting' },
+  { key: 'evidence', label: 'Evidence', hint: 'Collect clues and show them in meetings. Some may be forged' },
+  { key: 'altPunishments', label: 'Suspend & Cuff', hint: 'Votes can suspend or handcuff instead of ejecting' },
   { key: 'isPublic', label: 'Public Room', hint: 'Anyone can find and join this room from the title screen' }
 ];
 

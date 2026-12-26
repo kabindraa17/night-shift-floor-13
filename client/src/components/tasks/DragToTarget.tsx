@@ -6,6 +6,7 @@ interface DragToTargetProps {
   variant: string;
   taskType?: string;
   onComplete: () => void;
+  onFail: () => void;
 }
 
 const WIRES = [
@@ -23,7 +24,7 @@ const SORT_ITEMS = [
 
 const CARD_WIDTH_PX = 96;
 
-export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProps) {
+export function DragToTarget({ variant, taskType, onComplete, onFail }: DragToTargetProps) {
   const [done, setDone] = useState(false);
   const doneRef = useRef(false);
 
@@ -103,10 +104,12 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
         sound.play('task_click');
         setCardPct(0);
         setSwipeStatus({ text: 'TOO FAST — SWIPE STEADILY', tone: 'err' });
+        onFail();
       } else if (elapsedMs > 2000) {
         sound.play('task_click');
         setCardPct(0);
         setSwipeStatus({ text: 'TOO SLOW — SWIPE STEADILY', tone: 'err' });
+        onFail();
       } else {
         sound.play('task_click');
         setCardPct(100);
@@ -415,6 +418,7 @@ export function DragToTarget({ variant, taskType, onComplete }: DragToTargetProp
         else setSortIdx(sortIdx + 1);
       } else {
         setSortError(true);
+        onFail();
       }
     };
 

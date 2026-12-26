@@ -30,7 +30,14 @@ export function setup(settings: Partial<HostSettings> = {}, bots = 0) {
   };
   const rm = new RoomManager(broadcaster);
   const host = rm.createRoom('host', 'Hana');
-  rm.updateSettings('host', settings);
+  // Older tests time things exactly, so the night features are opt-in here.
+  rm.updateSettings('host', {
+    nightManager: false,
+    rearrange: false,
+    evidence: false,
+    altPunishments: false,
+    ...settings
+  });
   for (let i = 0; i < bots; i++) rm.addBot('host');
   const code = host.roomCode;
   const join = (name: string) => {

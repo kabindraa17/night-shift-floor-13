@@ -1,8 +1,9 @@
-import type { ArenaBlueprint, PlayerPrivateState, RoomZone, SabotageState, ShiftClockView, Vec2 } from '@ns13/shared';
+import type { ArenaBlueprint, FloorChangeView, PlayerPrivateState, RoomZone, SabotageState, ShiftClockView, Vec2 } from '@ns13/shared';
 import { Map as MapIcon, X } from 'lucide-react';
 import { THEME_PALETTES, mix } from '../engine/art/palette';
 import { keyLabel } from '../settings/bindings';
 import { useSettings } from '../settings/settings';
+import { FloorChangeMarks } from './ElevatorNotice';
 
 interface MinimapProps {
   open: boolean;
@@ -13,6 +14,8 @@ interface MinimapProps {
   privateState: PlayerPrivateState | null;
   sabotage: SabotageState;
   clock: ShiftClockView | null;
+  /** Doorway changes to point out, or null when there is nothing new. */
+  floorChange: FloorChangeView | null;
   onToggle: () => void;
 }
 
@@ -56,6 +59,7 @@ export function Minimap({
   privateState,
   sabotage,
   clock,
+  floorChange,
   onToggle
 }: MinimapProps) {
   const mapKey = keyLabel(useSettings().bindings.map);
@@ -95,6 +99,9 @@ export function Minimap({
             <p className="font-mono text-[10.5px] text-slate-400">
               Yellow ! = Your Tasks · Red ! = Active Emergency · Cyan Dot = Your Location · Press [{mapKey}] to close
             </p>
+            {floorChange && (
+              <p className="font-mono text-[10.5px] text-amber-200">Green ring = New doorway · Red cross = Walled off</p>
+            )}
           </div>
           <button
             type="button"
@@ -152,6 +159,8 @@ export function Minimap({
               </g>
             );
           })}
+
+          {floorChange && <FloorChangeMarks change={floorChange} />}
 
           {/* Hallway CCTV cameras */}
           {arena.cctvCameras.map(cam => (

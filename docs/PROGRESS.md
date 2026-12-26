@@ -42,3 +42,11 @@
 - [x] Match timeline, per-player stats and awards; local profile and achievements; settings with key rebinding and accessibility options.
 - [x] Server hardening: malformed payloads can no longer crash a match, and mid-match room state no longer exposes positions or identities.
 - [x] First committed test suite (`pnpm test`), GitHub Actions CI, and a browser smoke test.
+
+## Phase 7 — Night Features
+- [x] Night Manager: hunts by noise, light and lures, with sneaking, a flashlight switch, dread effects and bot behaviour.
+- [x] Moving doors: 8 validated arrangements per map, swapped after each meeting without stalling the server.
+- [x] Evidence: true clues from real events, meeting presentation, forgery and destruction. Forgeries stay secret until the recap.
+- [x] Suspend and handcuff votes, with a tether that respects walls and always lets a match finish.
+- [x] Ghost energy, door knocks and whiteboard words from a fixed list.
+- [x] A host setting for each feature, per-viewer filtering of everything new, and a test that plays full matches with all of them on.

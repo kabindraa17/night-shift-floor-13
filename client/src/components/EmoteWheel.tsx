@@ -28,7 +28,7 @@ export function EmoteWheel({ open, keyCap, aboveJoystick, clearOfTaskList, onTog
         aria-expanded={open}
         className={`absolute z-20 inline-flex items-center gap-1.5 rounded-xl border-2 border-slate-700 bg-[#0B101D]/92 px-2.5 py-2 font-mono text-[11px] font-black text-slate-200 shadow-2xl transition hover:border-cyan-400 ${
           aboveJoystick
-            ? 'bottom-48 left-3'
+            ? 'bottom-48 left-3 [@media(max-height:500px)]:bottom-12! [@media(max-height:500px)]:left-36!'
             : clearOfTaskList
               ? 'bottom-11 left-3 sm:left-[19rem]'
               : 'bottom-11 left-3'

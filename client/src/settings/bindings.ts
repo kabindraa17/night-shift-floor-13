@@ -12,7 +12,12 @@ export type BindableAction =
   | 'sabotage'
   | 'map'
   | 'emote'
+  | 'sneak'
+  | 'light'
+  | 'lure'
   | 'haunt'
+  | 'knock'
+  | 'write'
   | 'spectate';
 
 export type KeyBindings = Record<BindableAction, string>;
@@ -31,7 +36,12 @@ export const ACTION_LABELS: ReadonlyArray<{ action: BindableAction; label: strin
   { action: 'sabotage', label: 'Sabotage menu' },
   { action: 'map', label: 'Floorplan map' },
   { action: 'emote', label: 'Emote wheel' },
-  { action: 'haunt', label: 'Haunt (ghost)' },
+  { action: 'sneak', label: 'Sneak (hold)' },
+  { action: 'light', label: 'Flashlight on / off' },
+  { action: 'lure', label: 'Plant a lure (killers)' },
+  { action: 'haunt', label: 'Flicker lights (ghost)' },
+  { action: 'knock', label: 'Knock on a door (ghost)' },
+  { action: 'write', label: 'Write on a board (ghost)' },
   { action: 'spectate', label: 'Spectate next (ghost)' }
 ];
 
@@ -49,7 +59,12 @@ export const DEFAULT_BINDINGS: Readonly<KeyBindings> = {
   sabotage: 'Tab',
   map: 'KeyM',
   emote: 'KeyT',
+  sneak: 'ShiftLeft',
+  light: 'KeyL',
+  lure: 'KeyZ',
   haunt: 'KeyH',
+  knock: 'KeyK',
+  write: 'KeyB',
   spectate: 'KeyC'
 };
 
@@ -101,14 +116,28 @@ export function swapBindings(bindings: KeyBindings, action: BindableAction, othe
   return { ...bindings, [action]: bindings[other], [other]: bindings[action] };
 }
 
-/** Saved bindings may be stale or hand-edited; any problem resets the whole set so no action is left without a key. */
+/** Actions missing from bindings saved by older versions of the game. */
+const ADDED_LATER: ReadonlySet<string> = new Set(['sneak', 'light', 'lure', 'knock', 'write']);
+const SPARE_KEYS = [...'ZXCVBNMJKLUIOPYGHTFQERWASD'].map(letter => `Key${letter}`);
+
+/**
+ * Saved bindings may be stale or hand-edited. A newer action whose default key the player already uses moves to a
+ * spare key; any other problem resets the whole set so no action is left without a key.
+ */
 export function sanitizeBindings(raw: unknown): KeyBindings {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULT_BINDINGS };
   const source = raw as Partial<Record<BindableAction, unknown>>;
   const out: KeyBindings = { ...DEFAULT_BINDINGS };
+  const unsaved: BindableAction[] = [];
   for (const action of ACTIONS) {
     const code = source[action];
     if (typeof code === 'string' && !isReservedCode(code)) out[action] = code;
+    else if (code === undefined && ADDED_LATER.has(action)) unsaved.push(action);
+  }
+  for (const action of unsaved) {
+    if (!ACTIONS.some(a => a !== action && out[a] === out[action])) continue;
+    const used = new Set(Object.values(out));
+    out[action] = SPARE_KEYS.find(code => !used.has(code)) ?? out[action];
   }
   return new Set(Object.values(out)).size === ACTIONS.length ? out : { ...DEFAULT_BINDINGS };
 }

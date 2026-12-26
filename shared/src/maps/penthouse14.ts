@@ -317,11 +317,13 @@ export const PENTHOUSE_14_MAP: ArenaBlueprint = {
     { id: 'p14_se_table', kind: 'table', x: 700, y: 1390, width: 100, height: 50, tall: false, solid: true },
     { id: 'p14_se_cab', kind: 'filing_cabinet', x: 514, y: 1236, width: 40, height: 80, tall: true, solid: true },
     { id: 'p14_se_rug', kind: 'rug', x: 690, y: 1190, width: 190, height: 120, tall: false },
+    { id: 'p14_se_wb', kind: 'whiteboard', x: 535, y: 1344, width: 110, height: 18, tall: true, solid: true },
     { id: 'p14_se_sofa', kind: 'sofa', x: 600, y: 1136, width: 90, height: 40, tall: true, solid: true },
     // Cryo Lab
     { id: 'p14_cr_p1', kind: 'cryo_pod', x: 980, y: 1590, width: 50, height: 84, tall: true, solid: true },
     { id: 'p14_cr_p2', kind: 'cryo_pod', x: 1100, y: 1660, width: 50, height: 84, tall: true, solid: true },
     { id: 'p14_cr_con', kind: 'console', x: 1370, y: 1690, width: 70, height: 44, tall: true, solid: true },
+    { id: 'p14_cr_wb', kind: 'whiteboard', x: 1040, y: 1384, width: 100, height: 18, tall: true, solid: true },
     { id: 'p14_cr_desk', kind: 'desk', x: 1130, y: 1510, width: 110, height: 44, tall: true, solid: true },
     // Sky Lounge
     { id: 'p14_lo_bar', kind: 'kitchen_counter', x: 1860, y: 1394, width: 170, height: 44, tall: true, solid: true },

@@ -1,5 +1,5 @@
 import { EMOTES, SOCIAL_CONSTANTS, type ActionAck, type EmoteId } from '@ns13/shared';
-import { statsFor } from './MatchLog.js';
+import { spendHaunt } from './GhostEngine.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 
 export function clearEmote(p: ServerPlayer): void {
@@ -30,9 +30,9 @@ export function haunt(room: ManagedRoom, actor: ServerPlayer): ActionAck {
     return { ok: false, error: `Haunt recharging (${Math.ceil(actor.hauntCooldownSec)}s).` };
   }
 
+  const paid = spendHaunt(room, actor, 'flicker');
+  if (!paid.ok) return paid;
   actor.hauntCooldownSec = SOCIAL_CONSTANTS.HAUNT_COOLDOWN_SEC;
-  actor.privateDirty = true;
-  statsFor(room, actor.id).haunts += 1;
 
   const playerIds: string[] = [];
   for (const p of room.players.values()) {
