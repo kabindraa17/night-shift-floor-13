@@ -37,6 +37,8 @@ export function setup(settings: Partial<HostSettings> = {}, bots = 0) {
     evidence: false,
     altPunishments: false,
     secretGoals: false,
+    pairJobs: false,
+    radio: false,
     ...settings
   });
   for (let i = 0; i < bots; i++) rm.addBot('host');

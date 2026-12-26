@@ -26,6 +26,7 @@ export type SfxName =
   | 'eject_whoosh'
   | 'lockdown_slam'
   | 'chat_ping'
+  | 'radio'
   | 'hour_chime'
   | 'elevator_ding'
   | 'thirteenth_hour'
@@ -420,6 +421,11 @@ class SoundEngine {
         this.playNoise(0.22, 'lowpass', 320, 70, 0.28, 0, dest);
         this.playTone(180, 52, 0.28, 'triangle', 0.24, 0, dest);
         this.playTone(840, 780, 0.22, 'sine', 0.1, 0.03, dest);
+        break;
+      case 'radio':
+        this.playNoise(0.09, 'bandpass', 1900, 1500, 0.12, 0, dest);
+        this.playTone(1250, 1250, 0.06, 'square', 0.03, 0.09, dest);
+        this.playNoise(0.05, 'bandpass', 1600, 1200, 0.08, 0.17, dest);
         break;
       case 'chat_ping':
         this.playTone(920, 1180, 0.07, 'sine', 0.09, 0, dest);

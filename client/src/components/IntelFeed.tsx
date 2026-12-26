@@ -13,7 +13,7 @@ export function IntelFeed({ intel, touch }: IntelFeedProps) {
     <div
       className={`pointer-events-none absolute left-3 z-20 w-72 rounded-xl border border-night-border bg-[#0B0F19]/88 p-2.5 shadow-xl backdrop-blur-sm ${
         touch
-          ? 'bottom-64 [&_li:nth-child(n+2)]:hidden [@media(max-height:500px)]:top-14 [@media(max-height:500px)]:bottom-auto! [@media(max-height:500px)]:left-[17.5rem]! [@media(max-height:500px)]:w-60!'
+          ? 'bottom-[17.75rem] [&_li:nth-child(n+2)]:hidden [@media(max-height:500px)]:top-14 [@media(max-height:500px)]:bottom-auto! [@media(max-height:500px)]:left-[17.5rem]! [@media(max-height:500px)]:w-60!'
           : 'bottom-11'
       }`}
     >

@@ -22,6 +22,8 @@ interface MeetingModalProps {
   onPresentEvidence: (id: string) => void;
   onVote: (targetId: string, punishment?: PunishmentKind) => void;
   onSendChat: (text: string, quick?: boolean) => void;
+  /** A line of help shown above the meeting, for the guided shift. */
+  tip: string | null;
 }
 
 export function MeetingModal({
@@ -35,7 +37,8 @@ export function MeetingModal({
   carriedEvidence,
   onPresentEvidence,
   onVote,
-  onSendChat
+  onSendChat,
+  tip
 }: MeetingModalProps) {
   const { colorNames } = useSettings();
   const [splashMeetingId, setSplashMeetingId] = useState<number | null>(view.id);
@@ -116,6 +119,11 @@ export function MeetingModal({
   return (
     <div className="ns13-ui fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/90 p-3 backdrop-blur-md">
       <div className="flex h-full max-h-[760px] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-night-border bg-night-panel shadow-2xl">
+        {tip && (
+          <p className="border-b border-emerald-500/40 bg-emerald-950/70 px-4 py-2 text-xs text-emerald-100 [@media(max-height:500px)]:py-1">
+            {tip}
+          </p>
+        )}
         {/* Meeting Header */}
         <div className="border-b border-night-border bg-night-panel-2 px-4 py-3 [@media(max-height:500px)]:py-1.5">
           <div className="flex flex-wrap items-center justify-between gap-3">

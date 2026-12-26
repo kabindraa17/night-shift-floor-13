@@ -328,6 +328,8 @@ export type SandboxCommand =
   | { kind: 'trigger_sabotage'; sabotage: SabotageKind; roomId?: string }
   | { kind: 'clear_sabotage' }
   | { kind: 'force_meeting' }
+  /** The nearest bot comes over and helps with the open two-person job. */
+  | { kind: 'call_helper' }
   | { kind: 'set_shift_hour'; hour: number }
   | { kind: 'simulate_killed'; cause: 'takedown' | 'stun' | 'misfire' }
   | { kind: 'switch_map'; mapId: MapId };
@@ -363,6 +365,10 @@ export interface HostSettings {
   altPunishments: boolean;
   /** Everyone gets a private side objective. */
   secretGoals: boolean;
+  /** One task on each list is a two-person job. */
+  pairJobs: boolean;
+  /** Set messages during the shift, which killers can jam or overhear. */
+  radio: boolean;
   /** Lists the room in the public room browser. */
   isPublic: boolean;
 }
@@ -390,6 +396,8 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
   evidence: true,
   altPunishments: true,
   secretGoals: true,
+  pairJobs: true,
+  radio: true,
   isPublic: false
 };
 
@@ -526,6 +534,8 @@ export interface AssignedTaskView {
   nextRoomId: string | null;
   pin: string | null;
   fake: boolean;
+  /** A two-person job: slow alone, quick with a helper. */
+  pair: boolean;
 }
 
 export interface PlayerPrivateState {

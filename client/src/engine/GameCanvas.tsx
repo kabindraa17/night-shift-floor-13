@@ -58,6 +58,10 @@ import { StealthControls } from '../components/StealthControls';
 import { SecretGoalToast, useGoalToast } from '../components/SecretGoal';
 import { TaskListPanel } from '../components/TaskListPanel';
 import { TaskCompletedToast, type TaskToastData } from '../components/tasks/TaskCompletedToast';
+import { GuidedShift } from '../components/GuidedShift';
+import { GUIDED_VOTE_TIP } from '../components/guidedSteps';
+import { PairJobPanel } from '../components/PairJobPanel';
+import { RadioFeed, RadioPanel } from '../components/RadioPanel';
 import { TaskModal } from '../components/tasks/TaskModal';
 import type { GameActions } from '../net/gameActions';
 import { actionForCode, isMoveAction, keyLabel, moveKeysLabel } from '../settings/bindings';
@@ -88,6 +92,8 @@ interface GameCanvasProps {
   isHost: boolean;
   gameMode: GameModeOption;
   sandbox: SandboxState | null;
+  /** The guided first shift, which replaces the sandbox panel. */
+  guided: boolean;
   visionStyle: VisionStyleOption;
   /** The Night Manager is on, so sneaking, the light switch and lures matter. */
   nightManager: boolean;
@@ -152,6 +158,7 @@ export function GameCanvas({
   isHost,
   gameMode,
   sandbox,
+  guided,
   visionStyle,
   nightManager,
   powerOutage,
@@ -254,6 +261,7 @@ export function GameCanvas({
   }, [phase, setLight, lockSneak]);
 
   const [wordPickerOpen, setWordPickerOpen] = useState(false);
+  const [radioOpen, setRadioOpen] = useState(false);
 
   // Ghosts can follow a living player. The ref drives the camera; the state drives the bar.
   const spectateIdRef = useRef<string | null>(null);
@@ -357,6 +365,7 @@ export function GameCanvas({
   useEffect(() => {
     setMinimapOpen(false);
     setEmoteWheelOpen(false);
+    setRadioOpen(false);
     stopSpectating();
     if (phase !== 'playing') {
       setSabotageMenuOpen(false);
@@ -444,6 +453,8 @@ export function GameCanvas({
       void cur.actions.taskStart(inter.nodeId);
     } else if (inter.kind === 'evidence' && inter.nodeId) {
       cur.actions.night({ kind: 'evidence_collect', id: inter.nodeId });
+    } else if (inter.kind === 'help') {
+      cur.actions.night({ kind: 'pair_help' });
     } else if (inter.kind === 'emergency') {
       cur.actions.emergency();
     } else if (inter.kind === 'cctv_desk') {
@@ -510,6 +521,7 @@ export function GameCanvas({
 
       if (e.code === 'Escape') {
         setWordPickerOpen(false);
+        setRadioOpen(false);
         if (cur.sabotageMenuOpen) {
           setSabotageMenuOpen(false);
           return;
@@ -589,6 +601,8 @@ export function GameCanvas({
           void cur.actions.taskStart(inter.nodeId);
         } else if (inter.kind === 'evidence' && inter.nodeId) {
           cur.actions.night({ kind: 'evidence_collect', id: inter.nodeId });
+        } else if (inter.kind === 'help') {
+          cur.actions.night({ kind: 'pair_help' });
         } else if (inter.kind === 'emergency') {
           cur.actions.emergency();
         } else if (inter.kind === 'cctv_desk') {
@@ -599,7 +613,9 @@ export function GameCanvas({
 
       if (e.repeat) return;
 
-      if (action === 'report') {
+      if (action === 'radio') {
+        if (cur.privateState?.alive && !cur.cctvState.active) setRadioOpen(prev => !prev);
+      } else if (action === 'report') {
         cur.actions.report();
       } else if (action === 'takedown') {
         cur.actions.q();
@@ -1515,7 +1531,24 @@ export function GameCanvas({
             </div>
           )}
 
-          {isHost && gameMode === 'sandbox' && (
+          {!cctvState.active && <RadioFeed radio={privateState?.night.radio ?? null} touch={touchControlsEnabled} />}
+          {localAlive && !activeTaskNodeId && !cctvState.active && (
+            <RadioPanel
+              radio={privateState?.night.radio ?? null}
+              arena={arena}
+              players={roomPlayers}
+              localPlayerId={localPlayerId}
+              currentRoomName={currentRoomLabel}
+              managerOn={nightManager}
+              open={radioOpen}
+              touch={touchControlsEnabled}
+              keyCap={keyLabel(bindings.radio)}
+              onOpenChange={setRadioOpen}
+              actions={actions}
+            />
+          )}
+
+          {isHost && !guided && gameMode === 'sandbox' && (
             <SandboxPanel
               arena={arena}
               sandbox={sandbox}
@@ -1537,11 +1570,28 @@ export function GameCanvas({
 
       {phase === 'playing' && (
         <TaskModal
-          task={activeTask}
+          task={activeTask?.pair ? null : activeTask}
           nodeId={activeTaskNodeId}
           onComplete={handleTaskComplete}
           onCancel={handleTaskCancel}
           onFail={handleTaskFail}
+        />
+      )}
+
+      {phase === 'playing' && (
+        <PairJobPanel job={privateState?.night.pairJob ?? null} onLeave={handleTaskCancel} />
+      )}
+
+      {guided && (
+        <GuidedShift
+          arena={arena}
+          phase={phase}
+          position={minimapPos}
+          privateState={privateState}
+          meeting={meetingView}
+          touch={touchControlsEnabled}
+          actions={actions}
+          onLeave={onLeaveRoom}
         />
       )}
 
@@ -1555,6 +1605,7 @@ export function GameCanvas({
       {phase === 'meeting' && meetingView && (
         <MeetingModal
           view={meetingView}
+          tip={guided ? GUIDED_VOTE_TIP : null}
           arena={arena}
           roomPlayers={roomPlayers}
           localPlayerId={localPlayerId}

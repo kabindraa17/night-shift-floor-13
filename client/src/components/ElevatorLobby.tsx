@@ -27,6 +27,7 @@ import { ShiftSettings } from './lobby/ShiftSettings';
 
 interface ElevatorLobbyProps {
   room: RoomSummaryState;
+  guided: boolean;
   localPlayerId: string;
   interpolator: SnapshotInterpolator;
   powerOutage: boolean;
@@ -63,6 +64,7 @@ interface ElevatorLobbyProps {
 
 export function ElevatorLobby({
   room,
+  guided,
   localPlayerId,
   interpolator,
   powerOutage,
@@ -158,6 +160,7 @@ export function ElevatorLobby({
             isHost={isHost}
             gameMode={room.settings.gameMode}
             sandbox={room.sandbox}
+            guided={guided}
             visionStyle={room.settings.visionStyle}
             nightManager={room.settings.nightManager}
             powerOutage={powerOutage}

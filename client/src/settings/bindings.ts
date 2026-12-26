@@ -12,6 +12,7 @@ export type BindableAction =
   | 'sabotage'
   | 'map'
   | 'emote'
+  | 'radio'
   | 'sneak'
   | 'light'
   | 'lure'
@@ -36,6 +37,7 @@ export const ACTION_LABELS: ReadonlyArray<{ action: BindableAction; label: strin
   { action: 'sabotage', label: 'Sabotage menu' },
   { action: 'map', label: 'Floorplan map' },
   { action: 'emote', label: 'Emote wheel' },
+  { action: 'radio', label: 'Walkie-talkie' },
   { action: 'sneak', label: 'Sneak (hold)' },
   { action: 'light', label: 'Flashlight on / off' },
   { action: 'lure', label: 'Plant a lure (killers)' },
@@ -59,6 +61,7 @@ export const DEFAULT_BINDINGS: Readonly<KeyBindings> = {
   sabotage: 'Tab',
   map: 'KeyM',
   emote: 'KeyT',
+  radio: 'KeyN',
   sneak: 'ShiftLeft',
   light: 'KeyL',
   lure: 'KeyZ',
@@ -117,7 +120,7 @@ export function swapBindings(bindings: KeyBindings, action: BindableAction, othe
 }
 
 /** Actions missing from bindings saved by older versions of the game. */
-const ADDED_LATER: ReadonlySet<string> = new Set(['sneak', 'light', 'lure', 'knock', 'write']);
+const ADDED_LATER: ReadonlySet<string> = new Set(['sneak', 'light', 'lure', 'knock', 'write', 'radio']);
 const SPARE_KEYS = [...'ZXCVBNMJKLUIOPYGHTFQERWASD'].map(letter => `Key${letter}`);
 
 /**

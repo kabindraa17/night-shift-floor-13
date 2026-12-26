@@ -11,6 +11,8 @@ import * as arrange from './ArenaRearranger.js';
 import * as evidence from './EvidenceEngine.js';
 import * as goals from './GoalEngine.js';
 import * as ghosts from './GhostEngine.js';
+import * as pairs from './PairEngine.js';
+import * as radio from './RadioEngine.js';
 import * as manager from './NightManagerEngine.js';
 import * as punish from './PunishmentEngine.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
@@ -23,6 +25,8 @@ export interface NightState {
   ghosts: ghosts.GhostState;
   arrange: arrange.ArrangeState;
   goals: goals.GoalState;
+  pairs: pairs.PairState;
+  radio: radio.RadioState;
 }
 
 export function createNightState(): NightState {
@@ -32,7 +36,9 @@ export function createNightState(): NightState {
     punish: punish.createPunishState(),
     ghosts: ghosts.createGhostState(),
     arrange: arrange.createArrangeState(),
-    goals: goals.createGoalState()
+    goals: goals.createGoalState(),
+    pairs: pairs.createPairState(),
+    radio: radio.createRadioState()
   };
 }
 
@@ -53,12 +59,15 @@ export function tickNight(room: ManagedRoom, dtSec: number): void {
 /** Playing phase only, right after every player has moved. */
 export function afterMovement(room: ManagedRoom, dtSec: number): void {
   punish.enforceCuffs(room);
+  if (room.settings.pairJobs) pairs.tickPairs(room, dtSec);
   if (room.settings.secretGoals) goals.tickGoals(room, dtSec);
 }
 
 export function onMeetingStart(room: ManagedRoom): void {
   if (room.settings.nightManager) manager.onMeetingStart(room);
   punish.onMeetingStart(room);
+  pairs.clearPairs(room);
+  radio.onMeetingStart(room);
 }
 
 /** Runs before players are given their new spawn points. */
@@ -102,6 +111,15 @@ export function handleNightAction(room: ManagedRoom, actor: ServerPlayer, action
     case 'task_failed':
       if (!room.settings.nightManager) return off('The Night Manager');
       return action.kind === 'lure' ? manager.lure(room, actor) : manager.taskFailed(room, actor);
+    case 'pair_help':
+      if (!room.settings.pairJobs) return off('Two-person work');
+      return pairs.helpNearest(room, actor);
+    case 'radio_send':
+    case 'radio_jam':
+    case 'radio_tap':
+      if (!room.settings.radio) return off('The radio');
+      if (action.kind === 'radio_send') return radio.sendRadio(room, actor, action);
+      return action.kind === 'radio_jam' ? radio.jamRadio(room, actor) : radio.tapRadio(room, actor);
     case 'evidence_collect':
     case 'evidence_present':
     case 'evidence_forge':
@@ -134,6 +152,9 @@ export function buildNightPrivate(room: ManagedRoom, p: ServerPlayer): NightPriv
     ...evidence.evidencePrivateFor(room, p),
     suspended: punish.isSuspended(room, p.id),
     cuffedToName: punish.cuffedToName(room, p.id),
+    pairJob: pairs.pairJobFor(room, p),
+    pairOffer: pairs.pairOfferFor(room, p),
+    radio: radio.radioFor(room, p),
     goal: room.settings.secretGoals ? goals.goalFor(room, p) : null,
     ghostEnergy: !p.alive && room.settings.ghostHaunts ? ghosts.energyOf(room, p) : null,
     ghostWaitSec: ghosts.waitOf(room, p)

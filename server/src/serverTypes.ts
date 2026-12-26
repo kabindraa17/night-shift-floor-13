@@ -41,6 +41,8 @@ export interface AssignedTask {
   pin: string | null;
   pinRevealed: boolean;
   fake: boolean;
+  /** Seconds of work done on a two-person job. Null for an ordinary task. */
+  pairWork: number | null;
 }
 
 export type BotGoal =
@@ -48,6 +50,7 @@ export type BotGoal =
   | { kind: 'fake_task'; nodeId: string }
   | { kind: 'wander'; x: number; y: number }
   | { kind: 'hunt'; targetId: string }
+  | { kind: 'help'; ownerId: string }
   | { kind: 'repair'; nodeId: string }
   | { kind: 'report'; bodyId: string }
   | null;

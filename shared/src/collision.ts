@@ -125,6 +125,22 @@ export function resolveCirclePropCollisions(
   return { x: cx, y: cy };
 }
 
+/** How far a circle reaches into the solid furniture it overlaps most. */
+export function propOverlap(x: number, y: number, radius: number, props: readonly MapProp[]): number {
+  let worst = 0;
+  for (const p of props) {
+    if (!p.solid) continue;
+    const dx = x - Math.max(p.x, Math.min(x, p.x + p.width));
+    const dy = y - Math.max(p.y, Math.min(y, p.y + p.height));
+    if (Math.abs(dx) >= radius || Math.abs(dy) >= radius) continue;
+    worst = Math.max(worst, radius - Math.hypot(dx, dy));
+  }
+  return worst;
+}
+
+/** Rounding and corners leave tiny overlaps that nobody can see. */
+const MAX_PROP_OVERLAP = 0.5;
+
 /**
  * Integrates one movement step with sub-stepping when displacement exceeds half radius,
  * ensuring players cannot tunnel through thin SOLID/GLASS walls or solid furniture even on frame spikes.
@@ -153,34 +169,32 @@ export function stepCircleMovement(
   const totalMove = Math.hypot(dx, dy);
 
   const steps = Math.max(1, Math.ceil(totalMove / (radius * 0.45)));
-  let curX = x;
-  let curY = y;
+  const solid = props ?? [];
+  const settle = (px: number, py: number): Vec2 => {
+    const wall = resolveCircleWallCollisions(px, py, radius, walls, boundsWidth, boundsHeight);
+    if (solid.length === 0) return wall;
+    const off = resolveCirclePropCollisions(wall.x, wall.y, radius, solid);
+    return resolveCircleWallCollisions(off.x, off.y, radius, walls, boundsWidth, boundsHeight);
+  };
 
+  let cur: Vec2 = { x, y };
+  let depth = propOverlap(x, y, radius, solid);
+  const sx = dx / steps;
+  const sy = dy / steps;
   for (let s = 0; s < steps; s++) {
-    let resolved = resolveCircleWallCollisions(
-      curX + dx / steps,
-      curY + dy / steps,
-      radius,
-      walls,
-      boundsWidth,
-      boundsHeight
-    );
-    if (props && props.length > 0) {
-      resolved = resolveCirclePropCollisions(resolved.x, resolved.y, radius, props);
-      resolved = resolveCircleWallCollisions(
-        resolved.x,
-        resolved.y,
-        radius,
-        walls,
-        boundsWidth,
-        boundsHeight
-      );
+    // Between a wall and furniture closer together than a player is wide, each pushes the player into the other.
+    // Such a step is refused, sliding along one axis if that is clear. Anyone already stuck may always back out.
+    for (const [mx, my] of [[sx, sy], [sx, 0], [0, sy]]) {
+      const next = settle(cur.x + mx, cur.y + my);
+      const nextDepth = propOverlap(next.x, next.y, radius, solid);
+      if (nextDepth > Math.max(MAX_PROP_OVERLAP, depth)) continue;
+      cur = next;
+      depth = nextDepth;
+      break;
     }
-    curX = resolved.x;
-    curY = resolved.y;
   }
 
-  return { x: curX, y: curY, vx, vy };
+  return { x: cur.x, y: cur.y, vx, vy };
 }
 
 /**

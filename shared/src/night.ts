@@ -1,4 +1,6 @@
 import type { SecretGoalView } from './goals.js';
+import type { PairJobView, PairOfferView } from './pairs.js';
+import type { RadioPhrase, RadioView } from './radio.js';
 import type { ShiftBotId, Vec2 } from './types.js';
 
 /** Contracts for the night features: Night Manager, rearranging floor, evidence, punishments, ghosts. */
@@ -127,6 +129,10 @@ export interface NightPrivateState {
   cuffedToName: string | null;
   /** This player's own secret goal, or null when goals are off. */
   goal: SecretGoalView | null;
+  pairJob: PairJobView | null;
+  pairOffer: PairOfferView | null;
+  /** Null when the radio is off. */
+  radio: RadioView | null;
   /** Null while alive. */
   ghostEnergy: number | null;
   /** Seconds until this ghost may haunt in any way again. Zero while alive. */
@@ -136,6 +142,12 @@ export interface NightPrivateState {
 export type NightAction =
   | { kind: 'lure' }
   | { kind: 'task_failed' }
+  /** Joins the nearest two-person job in reach. */
+  | { kind: 'pair_help' }
+  /** toId is null for everyone. personId is who an "I saw" message names. */
+  | { kind: 'radio_send'; phrase: RadioPhrase; roomId: string; toId: string | null; personId: string | null }
+  | { kind: 'radio_jam' }
+  | { kind: 'radio_tap' }
   | { kind: 'evidence_collect'; id: string }
   | { kind: 'evidence_present'; id: string }
   /** targetId is who the forged item points at. */
