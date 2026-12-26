@@ -213,9 +213,12 @@ describe('what progress gives away', () => {
   it('moves in coarse steps and tells only the owner, once', () => {
     const m = match('stand_still');
     m.give({ zone: m.hub });
+    // Goals are dealt at random, so amy could hold the same one. Give amy another, so a match can only be a leak.
+    debugGiveGoal(m.room, m.p.amy, 'lights_out');
     const steps = new Set(m.trace(25));
     expect([...steps]).toEqual([0, 4, 8, 12, 16, 20]);
     expect(m.privates.get('host')?.night.goal?.done).toBe(true);
+    expect(m.privates.get('amy')?.night.goal?.kind).toBe('lights_out');
     expect(JSON.stringify(m.privates.get('amy'))).not.toContain(m.view().text);
     expect(JSON.stringify([...m.snapshots.values(), ...m.states])).not.toContain(m.view().text);
   });
