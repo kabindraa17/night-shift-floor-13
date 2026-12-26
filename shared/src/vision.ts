@@ -9,6 +9,8 @@ export interface VisionParams {
   visionStyle: VisionStyleOption;
   powerOutage: boolean;
   nightVision: boolean;
+  /** The player switched their flashlight off: only what is right around them stays visible. */
+  lightOff?: boolean;
   /** Shrinks normal vision for dark rooms and low battery (1 = full). */
   visionScale?: number;
   cctvRadius?: number;
@@ -19,9 +21,10 @@ export const CONE_HALF_ARC = (35 * Math.PI) / 180;
 
 /** Radius seen in every direction, plus the longer flashlight cone when there is one. */
 export function visionShape(
-  p: Pick<VisionParams, 'visionStyle' | 'powerOutage' | 'nightVision' | 'visionScale' | 'cctvRadius'>
+  p: Pick<VisionParams, 'visionStyle' | 'powerOutage' | 'nightVision' | 'lightOff' | 'visionScale' | 'cctvRadius'>
 ): { ring: number; cone: number } {
   if (p.cctvRadius !== undefined) return { ring: p.cctvRadius, cone: 0 };
+  if (p.lightOff) return { ring: p.powerOutage ? 60 : 95, cone: 0 };
   if (p.nightVision) return { ring: 340, cone: 0 };
   const scale = p.visionScale ?? 1;
   if (p.visionStyle === 'classic_360') return { ring: (p.powerOutage ? 120 : 320) * scale, cone: 0 };

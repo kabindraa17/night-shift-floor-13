@@ -11,7 +11,8 @@ interface TaskListPanelProps {
 }
 
 export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskListPanelProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  // On a phone held sideways the open list would cover the joystick.
+  const [collapsed, setCollapsed] = useState(() => window.innerHeight <= 500);
 
   if (!privateState) return null;
 

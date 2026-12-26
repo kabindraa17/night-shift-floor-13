@@ -151,6 +151,7 @@ export function ElevatorLobby({
         <div className={`relative ${inLobby ? 'min-h-0' : 'min-h-[320px]'}`}>
           <GameCanvas
             arena={room.arena}
+            floorChange={room.floorChange}
             phase={room.phase}
             outcome={room.outcome}
             roomPlayers={room.players}
@@ -158,6 +159,7 @@ export function ElevatorLobby({
             gameMode={room.settings.gameMode}
             sandbox={room.sandbox}
             visionStyle={room.settings.visionStyle}
+            nightManager={room.settings.nightManager}
             powerOutage={powerOutage}
             cctvCamerasActive={cctvCamerasActive}
             cctvState={cctvState}

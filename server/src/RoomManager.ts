@@ -28,6 +28,8 @@ import {
   type JoinSuccessPayload,
   type KillAnimationStyle,
   type MatchOutcome,
+  type NightAction,
+  type PunishmentKind,
   type PlayerInputPacket,
   type PlayerPrivateState,
   type PlayerPublicState,
@@ -93,6 +95,18 @@ import {
   tickAutoCancelTasks,
   toAssignedTaskView
 } from './TaskEngine.js';
+import { createArrangeState } from './ArenaRearranger.js';
+import {
+  buildNightPrivate,
+  buildNightSnapshot,
+  createNightState,
+  handleNightAction,
+  isSuspended,
+  speedFor,
+  startNight,
+  tickNight,
+  afterMovement
+} from './NightFeatures.js';
 import { apparentPlayer, assignPublicIds, couldSee } from './Visibility.js';
 import { evaluateWinCondition } from './WinChecker.js';
 
@@ -221,6 +235,7 @@ export class RoomManager {
       settings: { ...room.settings },
       players,
       arena: room.arena,
+      floorChange: room.night.arrange.change,
       outcome: room.outcome,
       sandbox:
         room.settings.gameMode === 'sandbox'
@@ -285,7 +300,8 @@ export class RoomManager {
       hauntCooldownSec:
         !p.alive && room.settings.ghostHaunts ? Math.round(p.hauntCooldownSec * 10) / 10 : null,
       tasks: p.tasks.map(t => toAssignedTaskView(room, t)),
-      intel: p.intel
+      intel: p.intel,
+      night: buildNightPrivate(room, p)
     };
   }
 
@@ -550,6 +566,7 @@ export class RoomManager {
       footprints,
       lockdownWalls: room.lockdownWalls,
       visualProofs,
+      night: buildNightSnapshot(room, viewer),
       players
     };
   }
@@ -623,6 +640,8 @@ export class RoomManager {
       emoteUntilSec: 0,
       lastEmoteAtSec: -10,
       hauntCooldownSec: 0,
+      sneaking: false,
+      lightOff: false,
       preMeetingPos: null,
       brain: params.isBot ? createBotBrain(params.x, params.y) : null
     };
@@ -669,6 +688,7 @@ export class RoomManager {
       realSec: 0,
       elapsedSec: 0,
       clock: null,
+      night: createNightState(),
       outcome: null,
       sabotage: { ...EMPTY_SABOTAGE },
       sabotageCooldownSec: 0,
@@ -976,6 +996,10 @@ export class RoomManager {
       ),
       botDifficulty: oneOf(patch.botDifficulty, ['trainee', 'regular', 'veteran'], s.botDifficulty),
       ghostHaunts: boolOr(patch.ghostHaunts, s.ghostHaunts),
+      nightManager: boolOr(patch.nightManager, s.nightManager),
+      rearrange: boolOr(patch.rearrange, s.rearrange),
+      evidence: boolOr(patch.evidence, s.evidence),
+      altPunishments: boolOr(patch.altPunishments, s.altPunishments),
       isPublic: boolOr(patch.isPublic, s.isPublic)
     };
 
@@ -1113,6 +1137,7 @@ export class RoomManager {
     room.phase = 'playing';
     room.elapsedSec = isSandbox ? SABOTAGE_CONSTANTS.START_DELAY_SEC : 0;
     room.clock = createShiftClock(room.arena, room.settings);
+    room.night = createNightState();
     room.outcome = null;
     room.powerOutage = false;
     room.sabotage = { ...EMPTY_SABOTAGE };
@@ -1175,6 +1200,8 @@ export class RoomManager {
       p.preMeetingPos = null;
       p.batteryPct = 100;
       p.hauntCooldownSec = 0;
+      p.sneaking = false;
+      p.lightOff = false;
       clearEmote(p);
 
       p.role = roleMap.get(p.id) ?? 'employee';
@@ -1195,6 +1222,7 @@ export class RoomManager {
         ? resolveScatteredSpawns(room.arena, allPlayers)
         : resolveClassicHubSpawns(room.arena, allPlayers);
     applySpawnsToPlayers(room, initialSpawns, !isSandbox);
+    startNight(room);
 
     this.broadcastState(room);
     this.emitMeetingToAll(room);
@@ -1224,6 +1252,7 @@ export class RoomManager {
     room.phase = 'lobby';
     room.elapsedSec = 0;
     room.clock = null;
+    room.night = createNightState();
     room.outcome = null;
     clearSabotage(room);
     room.sabotageCooldownSec = 0;
@@ -1283,6 +1312,8 @@ export class RoomManager {
       p.repairActive = false;
       p.intel = [];
       p.hauntCooldownSec = 0;
+      p.sneaking = false;
+      p.lightOff = false;
       clearEmote(p);
       p.privateDirty = false;
       if (p.isBot) {
@@ -1329,6 +1360,7 @@ export class RoomManager {
       if (player.role !== 'security_lead') {
         return { ok: false, error: 'Only the Security Lead can use Portable CCTV.' };
       }
+      if (isSuspended(room, player)) return { ok: false, error: 'You are suspended until the next meeting.' };
       if (player.cctvPortableCooldownSec > 0) {
         return { ok: false, error: `Portable CCTV cooling down (${Math.ceil(player.cctvPortableCooldownSec)}s).` };
       }
@@ -1417,6 +1449,7 @@ export class RoomManager {
   actionQ(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
+    if (isSuspended(ctx.room, ctx.player)) return { ok: false, error: 'You are suspended this round.' };
     const res = useQ(ctx.room, ctx.player, this.resolveTarget(ctx.player, targetId));
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
@@ -1426,6 +1459,7 @@ export class RoomManager {
   actionPrimary(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
+    if (isSuspended(ctx.room, ctx.player)) return { ok: false, error: 'You are suspended this round.' };
     const res = usePrimary(
       ctx.room,
       ctx.player,
@@ -1440,6 +1474,7 @@ export class RoomManager {
   actionSecondary(socketId: string, targetId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
+    if (isSuspended(ctx.room, ctx.player)) return { ok: false, error: 'You are suspended this round.' };
     const res = useSecondary(ctx.room, ctx.player, this.resolveTarget(ctx.player, targetId));
     this.flushOutbox(ctx.room);
     this.checkWin(ctx.room);
@@ -1449,6 +1484,7 @@ export class RoomManager {
   shaftToggle(socketId: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
+    if (isSuspended(ctx.room, ctx.player)) return { ok: false, error: 'You are suspended this round.' };
     const res = toggleShaft(ctx.room, ctx.player);
     this.flushOutbox(ctx.room);
     return res;
@@ -1490,6 +1526,7 @@ export class RoomManager {
   sabotageTrigger(socketId: string, kind: SabotageKind, roomId?: string): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
+    if (isSuspended(ctx.room, ctx.player)) return { ok: false, error: 'You are suspended this round.' };
     if (!SABOTAGE_KINDS.includes(kind)) return { ok: false, error: 'Unknown sabotage.' };
     const res = triggerSabotage(ctx.room, ctx.player, kind, roomId, r => this.closeAllCctvInRoom(r));
     this.flushOutbox(ctx.room);
@@ -1525,11 +1562,20 @@ export class RoomManager {
     return res;
   }
 
-  meetingVote(socketId: string, targetId: string): ActionAck {
+  nightAction(socketId: string, action: NightAction): ActionAck {
     const ctx = this.getSeatContext(socketId);
     if (!ctx) return { ok: false, error: 'Not in a room.' };
     const prevPhase = ctx.room.phase;
-    const res = castVote(ctx.room, ctx.player, targetId);
+    const res = handleNightAction(ctx.room, ctx.player, action);
+    this.syncPhaseAndMeeting(ctx.room, prevPhase);
+    return res;
+  }
+
+  meetingVote(socketId: string, targetId: string, punishment?: PunishmentKind): ActionAck {
+    const ctx = this.getSeatContext(socketId);
+    if (!ctx) return { ok: false, error: 'Not in a room.' };
+    const prevPhase = ctx.room.phase;
+    const res = castVote(ctx.room, ctx.player, targetId, punishment);
     this.syncPhaseAndMeeting(ctx.room, prevPhase);
     return res;
   }
@@ -1968,6 +2014,7 @@ export class RoomManager {
         const nextArena = getPlayableArena(cmd.mapId);
         room.settings.mapId = cmd.mapId;
         room.arena = nextArena;
+        room.night.arrange = createArrangeState();
         clearSabotage(room);
         room.clock = createShiftClock(room.arena, room.settings);
         room.sabotageCooldownSec = 0;
@@ -2032,6 +2079,8 @@ export class RoomManager {
     if (packet.seq < player.lastSeq) return;
 
     player.lastSeq = packet.seq;
+    player.sneaking = packet.sneak === true;
+    player.lightOff = packet.lightOff === true;
     if (
       room.phase === 'meeting' ||
       room.phase === 'ended' ||
@@ -2360,6 +2409,7 @@ export class RoomManager {
         room.visualProofs = room.visualProofs.filter(vp => vp.untilSec > room.elapsedSec);
 
         tickSabotage(room, dtSec);
+        tickNight(room, dtSec);
       }
 
       // 3. Bot AI (lobby wander + playing AI; paused when frozen in Tester Sandbox)
@@ -2404,7 +2454,7 @@ export class RoomManager {
             wallsForPlayer,
             room.arena.width,
             room.arena.height,
-            undefined,
+            speedFor(room, p),
             undefined,
             p.alive ? room.arena.props : undefined
           );
@@ -2439,6 +2489,8 @@ export class RoomManager {
           }
         }
       }
+
+      if (room.phase === 'playing') afterMovement(room);
 
       // 5. Auto-cancel tasks, flush outbox / meeting transition, evaluate wins
       if (room.phase === 'playing') {

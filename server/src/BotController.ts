@@ -3,20 +3,23 @@ import {
   POWER_CONSTANTS,
   ROLE_SPECS,
   SABOTAGE_CONSTANTS,
-  SOCIAL_CONSTANTS,
   TASK_DEFS,
   hasLineOfSight,
   roleCanTakedown,
   type ActionAck,
   type EmoteId,
+  type PunishmentKind,
   type SabotageKind,
   type Vec2,
   type WallSegment
 } from '@ns13/shared';
+import { botPresentEvidence, evidenceSuspicion, thinkAboutEvidence } from './botEvidence.js';
+import { managerSightingOf, reactToManager } from './botManagerSense.js';
 import { findRoute } from './botNav.js';
 import { apparentPlayer } from './Visibility.js';
 import { BOT_SKILLS, type BotSkill } from './botSkill.js';
 import { reportBody } from './MeetingEngine.js';
+import { lure, lureCooldownFor } from './NightManagerEngine.js';
 import { isThirteenthHour } from './ShiftClock.js';
 import {
   moveShaft,
@@ -26,9 +29,11 @@ import {
   useSecondary,
   type OpenPortableCctvFn
 } from './PowerEngine.js';
+import { cuffLeaderFor, cuffPartner, isSuspended } from './PunishmentEngine.js';
 import { chance, cryptoRandomInt } from './rng.js';
 import { triggerSabotage, type CloseAllCctvFn } from './SabotageEngine.js';
-import { haunt, playEmote } from './SocialEngine.js';
+import { tickBotHaunting } from './ghostBots.js';
+import { playEmote } from './SocialEngine.js';
 import type { BotBrain, ManagedRoom, ServerPlayer } from './serverTypes.js';
 import { completeTask, startTask } from './TaskEngine.js';
 
@@ -38,13 +43,12 @@ export interface BotTickDeps {
 }
 
 export interface MeetingBotDeps {
-  castVote: (room: ManagedRoom, actor: ServerPlayer, targetId: string) => ActionAck;
+  castVote: (room: ManagedRoom, actor: ServerPlayer, targetId: string, punishment?: PunishmentKind) => ActionAck;
   sendChat: (room: ManagedRoom, actor: ServerPlayer, text: string, quick: boolean) => ActionAck;
 }
 
 /** A goal that takes longer than this to walk to is abandoned. */
 const MAX_TRAVEL_SEC = 45;
-const HAUNT_CHANCE_PER_SEC = 0.12;
 
 function skillOf(room: ManagedRoom): BotSkill {
   return BOT_SKILLS[room.settings.botDifficulty];
@@ -259,7 +263,9 @@ function computeSabotageResponders(room: ManagedRoom): Map<string, string> {
   if (sab !== 'power' && sab !== 'meltdown') return assignments;
 
   const eligibleBots = [...room.players.values()].filter(
-    p => p.isBot && p.alive && !p.inShaftId && !p.watchingCctv && p.faction !== 'antagonist'
+    p =>
+      p.isBot && p.alive && !p.inShaftId && !p.watchingCctv && p.faction !== 'antagonist' &&
+      cuffLeaderFor(room, p)?.isBot !== false
   );
   if (eligibleBots.length === 0) return assignments;
 
@@ -283,7 +289,7 @@ function computeSabotageResponders(room: ManagedRoom): Map<string, string> {
   const botA = sortedA[0];
   assignments.set(botA.id, nodeA.id);
 
-  const remaining = eligibleBots.filter(b => b.id !== botA.id);
+  const remaining = eligibleBots.filter(b => b.id !== botA.id && b.id !== cuffPartner(room, botA.id)?.id);
   if (remaining.length > 0) {
     remaining.sort(
       (a, b) => Math.hypot(a.x - nodeB.x, a.y - nodeB.y) - Math.hypot(b.x - nodeB.x, b.y - nodeB.y)
@@ -336,12 +342,7 @@ function tickGhostBot(room: ManagedRoom, bot: ServerPlayer, dtSec: number): void
   const brain = bot.brain;
   if (!brain) return;
 
-  if (room.settings.ghostHaunts && bot.hauntCooldownSec <= 0 && chance(HAUNT_CHANCE_PER_SEC * dtSec)) {
-    const someoneNear = [...room.players.values()].some(
-      p => p.alive && Math.hypot(p.x - bot.x, p.y - bot.y) <= SOCIAL_CONSTANTS.HAUNT_RADIUS
-    );
-    if (someoneNear) haunt(room, bot);
-  }
+  tickBotHaunting(room, bot, dtSec);
 
   const hasWork = ROLE_SPECS[bot.role].countsTowardTaskBar && bot.tasks.some(t => !t.completed);
   if (!hasWork) {
@@ -502,6 +503,9 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       continue;
     }
 
+    // The Night Manager comes first: hide, creep past or run
+    if (reactToManager(room, bot, allWalls, skill.noticeChance, dtSec)) continue;
+
     // 4. Completing an active task
     if (bot.activeTask) {
       bot.moveX = 0;
@@ -574,13 +578,14 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
     }
 
     // 8. Killer opportunistic takedown check
-    if (roleCanTakedown(bot.role) && bot.takedownCooldownSec <= 0) {
+    if (roleCanTakedown(bot.role) && bot.takedownCooldownSec <= 0 && !isSuspended(room, bot.id)) {
       const isAntag = bot.faction === 'antagonist';
+      const sparedId = sparedCuffPartnerId(room, bot);
       let targetInRange: ServerPlayer | null = null;
       let bestDist: number = POWER_CONSTANTS.TAKEDOWN_RANGE;
       for (const other of room.players.values()) {
         if (other.id === bot.id || !other.alive || other.inShaftId) continue;
-        if (other.spawnProtectionSec > 0) continue;
+        if (other.spawnProtectionSec > 0 || other.id === sparedId) continue;
         if (isAntag && other.faction === 'antagonist') continue;
         const d = Math.hypot(other.x - bot.x, other.y - bot.y);
         if (d <= bestDist) {
@@ -590,7 +595,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       }
 
       if (targetInRange && !hasLivingWitness(room, bot, targetInRange.id, allWalls)) {
-        const res = useQ(room, bot);
+        const res = useQ(room, bot, targetInRange.id);
         if (res.ok) {
           brain.goal = null;
           brain.route = [];
@@ -625,6 +630,13 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       }
     }
 
+    // A cuffed bot stays with its partner unless it is the one leading
+    const leader = cuffLeaderFor(room, bot);
+    if (leader && !hasBusinessInReach(room, bot)) {
+      followCuffPartner(room, bot, leader, allWalls, dtSec);
+      continue;
+    }
+
     // 9. Pause check
     if (brain.pauseSec > 0 && brain.goal?.kind !== 'repair' && brain.goal?.kind !== 'report') {
       brain.pauseSec -= dtSec;
@@ -635,7 +647,10 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
 
     // 10. Select a new goal if none
     if (!brain.goal) {
-      if (roleCanTakedown(bot.role) && bot.takedownCooldownSec <= skill.huntLeadSec) {
+      if (
+        roleCanTakedown(bot.role) && bot.takedownCooldownSec <= skill.huntLeadSec &&
+        !isSuspended(room, bot.id) && !cuffPartner(room, bot.id)
+      ) {
         const victim = pickIsolatedVictim(room, bot);
         if (victim) {
           brain.goal = { kind: 'hunt', targetId: victim.id };
@@ -830,6 +845,70 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
   }
 }
 
+/** Killing your own cuff partner is a confession, so bots only do it when it wins the match. */
+function sparedCuffPartnerId(room: ManagedRoom, bot: ServerPlayer): string | null {
+  const partner = cuffPartner(room, bot.id);
+  if (!partner) return null;
+  const living = [...room.players.values()].filter(p => p.alive && p.id !== partner.id);
+  const allies = living.filter(p => p.faction === 'antagonist').length;
+  const rogueLeft = living.some(p => p.role === 'rogue_agent');
+  const wins =
+    bot.role === 'rogue_agent' ? living.length <= 2 : !rogueLeft && allies >= living.length - allies;
+  return wins ? null : partner.id;
+}
+
+/** Whether a led bot can report a body or start its next task from where it stands. */
+function hasBusinessInReach(room: ManagedRoom, bot: ServerPlayer): boolean {
+  const brain = bot.brain;
+  if (!brain) return false;
+  if (brain.goal?.kind === 'report') {
+    const body = getGoalTargetPos(room, bot);
+    return body !== null && Math.hypot(body.x - bot.x, body.y - bot.y) <= MEETING_CONSTANTS.REPORT_RANGE - 10;
+  }
+  if (!ROLE_SPECS[bot.role].countsTowardTaskBar) return false;
+  const task = bot.tasks.find(t => !t.completed);
+  const node = room.arena.taskNodes.find(n => n.id === task?.nodeIds[task.stepIndex]);
+  if (!node || Math.hypot(node.x - bot.x, node.y - bot.y) > POWER_CONSTANTS.TASK_INTERACT_RADIUS - 16) return false;
+  brain.goal = { kind: 'task', nodeId: node.id };
+  brain.pauseSec = 0;
+  return true;
+}
+
+function followCuffPartner(
+  room: ManagedRoom,
+  bot: ServerPlayer,
+  leader: ServerPlayer,
+  allWalls: readonly WallSegment[],
+  dtSec: number
+): void {
+  const brain = bot.brain;
+  if (!brain) return;
+  if (brain.goal?.kind !== 'report') brain.goal = null;
+  bot.repairActive = false;
+  bot.moveX = 0;
+  bot.moveY = 0;
+  brain.stuckSec = 0;
+  brain.travelSec = 0;
+  brain.repathSec -= dtSec;
+  if (Math.hypot(leader.x - bot.x, leader.y - bot.y) <= 70) {
+    brain.route = [];
+    return;
+  }
+  if (brain.route.length === 0 || brain.repathSec <= 0) {
+    brain.repathSec = 0.4;
+    brain.route = findRoute(room.arena, allWalls, { x: bot.x, y: bot.y }, { x: leader.x, y: leader.y });
+  }
+  while (brain.route.length > 1 && Math.hypot(brain.route[0].x - bot.x, brain.route[0].y - bot.y) < 14) {
+    brain.route.shift();
+  }
+  const next = brain.route[0] ?? leader;
+  const d = Math.hypot(next.x - bot.x, next.y - bot.y);
+  if (d <= 2) return;
+  bot.moveX = ((next.x - bot.x) / d) * 0.9;
+  bot.moveY = ((next.y - bot.y) / d) * 0.9;
+  bot.aimAngle = Math.atan2(next.y - bot.y, next.x - bot.x);
+}
+
 function runBotRoleThink(
   room: ManagedRoom,
   bot: ServerPlayer,
@@ -841,6 +920,7 @@ function runBotRoleThink(
 
   // Record room-visit alibis, LOS player sightings, and visual/repair vouches
   recordBotObservations(room, bot, allWalls);
+  thinkAboutEvidence(room, bot, allWalls);
 
   // Small talk with whoever is close by
   if (thinkChance(room, 0.012)) {
@@ -954,6 +1034,27 @@ function runBotRoleThink(
       break;
   }
 
+  // Killers sometimes ring a lure near others to draw the Night Manager in, then walk away from it
+  if (
+    room.settings.nightManager &&
+    room.night.manager.active &&
+    lureCooldownFor(room, bot) === 0 &&
+    thinkChance(room, 0.03)
+  ) {
+    const someoneNear = [...room.players.values()].some(
+      p =>
+        p.id !== bot.id &&
+        p.alive &&
+        !p.inShaftId &&
+        !(bot.faction === 'antagonist' && p.faction === 'antagonist') &&
+        Math.hypot(p.x - bot.x, p.y - bot.y) <= 420
+    );
+    if (someoneNear && lure(room, bot).ok && brain.goal?.kind !== 'hunt') {
+      brain.goal = null;
+      brain.route = [];
+    }
+  }
+
   // Antagonist sabotage chance
   if (
     ROLE_SPECS[bot.role].canSabotage &&
@@ -1035,6 +1136,23 @@ function findRecentSafeBuddy(room: ManagedRoom, bot: ServerPlayer): { player: Se
     return { player: cand, roomName: s.roomName };
   }
   return null;
+}
+
+/** Says nothing about what really happened: it only uses what this bot saw, or a guess. */
+function composeManagerTheory(room: ManagedRoom, bot: ServerPlayer): string | null {
+  const m = room.meeting;
+  if (!m || m.kind !== 'report' || !room.settings.nightManager) return null;
+  const seen = managerSightingOf(room, bot, skillOf(room).recallSec * 2);
+  if (!chance(seen ? 0.6 : 0.18)) return null;
+  const victim = m.reportedVictimName ?? 'them';
+  if (seen) {
+    return `The Night Manager was ${seen.roomName ? `in ${seen.roomName}` : 'close by'} not long ago. It could have got ${victim}.`;
+  }
+  const guesses = [
+    `Nobody saw a killer. It could have been the Night Manager.`,
+    `Are we sure a person did this? The Night Manager may have caught ${victim}.`
+  ];
+  return guesses[cryptoRandomInt(guesses.length)];
 }
 
 function composeBotChat(room: ManagedRoom, bot: ServerPlayer): string {
@@ -1184,6 +1302,9 @@ function composeBotChat(room: ManagedRoom, bot: ServerPlayer): string {
       `I was in ${fakeRoom} — anyone else near ${bodyRoom ?? 'there'}?`,
       `No solid proof yet, maybe skip? I was in ${fakeRoom}.`
     ];
+    if (m.kind === 'report' && room.settings.nightManager) {
+      bluffs.push(`Could have been the Night Manager. I was in ${fakeRoom}.`);
+    }
     m.claims.push({ speakerId: bot.id, kind: 'alibi', roomName: fakeRoom });
     return bluffs[cryptoRandomInt(bluffs.length)];
   }
@@ -1200,6 +1321,9 @@ function composeBotChat(room: ManagedRoom, bot: ServerPlayer): string {
     });
     return `I saw ${nearBody.player.name} hanging around ${nearBody.roomName} right before the report.`;
   }
+
+  const theory = composeManagerTheory(room, bot);
+  if (theory) return theory;
 
   // 7. Detective CLEAN vouch
   if (bot.role === 'detective' && brain.vouchedClearIds.length > 0) {
@@ -1315,6 +1439,11 @@ function decideBotVote(room: ManagedRoom, bot: ServerPlayer): string {
     }
   }
 
+  // Evidence on the table counts, but never enough on its own: it may be forged
+  for (const [id, weight] of evidenceSuspicion(room, bot, caught)) {
+    if (scores.has(id)) scores.set(id, (scores.get(id) ?? 0) + weight);
+  }
+
   // Signal 4: Existing live votes (bandwagon factor for killers, mild tie-breaker for crew)
   for (const targetId of m.votes.values()) {
     if (targetId === 'skip' || !scores.has(targetId)) continue;
@@ -1352,9 +1481,26 @@ function decideBotVote(room: ManagedRoom, bot: ServerPlayer): string {
   return 'skip';
 }
 
+/** Sure of it: eject. One credible witness: cuffs. Only a hunch: suspend. */
+function decideBotPunishment(room: ManagedRoom, bot: ServerPlayer, targetId: string): PunishmentKind {
+  const target = room.players.get(targetId);
+  if (!room.meeting || !target) return 'eject';
+  const isAntag = bot.faction === 'antagonist';
+  if (isAntag && target.faction === 'antagonist') return 'suspend';
+  if (isAntag || bot.role === 'rogue_agent') return 'eject';
+  if (pickTopMemorySuspect(room, bot)?.suspect.id === targetId) return 'eject';
+  const witnesses = new Set(
+    room.meeting.claims
+      .filter(c => c.kind === 'accuse' && c.hardProof && c.targetId === targetId && c.speakerId !== bot.id)
+      .map(c => c.speakerId)
+  );
+  if (witnesses.size >= 2) return 'eject';
+  return witnesses.size === 1 ? 'handcuff' : 'suspend';
+}
+
 export function tickMeetingBots(
   room: ManagedRoom,
-  _dtSec: number,
+  dtSec: number,
   deps: MeetingBotDeps
 ): void {
   const m = room.meeting;
@@ -1363,6 +1509,7 @@ export function tickMeetingBots(
   for (const bot of room.players.values()) {
     if (!bot.isBot || !bot.alive || !bot.brain) continue;
     const brain = bot.brain;
+    botPresentEvidence(room, bot, dtSec);
 
     if (m.stage === 'discussion') {
       if (
@@ -1398,7 +1545,8 @@ export function tickMeetingBots(
         brain.meetingVoteAtSec !== null &&
         m.stageElapsedSec >= brain.meetingVoteAtSec
       ) {
-        deps.castVote(room, bot, decideBotVote(room, bot));
+        const targetId = decideBotVote(room, bot);
+        deps.castVote(room, bot, targetId, decideBotPunishment(room, bot, targetId));
         if (m.stage !== 'voting') break;
       }
     }

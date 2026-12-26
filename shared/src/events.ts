@@ -15,6 +15,7 @@ import type {
   SandboxCommand,
   ShiftBotId
 } from './types.js';
+import type { NightAction, PunishmentKind } from './night.js';
 import type { EmoteId, PublicRoomInfo } from './social.js';
 
 export interface ActionAck {
@@ -41,6 +42,7 @@ export interface ClientToServerEvents {
   'lobby:transferHost': (payload: { playerId: string }, ack?: (res: ActionAck) => void) => void;
   'rooms:listPublic': (ack: (rooms: PublicRoomInfo[]) => void) => void;
   'player:emote': (payload: { emote: EmoteId }, ack?: (res: ActionAck) => void) => void;
+  'night:action': (action: NightAction, ack?: (res: ActionAck) => void) => void;
   'ghost:haunt': (ack?: (res: ActionAck) => void) => void;
   'lobby:startMatch': (ack?: (res: ActionAck) => void) => void;
   'lobby:returnToLobby': (ack?: (res: ActionAck) => void) => void;
@@ -60,7 +62,7 @@ export interface ClientToServerEvents {
   'sabotage:repair': (payload: { active: boolean }) => void;
   'meeting:report': (ack?: (res: ActionAck) => void) => void;
   'meeting:emergency': (ack?: (res: ActionAck) => void) => void;
-  'meeting:vote': (payload: { targetId: string }, ack?: (res: ActionAck) => void) => void;
+  'meeting:vote': (payload: { targetId: string; punishment?: PunishmentKind }, ack?: (res: ActionAck) => void) => void;
   'chat:send': (payload: { text: string; quick?: boolean }, ack?: (res: ActionAck) => void) => void;
   'sandbox:cmd': (cmd: SandboxCommand, ack?: (res: ActionAck) => void) => void;
 }

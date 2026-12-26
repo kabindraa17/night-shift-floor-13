@@ -16,6 +16,14 @@ export {
   getMapRecommendation
 };
 export { validateArena } from './validate.js';
+export {
+  arenaLayoutKey,
+  buildFloorVariant,
+  getFloorVariantSpecs,
+  roomsBesideDoor,
+  type DoorLine,
+  type FloorVariantSpec
+} from './rearrange.js';
 
 export function getPlayableArena(mapId: MapId): ArenaBlueprint {
   switch (mapId) {

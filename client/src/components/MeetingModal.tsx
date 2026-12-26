@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { SHIFT_BOT_MAP, type ArenaBlueprint, type ChatMessage, type MeetingView, type PlayerPublicState } from '@ns13/shared';
+import { useCallback, useEffect, useState } from 'react';
+import { NIGHT_CONSTANTS, SHIFT_BOT_MAP, type ArenaBlueprint, type ChatMessage, type EvidenceItemView, type MeetingView, type PlayerPublicState, type PunishmentKind } from '@ns13/shared';
 import { Bell, CheckCircle2, Megaphone, SkipForward } from 'lucide-react';
 import { sound } from '../audio/SoundEngine';
 import { useSettings } from '../settings/settings';
 import { BotAvatar } from './BotAvatar';
 import { ChatPanel } from './ChatPanel';
 import { EjectionCutscene } from './EjectionCutscene';
+import { MeetingEvidence } from './MeetingEvidence';
+import { PunishmentPicker } from './PunishmentPicker';
+import { PunishmentReveal } from './PunishmentReveal';
 
 interface MeetingModalProps {
   view: MeetingView;
@@ -15,7 +18,9 @@ interface MeetingModalProps {
   localAlive: boolean;
   currentRoomName: string;
   chatLog: ChatMessage[];
-  onVote: (targetId: string) => void;
+  carriedEvidence: EvidenceItemView[];
+  onPresentEvidence: (id: string) => void;
+  onVote: (targetId: string, punishment?: PunishmentKind) => void;
   onSendChat: (text: string, quick?: boolean) => void;
 }
 
@@ -27,6 +32,8 @@ export function MeetingModal({
   localAlive,
   currentRoomName,
   chatLog,
+  carriedEvidence,
+  onPresentEvidence,
   onVote,
   onSendChat
 }: MeetingModalProps) {
@@ -44,9 +51,24 @@ export function MeetingModal({
       ? Math.max(0, Math.min(100, (view.stageRemainingSec / view.stageDurationSec) * 100))
       : 0;
 
-  const handleVote = (targetId: string) => {
+  const [pendingTargetId, setPendingTargetId] = useState<string | null>(null);
+  const cancelPending = useCallback(() => setPendingTargetId(null), []);
+  const pendingTarget =
+    view.stage === 'voting' && view.canVote
+      ? (view.seats.find(s => s.playerId === pendingTargetId && s.alive) ?? null)
+      : null;
+  // With too few players left, every punishment is an ejection
+  const choosesPunishment =
+    view.altPunishments && view.seats.filter(s => s.alive).length >= NIGHT_CONSTANTS.PUNISH_MIN_LIVING;
+
+  const handleVote = (targetId: string, punishment?: PunishmentKind) => {
+    if (targetId !== 'skip' && choosesPunishment && !punishment) {
+      setPendingTargetId(targetId);
+      return;
+    }
+    setPendingTargetId(null);
     sound.play('vote');
-    onVote(targetId);
+    onVote(targetId, punishment);
   };
 
   // Dramatic 1.6s Among Us–style Meeting / Body Reported Splash Banner
@@ -95,7 +117,7 @@ export function MeetingModal({
     <div className="ns13-ui fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/90 p-3 backdrop-blur-md">
       <div className="flex h-full max-h-[760px] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-night-border bg-night-panel shadow-2xl">
         {/* Meeting Header */}
-        <div className="border-b border-night-border bg-night-panel-2 px-4 py-3">
+        <div className="border-b border-night-border bg-night-panel-2 px-4 py-3 [@media(max-height:500px)]:py-1.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               {view.kind === 'report' && view.reportedVictimBotId ? (
@@ -148,7 +170,14 @@ export function MeetingModal({
         </div>
 
         {/* Body */}
-        {view.stage === 'reveal' && view.result ? (
+        {view.stage === 'reveal' && view.result && view.result.punishedNames.length > 0 ? (
+          <PunishmentReveal
+            result={view.result}
+            seats={view.seats}
+            anonymousVoting={view.anonymousVoting}
+            remainingSec={view.stageRemainingSec}
+          />
+        ) : view.stage === 'reveal' && view.result ? (
           <EjectionCutscene
             result={view.result}
             seats={view.seats}
@@ -156,7 +185,7 @@ export function MeetingModal({
             remainingSec={view.stageRemainingSec}
           />
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-[1fr_340px]">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-3 lg:grid-cols-[1fr_340px] [@media(max-height:500px)]:grid-cols-[1fr_300px]!">
             {/* 12-Seat Grid (2x6 mobile / 4x3 desktop) */}
             <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
               <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
@@ -211,6 +240,7 @@ export function MeetingModal({
                         <button
                           type="button"
                           disabled={!view.canVote}
+                          aria-label={`${votedForThis ? 'Voted' : 'Vote'} for ${seat.name}`}
                           onClick={() => handleVote(seat.playerId)}
                           className={`mt-2 w-full rounded-lg border py-1 font-mono text-[11px] font-extrabold uppercase transition ${
                             votedForThis
@@ -226,6 +256,15 @@ export function MeetingModal({
                 })}
               </div>
 
+              <MeetingEvidence
+                presented={view.evidence}
+                carried={carriedEvidence}
+                canPresent={localAlive}
+                onPresent={onPresentEvidence}
+              />
+
+              <PunishmentPicker view={view} target={pendingTarget} onChoose={handleVote} onCancel={cancelPending} />
+
               {/* Skip Vote Bar */}
               <div className="mt-auto flex flex-wrap items-center justify-between gap-2 rounded-xl border border-night-border bg-night-bg/85 px-3 py-2.5">
                 <span className="font-mono text-xs text-slate-400">
@@ -235,7 +274,9 @@ export function MeetingModal({
                       ? `Discussion in progress — voting unlocks in ${Math.ceil(view.stageRemainingSec)}s.`
                       : view.myVote
                         ? 'Your ballot is locked in. Waiting for remaining crew...'
-                        : 'Select a Shift-Bot to eject, or Skip Vote.'}
+                        : choosesPunishment
+                          ? 'Vote for a Shift-Bot and choose the punishment, or Skip Vote.'
+                          : 'Select a Shift-Bot to eject, or Skip Vote.'}
                 </span>
 
                 <button

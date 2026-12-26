@@ -1,4 +1,6 @@
 import {
+  NIGHT_CONSTANTS,
+  PLAYER_SPEED,
   stepCircleMovement,
   type ArenaBlueprint,
   type PlayerPublicState,
@@ -23,6 +25,16 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + diff * t;
 }
 
+/** The other end of the local player's handcuffs. */
+interface CuffPartner {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Working at a console, so they hold still. */
+  busy: boolean;
+}
+
 /**
  * Smooth 20Hz -> 60fps netcode bridge:
  * - Local player uses immediate client-side prediction against shared wall math,
@@ -33,11 +45,13 @@ export class SnapshotInterpolator {
   private readonly buffer: BufferedSnapshot[] = [];
   private localPredicted: { x: number; y: number; vx: number; vy: number; aimAngle: number } | null = null;
   private latestSnapshot: RoomSnapshot | null = null;
+  private cuffPartner: CuffPartner | null = null;
 
   reset(): void {
     this.buffer.length = 0;
     this.localPredicted = null;
     this.latestSnapshot = null;
+    this.cuffPartner = null;
   }
 
   getLocalPosition(): { x: number; y: number } | null {
@@ -58,6 +72,7 @@ export class SnapshotInterpolator {
     }
 
     const authLocal = map.get(localPlayerId);
+    this.trackCuffPartner(snapshot, authLocal);
     if (authLocal) {
       if (!this.localPredicted) {
         this.localPredicted = {
@@ -82,6 +97,55 @@ export class SnapshotInterpolator {
     }
   }
 
+  /** When this player is cuffed, the server always sends their own end of the chain as `a`. */
+  private trackCuffPartner(snapshot: RoomSnapshot, local: PlayerPublicState | undefined): void {
+    const link = snapshot.night.punishment.cuffLink;
+    if (!link || !local?.alive || Math.hypot(link.a.x - local.x, link.a.y - local.y) > 1) {
+      this.cuffPartner = null;
+      return;
+    }
+    const seen = snapshot.players.find(
+      p => p.id !== local.id && Math.hypot(p.x - link.b.x, p.y - link.b.y) <= 1
+    );
+    const prev = this.cuffPartner;
+    const jumped = !prev || Math.hypot(link.b.x - prev.x, link.b.y - prev.y) > 110;
+    this.cuffPartner = {
+      x: jumped ? link.b.x : prev.x + (link.b.x - prev.x) * 0.25,
+      y: jumped ? link.b.y : prev.y + (link.b.y - prev.y) * 0.25,
+      vx: seen?.vx ?? 0,
+      vy: seen?.vy ?? 0,
+      busy: Boolean(seen && (seen.workingTask || seen.watchingCctv))
+    };
+  }
+
+  /** Mirrors the server's tether, so walking against the chain does not rubber-band. */
+  private predictCuffs(dtSec: number, arena: ArenaBlueprint, walls: readonly WallSegment[]): void {
+    const local = this.localPredicted;
+    const partner = this.cuffPartner;
+    if (!local || !partner) return;
+    const step = (from: { x: number; y: number }, dx: number, dy: number, dt: number, speed: number) =>
+      stepCircleMovement(from.x, from.y, dx, dy, dt, walls, arena.width, arena.height, speed, undefined, arena.props);
+
+    if (!partner.busy) {
+      const walked = step(partner, partner.vx / PLAYER_SPEED, partner.vy / PLAYER_SPEED, dtSec, PLAYER_SPEED);
+      partner.x = walked.x;
+      partner.y = walked.y;
+    }
+    const excess = () => Math.hypot(partner.x - local.x, partner.y - local.y) - NIGHT_CONSTANTS.CUFF_LENGTH;
+    const pull = (who: { x: number; y: number }, to: { x: number; y: number }, dist: number) => {
+      const d = Math.hypot(to.x - who.x, to.y - who.y);
+      if (dist <= 0 || d < 1e-3) return;
+      const next = step(who, (to.x - who.x) / d, (to.y - who.y) / d, 1, Math.min(dist, d));
+      who.x = next.x;
+      who.y = next.y;
+    };
+    const over = Math.min(excess(), 60);
+    if (over <= 0) return;
+    if (!partner.busy) pull(partner, local, over / 2);
+    pull(local, partner, partner.busy ? over : over / 2);
+    pull(local, partner, Math.min(excess(), 60));
+  }
+
   predictLocal(
     moveX: number,
     moveY: number,
@@ -89,7 +153,8 @@ export class SnapshotInterpolator {
     dtSec: number,
     arena: ArenaBlueprint,
     extraWalls?: readonly WallSegment[],
-    noClip = false
+    noClip = false,
+    speed: number = PLAYER_SPEED
   ): void {
     if (!this.localPredicted) return;
     const walls = noClip
@@ -106,7 +171,7 @@ export class SnapshotInterpolator {
       walls,
       arena.width,
       arena.height,
-      undefined,
+      speed,
       undefined,
       noClip ? undefined : arena.props
     );
@@ -115,6 +180,7 @@ export class SnapshotInterpolator {
     this.localPredicted.vx = next.vx;
     this.localPredicted.vy = next.vy;
     this.localPredicted.aimAngle = aimAngle;
+    if (!noClip) this.predictCuffs(dtSec, arena, walls);
   }
 
   samplePlayers(localPlayerId: string, nowMs: number): RenderedPlayer[] {

@@ -1,5 +1,6 @@
 import type { EmoteId } from './social.js';
 import type { ShiftClockView } from './shiftClock.js';
+import type { FloorChangeView, NightPrivateState, NightSnapshot, PresentedEvidenceView, PunishmentKind } from './night.js';
 
 export interface Vec2 {
   x: number;
@@ -209,6 +210,8 @@ export interface BotWaypoint {
 
 export interface ArenaBlueprint {
   id: string;
+  /** Set when the doorways differ from the original map. The id always stays the map's own. */
+  variantId?: string;
   name: string;
   theme: ArenaTheme;
   width: number;
@@ -347,6 +350,14 @@ export interface HostSettings {
   botDifficulty: BotDifficulty;
   /** Lets eliminated players flicker lights near the living. */
   ghostHaunts: boolean;
+  /** The Night Manager roams the floor and hunts by noise and light. */
+  nightManager: boolean;
+  /** Doorways change after each meeting. */
+  rearrange: boolean;
+  /** Players collect, present, forge and destroy evidence. */
+  evidence: boolean;
+  /** Votes may suspend or handcuff instead of ejecting. */
+  altPunishments: boolean;
   /** Lists the room in the public room browser. */
   isPublic: boolean;
 }
@@ -368,6 +379,10 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
   shiftHourSec: 30,
   botDifficulty: 'regular',
   ghostHaunts: true,
+  nightManager: true,
+  rearrange: true,
+  evidence: true,
+  altPunishments: true,
   isPublic: false
 };
 
@@ -455,7 +470,11 @@ export type FxKind =
   | 'vent_enter'
   | 'vent_exit'
   | 'vent_move'
-  | 'haunt';
+  | 'haunt'
+  | 'knock'
+  | 'lure'
+  | 'manager_alert'
+  | 'manager_attack';
 
 export type KillAnimationStyle = 'blade_slash' | 'wire_snare' | 'shock_baton' | 'visor_beam';
 
@@ -527,6 +546,7 @@ export interface PlayerPrivateState {
   hauntCooldownSec: number | null;
   tasks: AssignedTaskView[];
   intel: IntelEntry[];
+  night: NightPrivateState;
 }
 
 export type MatchWinner =
@@ -557,6 +577,11 @@ export type MatchTimelineKind =
   | 'sabotage'
   | 'sabotage_fixed'
   | 'thirteenth_hour'
+  | 'manager_kill'
+  | 'rearranged'
+  | 'evidence'
+  | 'suspended'
+  | 'handcuffed'
   | 'match_end';
 
 /** One line of the post-match replay log. Only sent once the match is over. */
@@ -645,7 +670,11 @@ export interface MeetingResult {
   ejectedId: string | null;
   ejectedName: string | null;
   ejectedBotId: ShiftBotId | null;
-  reason: 'ejected' | 'tie' | 'skipped' | 'no_votes';
+  reason: 'ejected' | 'suspended' | 'handcuffed' | 'tie' | 'skipped' | 'no_votes';
+  /** Names for a suspension (one) or handcuffs (two). Empty otherwise. */
+  punishedNames: string[];
+  /** How the voters for the punished player wanted them punished. Null when nobody was, or it was not a choice. */
+  punishmentVotes: Record<PunishmentKind, number> | null;
   revealText: string;
   tallies: MeetingVoteTally[];
 }
@@ -664,6 +693,9 @@ export interface MeetingView {
   myVote: string | null;
   canVote: boolean;
   anonymousVoting: boolean;
+  altPunishments: boolean;
+  myPunishment: PunishmentKind | null;
+  evidence: PresentedEvidenceView[];
   result: MeetingResult | null;
 }
 
@@ -715,6 +747,7 @@ export interface RoomSnapshot {
   footprints: Footprint[];
   lockdownWalls: WallSegment[];
   visualProofs: VisualProofFx[];
+  night: NightSnapshot;
   players: PlayerPublicState[];
 }
 
@@ -725,6 +758,8 @@ export interface RoomSummaryState {
   settings: HostSettings;
   players: PlayerPublicState[];
   arena: ArenaBlueprint;
+  /** The latest rearrangement this match, or null while the floor is as it started. */
+  floorChange: FloorChangeView | null;
   outcome: MatchOutcome | null;
   sandbox: SandboxState | null;
 }
@@ -741,6 +776,10 @@ export interface PlayerInputPacket {
   moveX: number;
   moveY: number;
   aimAngle: number;
+  /** Half speed, no noise. */
+  sneak?: boolean;
+  /** Flashlight switched off by the player. */
+  lightOff?: boolean;
 }
 
 export interface JoinSuccessPayload {

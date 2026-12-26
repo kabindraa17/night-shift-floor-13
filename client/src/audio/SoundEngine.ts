@@ -27,8 +27,14 @@ export type SfxName =
   | 'lockdown_slam'
   | 'chat_ping'
   | 'hour_chime'
+  | 'elevator_ding'
   | 'thirteenth_hour'
   | 'haunt'
+  | 'knock'
+  | 'lure'
+  | 'manager_beat'
+  | 'manager_alert'
+  | 'manager_attack'
   | 'emote'
   | 'achievement'
   | 'victory'
@@ -266,6 +272,11 @@ class SoundEngine {
         this.playTone(392, 390, 0.9, 'sine', 0.14, 0, dest);
         this.playTone(784, 780, 0.5, 'sine', 0.05, 0, dest);
         break;
+      case 'elevator_ding':
+        this.playTone(1318.5, 1312, 1.1, 'sine', 0.16, 0, dest);
+        this.playTone(2637, 2624, 0.5, 'sine', 0.05, 0, dest);
+        this.playTone(1046.5, 1041, 1.3, 'sine', 0.14, 0.32, dest);
+        break;
       case 'thirteenth_hour':
         for (let i = 0; i < 3; i++) {
           this.playTone(98, 96, 1.4, 'triangle', 0.3, i * 0.9, dest);
@@ -276,6 +287,34 @@ class SoundEngine {
         this.playTone(310, 92, 1.1, 'sine', 0.2, 0, dest);
         this.playTone(328, 97, 1.1, 'sine', 0.14, 0.04, dest);
         this.playNoise(0.9, 'bandpass', 700, 2600, 0.07, 0.05, dest);
+        break;
+      case 'knock':
+        // Three slow raps on a hollow door
+        for (let i = 0; i < 3; i++) {
+          this.playNoise(0.05, 'lowpass', 900, 240, 0.3, i * 0.24, dest);
+          this.playTone(172, 88, 0.13, 'triangle', 0.34, i * 0.24, dest);
+        }
+        break;
+      case 'lure':
+        // An old desk phone
+        for (let i = 0; i < 6; i++) {
+          this.playTone(i % 2 ? 1180 : 940, i % 2 ? 1180 : 940, 0.09, 'square', 0.12, i * 0.09, dest);
+        }
+        break;
+      case 'manager_beat':
+        this.playTone(66, 34, 0.16, 'sine', 0.42, 0, dest);
+        this.playTone(56, 30, 0.15, 'sine', 0.3, 0.17, dest);
+        break;
+      case 'manager_alert':
+        this.playTone(1240, 410, 0.7, 'sawtooth', 0.12, 0, dest);
+        this.playTone(1310, 388, 0.7, 'sawtooth', 0.1, 0.02, dest);
+        this.playNoise(0.6, 'bandpass', 2600, 500, 0.12, 0, dest);
+        break;
+      case 'manager_attack':
+        this.playNoise(0.7, 'lowpass', 900, 60, 0.45, 0, dest);
+        this.playTone(1480, 220, 0.8, 'sawtooth', 0.18, 0, dest);
+        this.playTone(1390, 205, 0.8, 'sawtooth', 0.16, 0.03, dest);
+        this.playTone(70, 26, 1.4, 'sine', 0.42, 0.1, dest);
         break;
       case 'emote':
         this.playTone(620, 880, 0.08, 'triangle', 0.09, 0, dest);

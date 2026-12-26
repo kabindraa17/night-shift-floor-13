@@ -1,4 +1,4 @@
-import type { ArenaBlueprint } from '@ns13/shared';
+import { arenaLayoutKey, type ArenaBlueprint } from '@ns13/shared';
 import { drawDecal } from './art/decals';
 import { drawExterior } from './art/exterior';
 import { drawRoomFloor } from './art/floors';
@@ -6,14 +6,15 @@ import { drawDoorPosts, drawDoorways, drawWalls } from './art/walls';
 
 /**
  * Pre-bakes the entire static 2.5D map architecture (themed exterior, floor materials, decals,
- * doorways and extruded walls) once per arena into an offscreen canvas so rendering runs at 60fps.
+ * doorways and extruded walls) once per floor layout into an offscreen canvas so rendering runs at 60fps.
  */
 export class StaticMapBaker {
-  private cachedArenaId: string | null = null;
+  private cachedLayout: string | null = null;
   private canvas: HTMLCanvasElement | null = null;
 
   getBakedCanvas(arena: ArenaBlueprint): HTMLCanvasElement {
-    if (this.cachedArenaId === arena.id && this.canvas) {
+    const layout = arenaLayoutKey(arena);
+    if (this.cachedLayout === layout && this.canvas) {
       return this.canvas;
     }
 
@@ -32,7 +33,7 @@ export class StaticMapBaker {
     drawWalls(ctx, arena);
     drawDoorPosts(ctx, arena);
 
-    this.cachedArenaId = arena.id;
+    this.cachedLayout = layout;
     this.canvas = canvas;
     return canvas;
   }

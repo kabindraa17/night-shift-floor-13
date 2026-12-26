@@ -5,6 +5,7 @@ import {
   type ActionAck,
   type AssignedTaskView
 } from '@ns13/shared';
+import { onTaskCompleted } from './NightFeatures.js';
 import type { AssignedTask, ManagedRoom, ServerPlayer } from './serverTypes.js';
 
 export function toAssignedTaskView(room: ManagedRoom, t: AssignedTask): AssignedTaskView {
@@ -105,6 +106,7 @@ export function completeTask(
   task.stepIndex += 1;
   if (task.stepIndex >= def.steps) {
     task.completed = true;
+    onTaskCompleted(room, player);
   }
   player.activeTask = null;
 

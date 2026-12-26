@@ -17,7 +17,6 @@ import {
   MAP_CATALOG,
   ROLE_SPECS,
   SHIFT_CLOCK_CONSTANTS,
-  SOCIAL_CONSTANTS,
   TASK_DEFS,
   getPlayableArena,
   type RoleId,
@@ -83,7 +82,11 @@ function controlsFor(b: KeyBindings): Array<{ key: string; desc: string }> {
     { key: k('sabotage'), desc: 'Open the sabotage map (Antagonists)' },
     { key: k('map'), desc: 'Open the floorplan' },
     { key: k('emote'), desc: 'Emote wheel: tap to open, or hold, point and release' },
+    { key: k('sneak'), desc: 'Hold to sneak at half speed without a sound' },
+    { key: k('light'), desc: 'Flashlight on or off. In the dark you see less and are harder to notice' },
+    { key: k('lure'), desc: 'Killers: plant a phone that rings and draws the Night Manager' },
     { key: k('haunt'), desc: 'Ghosts: flicker the lights near the living' },
+    { key: k('knock', 'write'), desc: 'Ghosts: knock on the nearest door, or write a word on a whiteboard' },
     { key: k('spectate'), desc: 'Ghosts: follow the next living player' }
   ];
 }
@@ -220,13 +223,24 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 </ul>
               </div>
 
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/8 p-4">
+                <h3 className="font-mono text-xs font-black tracking-wider text-rose-300 uppercase">The Night Manager</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                  Something roams the floor and hunts crew and killers alike. It follows footsteps, failed tasks,
+                  ringing phones and any flashlight it can see. Sneak with [{keyLabel(bindings.sneak)}], switch your light
+                  off with [{keyLabel(bindings.light)}], or stand still in the dark until it leaves. Its victims look like
+                  any other body.
+                </p>
+              </div>
+
               <div className="rounded-xl border border-violet-500/30 bg-violet-500/8 p-4">
                 <h3 className="font-mono text-xs font-black tracking-wider text-violet-300 uppercase">After you are out</h3>
                 <p className="mt-2 text-xs leading-relaxed text-slate-300">
                   Finish your tasks, chat with other ghosts, or follow a living player with [
-                  {keyLabel(bindings.spectate)}]. If the host allows haunting, [{keyLabel(bindings.haunt)}] flickers the
-                  lights for anyone near you, once every {SOCIAL_CONSTANTS.HAUNT_COOLDOWN_SEC}s. It is the only sign the
-                  dead can give.
+                  {keyLabel(bindings.spectate)}]. If the host allows haunting, spend energy to
+                  reach the living: [{keyLabel(bindings.haunt)}] flickers lights, [{keyLabel(bindings.knock)}] knocks on
+                  the nearest door and [{keyLabel(bindings.write)}] writes one word on a whiteboard. Finished tasks earn
+                  more energy. Nobody is told which ghost did it.
                 </p>
               </div>
 

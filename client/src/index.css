@@ -235,6 +235,24 @@
   animation: ns13-task-toast 2.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes ns13-manager-loom {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+
+.ns13-manager-loom {
+  animation: ns13-manager-loom 2.4s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+
 /* Interface size setting. The canvas, joysticks and drag tasks stay unscaled because they read pointer coordinates. */
 .ns13-ui {
   zoom: var(--ns13-ui-scale, 1);

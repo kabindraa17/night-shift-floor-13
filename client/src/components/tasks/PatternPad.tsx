@@ -4,6 +4,7 @@ import { sound } from '../../audio/SoundEngine';
 
 interface PatternPadProps {
   onComplete: () => void;
+  onFail: () => void;
 }
 
 type PadPhase = 'watch' | 'repeat' | 'mistake' | 'round_clear' | 'done';
@@ -35,7 +36,7 @@ function makeSequence(length: number): number[] {
   return seq;
 }
 
-export function PatternPad({ onComplete }: PatternPadProps) {
+export function PatternPad({ onComplete, onFail }: PatternPadProps) {
   const [sequence] = useState(() => makeSequence(FIRST_ROUND_LENGTH + ROUNDS - 1));
   const [round, setRound] = useState(0);
   const [phase, setPhase] = useState<PadPhase>('watch');
@@ -44,6 +45,8 @@ export function PatternPad({ onComplete }: PatternPadProps) {
   const enteredRef = useRef(0);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const onFailRef = useRef(onFail);
+  onFailRef.current = onFail;
 
   const length = FIRST_ROUND_LENGTH + round;
 
@@ -92,6 +95,7 @@ export function PatternPad({ onComplete }: PatternPadProps) {
       if (pad !== sequence[enteredRef.current]) {
         enteredRef.current = length; // Swallow further presses until the replay
         sound.play('vote_tick_urgent');
+        onFailRef.current();
         setPhase('mistake');
         return;
       }

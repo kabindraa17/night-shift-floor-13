@@ -8,6 +8,8 @@ import {
   type ClientToServerEvents,
   type EmoteId,
   type HostSettings,
+  type NightAction,
+  type PunishmentKind,
   type PlayerInputPacket,
   type SabotageKind,
   type SandboxCommand,
@@ -164,6 +166,7 @@ io.on('connection', socket => {
 
   on('player:input', p => rooms.applyPlayerInput(socket.id, p as unknown as PlayerInputPacket));
   on('player:emote', p => rooms.playerEmote(socket.id, str(p.emote) as EmoteId));
+  on('night:action', p => rooms.nightAction(socket.id, p as unknown as NightAction));
   on('ghost:haunt', () => rooms.ghostHaunt(socket.id));
 
   on('cctv:open', p => rooms.openCctv(socket.id, str(p.source) as CctvSource));
@@ -187,7 +190,7 @@ io.on('connection', socket => {
 
   on('meeting:report', () => rooms.meetingReport(socket.id));
   on('meeting:emergency', () => rooms.meetingEmergency(socket.id));
-  on('meeting:vote', p => rooms.meetingVote(socket.id, str(p.targetId)));
+  on('meeting:vote', p => rooms.meetingVote(socket.id, str(p.targetId), optionalStr(p.punishment) as PunishmentKind | undefined));
   on('chat:send', p => rooms.chatSend(socket.id, str(p.text), p.quick === true));
   on('sandbox:cmd', p => rooms.handleSandboxCommand(socket.id, p as unknown as SandboxCommand));
 

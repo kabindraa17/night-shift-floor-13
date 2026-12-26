@@ -1,17 +1,21 @@
 import {
   CCTV_CONSTANTS,
   MEETING_CONSTANTS,
+  NIGHT_CONSTANTS,
   POWER_CONSTANTS,
   SABOTAGE_CONSTANTS,
+  segmentClearance,
   type ArenaBlueprint,
   type CctvPrivateState,
+  type EvidencePickupView,
   type PlayerPrivateState,
-  type SabotageState
+  type SabotageState,
+  type Vec2
 } from '@ns13/shared';
 import { keyFor } from '../settings/settings';
 import type { RenderedPlayer } from './Interpolator';
 
-export type InteractionKind = 'cctv_close' | 'repair' | 'task' | 'emergency' | 'cctv_desk';
+export type InteractionKind = 'cctv_close' | 'repair' | 'task' | 'emergency' | 'cctv_desk' | 'evidence';
 
 export interface InteractionTarget {
   kind: InteractionKind;
@@ -22,10 +26,28 @@ export interface InteractionTarget {
   cooling?: boolean;
 }
 
+/** Nearest evidence a player at `from` can grab, never through a wall or window. */
+export function evidenceInReach(
+  from: Vec2,
+  arena: ArenaBlueprint,
+  evidence: readonly EvidencePickupView[]
+): EvidencePickupView | null {
+  let best: EvidencePickupView | null = null;
+  let bestDist: number = NIGHT_CONSTANTS.EVIDENCE_PICKUP_RADIUS;
+  for (const item of evidence) {
+    const d = Math.hypot(item.x - from.x, item.y - from.y);
+    if (d <= bestDist && segmentClearance(from.x, from.y, item.x, item.y, arena.walls) > 0) {
+      bestDist = d;
+      best = item;
+    }
+  }
+  return best;
+}
+
 /**
  * Priority order for the interact key & canvas prompt pill:
  * - Ghosts (!local.alive): ONLY next assigned Task step (<=70px)
- * - Living: Close CCTV > Repair active Sabotage (<=75px) > Next Task (<=70px)
+ * - Living: Close CCTV > Repair active Sabotage (<=75px) > Evidence > Next Task (<=70px)
  *           > Emergency Bell (<=90px, no active sabotage) > Security CCTV Desk (<=95px)
  */
 export function computeInteraction(
@@ -33,7 +55,8 @@ export function computeInteraction(
   arena: ArenaBlueprint,
   priv: PlayerPrivateState | null,
   sabotage: SabotageState,
-  cctvState: CctvPrivateState
+  cctvState: CctvPrivateState,
+  evidence: readonly EvidencePickupView[] = []
 ): InteractionTarget | null {
   if (!local) return null;
   const use = keyFor('interact');
@@ -98,6 +121,13 @@ export function computeInteraction(
           label: `HOLD [${use}] ${node.label.toUpperCase()}`
         };
       }
+    }
+  }
+
+  if (priv && priv.night.carried.length < NIGHT_CONSTANTS.EVIDENCE_CARRY_MAX) {
+    const item = evidenceInReach(local, arena, evidence);
+    if (item) {
+      return { kind: 'evidence', nodeId: item.id, x: item.x, y: item.y, label: `[${use}] TAKE EVIDENCE` };
     }
   }
 

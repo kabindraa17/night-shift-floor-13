@@ -8,6 +8,7 @@ import {
   type SabotageKind
 } from '@ns13/shared';
 import { logEvent, statsFor } from './MatchLog.js';
+import { isSuspended } from './PunishmentEngine.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 
 export type CloseAllCctvFn = (room: ManagedRoom) => void;
@@ -37,6 +38,7 @@ export function triggerSabotage(
     clearSabotage(room);
   } else {
     if (!actor.alive) return { ok: false, error: 'Eliminated players cannot trigger sabotages.' };
+    if (isSuspended(room, actor.id)) return { ok: false, error: 'You are suspended until the next meeting.' };
     if (!ROLE_SPECS[actor.role].canSabotage) {
       return { ok: false, error: 'Your role cannot trigger facility sabotages.' };
     }

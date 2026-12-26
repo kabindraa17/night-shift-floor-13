@@ -4,9 +4,14 @@ import {
   Bell,
   CircleSlash,
   DoorOpen,
+  Fingerprint,
   Flag,
+  Ghost,
+  Link2,
+  Lock,
   MoonStar,
   Search,
+  Shuffle,
   Skull,
   Wrench,
   Zap,
@@ -31,6 +36,11 @@ const KIND_STYLE: Record<MatchTimelineKind, { Icon: LucideIcon; color: string }>
   sabotage: { Icon: AlertTriangle, color: 'text-rose-400' },
   sabotage_fixed: { Icon: Wrench, color: 'text-emerald-300' },
   thirteenth_hour: { Icon: MoonStar, color: 'text-violet-300' },
+  manager_kill: { Icon: Ghost, color: 'text-rose-500' },
+  rearranged: { Icon: Shuffle, color: 'text-cyan-300' },
+  evidence: { Icon: Fingerprint, color: 'text-amber-200' },
+  suspended: { Icon: Lock, color: 'text-orange-300' },
+  handcuffed: { Icon: Link2, color: 'text-orange-300' },
   match_end: { Icon: Flag, color: 'text-white' }
 };
 

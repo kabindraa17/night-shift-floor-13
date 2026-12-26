@@ -28,6 +28,7 @@ export function couldSee(
     visionStyle: room.settings.visionStyle,
     powerOutage: room.powerOutage,
     nightVision: viewer.faction === 'antagonist' || viewer.role === 'rogue_agent',
+    lightOff: viewer.lightOff,
     cctvRadius: cam?.viewRadius
   });
   const from: Vec2 = cam ?? viewer;

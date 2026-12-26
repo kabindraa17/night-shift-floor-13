@@ -12,6 +12,7 @@ import {
   type PlayerPrivateState,
   type RoomPhase,
   type SabotageNode,
+  type NightSnapshot,
   type SabotageState,
   type ShiftClockView,
   type TaskNode,
@@ -28,6 +29,10 @@ import { LightingEngine } from './Lighting';
 import { keyFor } from '../settings/settings';
 import { StaticMapBaker } from './StaticMapBaker';
 import { HAUNT_MS, drawEmoteBubble, drawHaunt } from './art/effects';
+import { drawCuffs } from './art/cuffs';
+import { drawEvidence } from './art/evidence';
+import { NightManagerSprite, drawDreadEdge, drawLure } from './art/nightManager';
+import { drawKnock, whiteboardWords } from './art/whiteboards';
 import { THEME_PALETTES, rgba } from './art/palette';
 import { drawProp } from './art/props';
 import { drawDownedBot, drawShiftBot } from './drawShiftBot';
@@ -47,6 +52,7 @@ export interface WorldDynamicState {
   clock: ShiftClockView | null;
   visualProofs: VisualProofFx[];
   sabotage: SabotageState;
+  night: NightSnapshot;
 }
 
 export interface ActiveFx {
@@ -67,6 +73,8 @@ export interface RenderFrameInput {
   players: RenderedPlayer[];
   localPlayer: RenderedPlayer | undefined;
   privateState: PlayerPrivateState | null;
+  /** The local player's flashlight switch, before the server has echoed it. */
+  lightOff: boolean;
   world: WorldDynamicState;
   interaction: InteractionTarget | null;
   fxList: ActiveFx[];
@@ -354,6 +362,7 @@ function buildVision(input: RenderFrameInput): VisionParams | null {
     visionStyle,
     powerOutage,
     nightVision: privateState?.faction === 'antagonist' || privateState?.role === 'rogue_agent',
+    lightOff: input.lightOff,
     // A power outage already shrinks the beam, so the dark-room penalty does not stack with it.
     visionScale: world.clock
       ? beamScale(localRoomDark && !powerOutage, privateState?.batteryPct ?? 100)
@@ -372,6 +381,7 @@ function buildVision(input: RenderFrameInput): VisionParams | null {
  */
 export class GameRenderer {
   private readonly lighting = new LightingEngine();
+  private readonly managerSprite = new NightManagerSprite();
   private readonly mapBaker = new StaticMapBaker();
   private readonly dustPuffs: DustPuff[] = [];
   private readonly lastDustByPlayer = new Map<string, number>();
@@ -699,6 +709,8 @@ export class GameRenderer {
       drawSabotageStation(ctx, node, active, timeSec);
     }
 
+    drawEvidence(ctx, world.night.evidence, timeSec);
+
     // Magnetic Lockdown Doors (red/amber hazard barriers)
     for (const door of world.lockdownWalls) {
       ctx.save();
@@ -804,6 +816,8 @@ export class GameRenderer {
       }
     }
 
+    ySorted.push(...whiteboardWords(ctx, arena, world.night.whiteboards));
+
     for (const body of bodies) {
       const born = this.bodyBornMs.get(body.id);
       const deathAnimT = born ? Math.min(1, (nowMs - born.bornMs) / 480) : 1;
@@ -846,10 +860,13 @@ export class GameRenderer {
       });
     }
 
+    ySorted.push(...this.managerSprite.items(ctx, world.night.manager, nowMs));
+
     ySorted.sort((a, b) => a.sortY - b.sortY);
     for (const item of ySorted) {
       item.draw();
     }
+    drawCuffs(ctx, world.night.punishment.cuffLink, players);
 
     // World-space spark & office-paper bursts from freshly downed Shift-Bots
     for (let i = this.worldSparks.length - 1; i >= 0; i--) {
@@ -885,7 +902,7 @@ export class GameRenderer {
     for (const item of fxList) {
       const age = nowMs - item.startedAtMs;
       if (age < 0 || age > 900) continue;
-      if (item.fx.kind === 'glitch' || item.fx.kind === 'vent_move' || item.fx.kind === 'haunt') continue;
+      if (item.fx.kind === 'glitch' || item.fx.kind === 'vent_move' || item.fx.kind === 'haunt' || item.fx.kind === 'knock' || item.fx.kind === 'lure') continue;
 
       // 1) Animated Shift-Bot diving into open vent grate (vent_enter)
       if (item.fx.kind === 'vent_enter') {
@@ -1141,6 +1158,8 @@ export class GameRenderer {
     }
     this.haunts = this.haunts.filter(item => nowMs - item.startedAtMs < HAUNT_MS);
     for (const item of this.haunts) drawHaunt(ctx, item.fx.x, item.fx.y, nowMs - item.startedAtMs);
+    for (const item of fxList) if (item.fx.kind === 'knock') drawKnock(ctx, item.fx.x, item.fx.y, nowMs - item.startedAtMs);
+    for (const item of fxList) if (item.fx.kind === 'lure') drawLure(ctx, item.fx.x, item.fx.y, nowMs - item.startedAtMs);
 
     // Orbiting Among Us–style Directional Compass Arrows around local player!
     if (phase === 'playing' && localPlayer && !cctvState.active && !privateState?.inShaftId) {
@@ -1330,6 +1349,8 @@ export class GameRenderer {
       ctx.fillRect(0, 0, viewWidth, viewHeight);
       ctx.restore();
     }
+
+    drawDreadEdge(ctx, viewWidth, viewHeight, world.night.managerDread, nowMs);
 
     // Brief screen-edge crimson/cyan impact flash on takedown / stun
     for (const item of fxList) {

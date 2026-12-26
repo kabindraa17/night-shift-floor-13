@@ -30,6 +30,9 @@ import type {
   WallSegment
 } from '@ns13/shared';
 
+import type { NightState } from './NightFeatures.js';
+import type { PunishmentKind } from '@ns13/shared';
+
 export interface AssignedTask {
   taskType: TaskType;
   nodeIds: string[];
@@ -160,6 +163,8 @@ export interface ServerPlayer {
   emoteUntilSec: number;
   lastEmoteAtSec: number;
   hauntCooldownSec: number;
+  sneaking: boolean;
+  lightOff: boolean;
   preMeetingPos: { x: number; y: number; roomId: string | null } | null;
   brain: BotBrain | null;
 }
@@ -228,6 +233,7 @@ export interface ServerMeeting {
   stageDurationSec: number;
   stageElapsedSec: number;
   votes: Map<string, string>;
+  punishmentVotes: Map<string, PunishmentKind>;
   result: MeetingResult | null;
   dirty: boolean;
 }
@@ -277,6 +283,7 @@ export interface ManagedRoom {
   realSec: number;
   elapsedSec: number;
   clock: ServerShiftClock | null;
+  night: NightState;
   outcome: MatchOutcome | null;
   sabotage: SabotageState;
   sabotageCooldownSec: number;

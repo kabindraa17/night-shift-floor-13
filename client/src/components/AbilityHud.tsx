@@ -1,6 +1,5 @@
 import {
   ROLE_SPECS,
-  SOCIAL_CONSTANTS,
   roleCanTakedown,
   type ArenaBlueprint,
   type CctvPrivateState,
@@ -13,7 +12,6 @@ import {
   Camera,
   Crosshair,
   Eye,
-  Ghost,
   Hand,
   Megaphone,
   Radio,
@@ -391,6 +389,12 @@ export function AbilityHud({
       });
     }
 
+    const { suspended, cuffedToName } = privateState.night;
+    for (const btn of buttons) {
+      const cuffsBlock = cuffedToName !== null && (btn.id === 'v_shaft' || btn.id === 'f_mimic');
+      if (suspended || cuffsBlock) btn.disabled = true;
+    }
+
     // Iconic REPORT button (always visible for living players, lights up bright crimson in range!)
     buttons.push({
       id: 'r_report',
@@ -406,21 +410,6 @@ export function AbilityHud({
         : 'border-slate-600 bg-slate-900/80 text-slate-400',
       Icon: Megaphone,
       onClick: actions.report
-    });
-  }
-
-  if (!privateState.alive && privateState.hauntCooldownSec !== null) {
-    buttons.push({
-      id: 'h_haunt',
-      keyCap: keyLabel(bindings.haunt),
-      label: 'HAUNT',
-      cooldownSec: privateState.hauntCooldownSec,
-      maxCooldownSec: SOCIAL_CONSTANTS.HAUNT_COOLDOWN_SEC,
-      disabled: privateState.hauntCooldownSec > 0,
-      ringColor: '#A78BFA',
-      bgClass: 'border-violet-400/80 bg-violet-950/90 text-violet-100 hover:bg-violet-900',
-      Icon: Ghost,
-      onClick: actions.haunt
     });
   }
 

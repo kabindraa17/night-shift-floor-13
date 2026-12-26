@@ -4,6 +4,7 @@ import { sound } from '../../audio/SoundEngine';
 
 interface OrderedTapProps {
   onComplete: () => void;
+  onFail: () => void;
 }
 
 interface Snack {
@@ -34,7 +35,7 @@ function shuffled<T>(items: readonly T[]): T[] {
   return out;
 }
 
-export function OrderedTap({ onComplete }: OrderedTapProps) {
+export function OrderedTap({ onComplete, onFail }: OrderedTapProps) {
   const [slots] = useState(() => shuffled(SNACKS));
   const [order] = useState(() => shuffled(SNACKS).slice(0, ORDER_LENGTH));
   const [loaded, setLoaded] = useState(0);
@@ -43,6 +44,8 @@ export function OrderedTap({ onComplete }: OrderedTapProps) {
   const doneRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const onFailRef = useRef(onFail);
+  onFailRef.current = onFail;
   const done = loaded >= ORDER_LENGTH;
 
   useEffect(() => {
@@ -59,6 +62,7 @@ export function OrderedTap({ onComplete }: OrderedTapProps) {
       if (order.slice(0, loadedRef.current).includes(snack)) return;
       if (snack !== order[loadedRef.current]) {
         sound.play('vote_tick_urgent');
+        onFailRef.current();
         loadedRef.current = 0;
         setLoaded(0);
         setWrongSlot(slot);

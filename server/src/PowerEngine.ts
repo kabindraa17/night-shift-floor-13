@@ -1,4 +1,5 @@
 import {
+  NIGHT_CONSTANTS,
   POWER_CONSTANTS,
   ROLE_SPECS,
   hasLineOfSight,
@@ -7,6 +8,9 @@ import {
   type IntelEntry,
   type KillAnimationStyle
 } from '@ns13/shared';
+import { sweepEvidence } from './EvidenceEngine.js';
+import { isSuspended, onPlayerDown } from './NightFeatures.js';
+import { cuffPartner } from './PunishmentEngine.js';
 import { logEvent, markDead, roomNameAt, statsFor } from './MatchLog.js';
 import { cryptoRandomInt } from './rng.js';
 import { clearEmote } from './SocialEngine.js';
@@ -147,6 +151,7 @@ export function downPlayer(
   }
 
   target.privateDirty = true;
+  onPlayerDown(room, target, killerId);
 }
 
 function findNearestLivingOther(
@@ -195,6 +200,7 @@ function pickLivingTarget(
 function checkBaseActionGuard(room: ManagedRoom, actor: ServerPlayer): ActionAck | null {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
   if (!actor.alive) return { ok: false, error: 'Eliminated players cannot use abilities.' };
+  if (isSuspended(room, actor)) return { ok: false, error: 'You are suspended until the next meeting.' };
   if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
   if (actor.inShaftId) return { ok: false, error: 'Exit the service shaft first.' };
   if (actor.activeTask) {
@@ -439,12 +445,14 @@ export function usePrimary(
         closestShaftDelta !== null
           ? `shaft used nearby ~${Math.round(Math.abs(closestShaftDelta))}s ${closestShaftDelta < 0 ? 'before' : 'after'}`
           : 'no shaft activity nearby';
+      const traceNote =
+        bestBody.killerId === NIGHT_CONSTANTS.MANAGER_KILLER_ID ? ' · no Shift-Bot traces on the body' : '';
 
       pushIntel(
         room,
         actor,
         'forensics',
-        `${bestBody.victimName}: Downed ${agoSec}s ago · ${shaftNote}.`,
+        `${bestBody.victimName}: Downed ${agoSec}s ago · ${shaftNote}${traceNote}.`,
         'info'
       );
       return { ok: true };
@@ -473,6 +481,9 @@ export function usePrimary(
     }
 
     case 'mimic': {
+      if (cuffPartner(room, actor.id)) {
+        return { ok: false, error: 'A disguise is pointless while handcuffed.' };
+      }
       if (actor.disguiseRemainingSec > 0) {
         return { ok: false, error: 'Badge Mimic disguise is already active.' };
       }
@@ -518,6 +529,7 @@ export function usePrimary(
       room.footprints = room.footprints.filter(
         fp => Math.hypot(fp.x - removed.x, fp.y - removed.y) > POWER_CONSTANTS.SWEEP_FOOTPRINT_RADIUS
       );
+      sweepEvidence(room, removed, POWER_CONSTANTS.SWEEP_FOOTPRINT_RADIUS);
       actor.primaryCharges = Math.max(0, (actor.primaryCharges ?? 1) - 1);
       actor.primaryCooldownSec = POWER_CONSTANTS.SWEEP_COOLDOWN_SEC;
       actor.privateDirty = true;
@@ -681,6 +693,8 @@ export function toggleShaft(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   if (!ROLE_SPECS[actor.role].canUseShafts) {
     return { ok: false, error: 'Your role cannot access Service Shafts.' };
   }
+  if (isSuspended(room, actor)) return { ok: false, error: 'You are suspended until the next meeting.' };
+  if (cuffPartner(room, actor.id)) return { ok: false, error: 'You cannot enter a shaft while handcuffed.' };
 
   let nearest = null;
   let bestDist: number = POWER_CONSTANTS.SHAFT_RANGE;

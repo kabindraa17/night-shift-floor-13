@@ -4,6 +4,8 @@ import {
   CCTV_CONSTANTS,
   EMOTES,
   MEETING_CONSTANTS,
+  NIGHT_CONSTANTS,
+  PLAYER_SPEED,
   POWER_CONSTANTS,
   ROLE_SPECS,
   SABOTAGE_CONSTANTS,
@@ -12,6 +14,7 @@ import {
   SOCIAL_CONSTANTS,
   roleCanTakedown,
   type ArenaBlueprint,
+  type FloorChangeView,
   type CctvPrivateState,
   type ChatMessage,
   type EmoteId,
@@ -30,6 +33,7 @@ import {
   type VisionStyleOption
 } from '@ns13/shared';
 import { sound } from '../audio/SoundEngine';
+import { ManagerHeartbeat } from '../audio/managerHeartbeat';
 import { useGameAudio } from '../audio/useGameAudio';
 import { AbilityHud } from '../components/AbilityHud';
 import { EmoteWheel } from '../components/EmoteWheel';
@@ -37,15 +41,20 @@ import { SpectateBar } from '../components/SpectateBar';
 import { CctvHud } from '../components/CctvHud';
 import { EliminatedCutscene, type EliminatedCutsceneData } from '../components/EliminatedCutscene';
 import { EndScreen } from '../components/EndScreen';
+import { EvidenceHud } from '../components/EvidenceHud';
 import { GhostChatPanel } from '../components/GhostChatPanel';
+import { GhostPanel } from '../components/GhostPanel';
 import { IntelFeed } from '../components/IntelFeed';
 import { MeetingModal } from '../components/MeetingModal';
+import { ElevatorNotice, useFloorNews } from '../components/ElevatorNotice';
 import { Minimap } from '../components/Minimap';
 import { MobileTouchControls } from '../components/MobileTouchControls';
+import { PunishmentBadge } from '../components/PunishmentBadge';
 import { RoleRevealOverlay } from '../components/RoleRevealOverlay';
 import { SabotageBanner } from '../components/SabotageBanner';
 import { SabotageMenu } from '../components/SabotageMenu';
 import { SandboxPanel } from '../components/SandboxPanel';
+import { StealthControls } from '../components/StealthControls';
 import { TaskListPanel } from '../components/TaskListPanel';
 import { TaskCompletedToast, type TaskToastData } from '../components/tasks/TaskCompletedToast';
 import { TaskModal } from '../components/tasks/TaskModal';
@@ -53,7 +62,7 @@ import type { GameActions } from '../net/gameActions';
 import { actionForCode, isMoveAction, keyLabel, moveKeysLabel } from '../settings/bindings';
 import { getSettings, isReducedMotion, useSettings } from '../settings/settings';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
-import { computeInteraction, type InteractionTarget } from './interactions';
+import { computeInteraction, evidenceInReach, type InteractionTarget } from './interactions';
 import {
   GameRenderer,
   WORLD_ZOOM,
@@ -71,6 +80,7 @@ export interface HudSnapshotState {
 
 interface GameCanvasProps {
   arena: ArenaBlueprint;
+  floorChange: FloorChangeView | null;
   phase: RoomPhase;
   outcome: MatchOutcome | null;
   roomPlayers: PlayerPublicState[];
@@ -78,6 +88,8 @@ interface GameCanvasProps {
   gameMode: GameModeOption;
   sandbox: SandboxState | null;
   visionStyle: VisionStyleOption;
+  /** The Night Manager is on, so sneaking, the light switch and lures matter. */
+  nightManager: boolean;
   powerOutage: boolean;
   cctvCamerasActive: boolean;
   cctvState: CctvPrivateState;
@@ -132,6 +144,7 @@ function withColorName(p: RenderedPlayer): RenderedPlayer {
 
 export function GameCanvas({
   arena,
+  floorChange,
   phase,
   outcome,
   roomPlayers,
@@ -139,6 +152,7 @@ export function GameCanvas({
   gameMode,
   sandbox,
   visionStyle,
+  nightManager,
   powerOutage,
   cctvCamerasActive,
   cctvState,
@@ -168,6 +182,7 @@ export function GameCanvas({
   onRoomNameChange
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const floorNews = useFloorNews(floorChange);
   const renderer = useMemo(() => new GameRenderer(), []);
   const keysRef = useRef<Set<string>>(new Set());
   const mouseWorldRef = useRef<Vec2>({ x: arena.width / 2, y: arena.height / 2 });
@@ -189,6 +204,7 @@ export function GameCanvas({
     | { kind: 'secondary'; targetId: string; startedAtMs: number }
     | { kind: 'report'; bodyId: string; x: number; y: number; startedAtMs: number }
     | { kind: 'task'; nodeId: string; x: number; y: number; startedAtMs: number }
+    | { kind: 'evidence'; id: string; x: number; y: number; startedAtMs: number }
     | { kind: 'bell'; x: number; y: number; startedAtMs: number }
     | { kind: 'cctv'; x: number; y: number; startedAtMs: number }
     | { kind: 'shaft'; x: number; y: number; startedAtMs: number }
@@ -215,6 +231,27 @@ export function GameCanvas({
   emoteWheelOpenRef.current = emoteWheelOpen;
   const hoveredEmoteRef = useRef<EmoteId | null>(null);
   const emoteKeyDownAtRef = useRef<number | null>(null);
+
+  // Refs feed the input loop, state feeds the buttons
+  const lightOffRef = useRef(false);
+  const [lightOff, setLightOff] = useState(false);
+  const sneakLockedRef = useRef(false);
+  const [sneakLocked, setSneakLocked] = useState(false);
+  const setLight = useCallback((off: boolean) => {
+    lightOffRef.current = off;
+    setLightOff(off);
+  }, []);
+  const lockSneak = useCallback((on: boolean) => {
+    sneakLockedRef.current = on;
+    setSneakLocked(on);
+  }, []);
+  useEffect(() => {
+    if (phase === 'playing' || phase === 'meeting') return;
+    setLight(false);
+    lockSneak(false);
+  }, [phase, setLight, lockSneak]);
+
+  const [wordPickerOpen, setWordPickerOpen] = useState(false);
 
   // Ghosts can follow a living player. The ref drives the camera; the state drives the bar.
   const spectateIdRef = useRef<string | null>(null);
@@ -284,6 +321,7 @@ export function GameCanvas({
     arena,
     phase,
     visionStyle,
+    nightManager,
     powerOutage,
     cctvCamerasActive,
     cctvState,
@@ -300,6 +338,7 @@ export function GameCanvas({
     arena,
     phase,
     visionStyle,
+    nightManager,
     powerOutage,
     cctvCamerasActive,
     cctvState,
@@ -371,6 +410,10 @@ export function GameCanvas({
     actions.taskCancel();
   }, [actions]);
 
+  const handleTaskFail = useCallback(() => {
+    if (propsRef.current.nightManager) actions.night({ kind: 'task_failed' });
+  }, [actions]);
+
   const handleTouchMoveChange = useCallback((mx: number, my: number) => {
     touchMoveRef.current = { mx, my };
   }, []);
@@ -386,7 +429,8 @@ export function GameCanvas({
       cur.arena,
       cur.privateState,
       worldRef.current.sabotage,
-      cur.cctvState
+      cur.cctvState,
+      worldRef.current.night.evidence
     );
     if (!inter) return;
     if (inter.kind === 'cctv_close') {
@@ -396,6 +440,8 @@ export function GameCanvas({
       cur.actions.sabotageRepair(true);
     } else if (inter.kind === 'task' && inter.nodeId) {
       void cur.actions.taskStart(inter.nodeId);
+    } else if (inter.kind === 'evidence' && inter.nodeId) {
+      cur.actions.night({ kind: 'evidence_collect', id: inter.nodeId });
     } else if (inter.kind === 'emergency') {
       cur.actions.emergency();
     } else if (inter.kind === 'cctv_desk') {
@@ -461,6 +507,7 @@ export function GameCanvas({
       }
 
       if (e.code === 'Escape') {
+        setWordPickerOpen(false);
         if (cur.sabotageMenuOpen) {
           setSabotageMenuOpen(false);
           return;
@@ -482,6 +529,12 @@ export function GameCanvas({
       }
 
       if (cur.phase !== 'playing') return;
+
+      // Works with a task open too, since a lit console is easy to spot
+      if (action === 'light') {
+        if (!e.repeat && cur.nightManager && cur.privateState?.alive) setLight(!lightOffRef.current);
+        return;
+      }
 
       if (cur.privateState?.activeTaskNodeId && !localTaskDismissedRef.current) {
         const isMoveKey = isMoveAction(action);
@@ -521,7 +574,8 @@ export function GameCanvas({
           cur.arena,
           cur.privateState,
           worldRef.current.sabotage,
-          cur.cctvState
+          cur.cctvState,
+          worldRef.current.night.evidence
         );
         if (!inter) return;
         if (inter.kind === 'cctv_close') {
@@ -531,6 +585,8 @@ export function GameCanvas({
           cur.actions.sabotageRepair(true);
         } else if (inter.kind === 'task' && inter.nodeId) {
           void cur.actions.taskStart(inter.nodeId);
+        } else if (inter.kind === 'evidence' && inter.nodeId) {
+          cur.actions.night({ kind: 'evidence_collect', id: inter.nodeId });
         } else if (inter.kind === 'emergency') {
           cur.actions.emergency();
         } else if (inter.kind === 'cctv_desk') {
@@ -551,8 +607,12 @@ export function GameCanvas({
         cur.actions.secondary();
       } else if (action === 'shaft') {
         cur.actions.shaftToggle();
+      } else if (action === 'lure') {
+        if (cur.privateState && cur.privateState.night.lureCooldownSec !== null) cur.actions.night({ kind: 'lure' });
       } else if (cur.privateState && !cur.privateState.alive) {
         if (action === 'haunt') cur.actions.haunt();
+        else if (action === 'knock') cur.actions.night({ kind: 'ghost_knock' });
+        else if (action === 'write') setWordPickerOpen(prev => !prev);
         else if (action === 'spectate') cycleSpectate(1);
       }
     };
@@ -591,7 +651,7 @@ export function GameCanvas({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [worldRef, sendEmote, cycleSpectate]);
+  }, [worldRef, sendEmote, cycleSpectate, setLight]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -680,11 +740,14 @@ export function GameCanvas({
                   ? CCTV_CONSTANTS.DESK_INTERACT_RADIUS - 10
                   : auto.kind === 'shaft'
                     ? POWER_CONSTANTS.SHAFT_RANGE - 8
-                    : POWER_CONSTANTS.TASK_INTERACT_RADIUS - 12;
+                    : auto.kind === 'evidence'
+                      ? NIGHT_CONSTANTS.EVIDENCE_PICKUP_RADIUS - 12
+                      : POWER_CONSTANTS.TASK_INTERACT_RADIUS - 12;
           if (dist <= reqRange) {
             autoTargetRef.current = null;
             if (auto.kind === 'report') cur.actions.report();
             else if (auto.kind === 'task') void cur.actions.taskStart(auto.nodeId);
+            else if (auto.kind === 'evidence') cur.actions.night({ kind: 'evidence_collect', id: auto.id });
             else if (auto.kind === 'bell') cur.actions.emergency();
             else if (auto.kind === 'cctv') cur.onOpenCctvDesk();
             else if (auto.kind === 'shaft') cur.actions.shaftToggle();
@@ -720,6 +783,18 @@ export function GameCanvas({
       return Math.atan2(mouseWorldRef.current.y - localPlayer.y, mouseWorldRef.current.x - localPlayer.x);
     };
 
+    const isSneaking = () => {
+      const cur = propsRef.current;
+      return (
+        cur.nightManager &&
+        cur.phase === 'playing' &&
+        cur.privateState?.alive === true &&
+        (sneakLockedRef.current || keysRef.current.has(getSettings().bindings.sneak))
+      );
+    };
+
+    const heartbeat = new ManagerHeartbeat();
+
     const inputTimer = window.setInterval(() => {
       const { mx, my } = getMoveVec();
       seqRef.current += 1;
@@ -727,11 +802,16 @@ export function GameCanvas({
         seq: seqRef.current,
         moveX: mx,
         moveY: my,
-        aimAngle: aimAngleRef.current
+        aimAngle: aimAngleRef.current,
+        sneak: isSneaking(),
+        lightOff: lightOffRef.current
       });
     }, SERVER_TICK_MS);
 
     const hudPollTimer = window.setInterval(() => {
+      if (propsRef.current.phase === 'playing') {
+        heartbeat.update(worldRef.current.night.managerDread, performance.now());
+      }
       const local = localPlayerRef.current;
       const cur = propsRef.current;
       if (local) {
@@ -760,7 +840,7 @@ export function GameCanvas({
 
         const inter =
           cur.phase === 'playing'
-            ? computeInteraction(local, cur.arena, cur.privateState, worldRef.current.sabotage, cur.cctvState)
+            ? computeInteraction(local, cur.arena, cur.privateState, worldRef.current.sabotage, cur.cctvState, worldRef.current.night.evidence)
             : null;
         setInteractionUi(inter);
       }
@@ -796,7 +876,8 @@ export function GameCanvas({
         dtSec,
         cur.arena,
         worldRef.current.lockdownWalls,
-        isGhostNoClip
+        isGhostNoClip,
+        isSneaking() && !isGhostNoClip ? PLAYER_SPEED * NIGHT_CONSTANTS.SNEAK_SPEED_FACTOR : PLAYER_SPEED
       );
       const players = interpolator.samplePlayers(localPlayerId, nowMs);
       const local = players.find(p => p.isLocal);
@@ -808,6 +889,7 @@ export function GameCanvas({
         local &&
         local.alive &&
         (mx !== 0 || my !== 0) &&
+        !isSneaking() &&
         nowMs - lastFootstepMsRef.current >= 300
       ) {
         lastFootstepMsRef.current = nowMs;
@@ -859,7 +941,7 @@ export function GameCanvas({
 
       const interaction =
         cur.phase === 'playing'
-          ? computeInteraction(local, cur.arena, cur.privateState, worldRef.current.sabotage, cur.cctvState)
+          ? computeInteraction(local, cur.arena, cur.privateState, worldRef.current.sabotage, cur.cctvState, worldRef.current.night.evidence)
           : null;
 
       if (fxRef.current.length > 0) {
@@ -911,6 +993,7 @@ export function GameCanvas({
         players: getSettings().colorNames ? players.map(withColorName) : players,
         localPlayer: local,
         privateState: cur.privateState,
+        lightOff: lightOffRef.current,
         world: worldRef.current,
         interaction,
         // Starting impacts past their flash window skips the renderer's own shake and flash
@@ -1133,6 +1216,20 @@ export function GameCanvas({
         }
       }
 
+      // Tap/Click on evidence -> pick it up (or walk & pick it up)
+      if (local.alive) {
+        for (const item of worldRef.current.night.evidence) {
+          if (Math.hypot(item.x - worldPt.x, item.y - worldPt.y) > 26) continue;
+          tapMoveRef.current = null;
+          if (evidenceInReach(local, cur.arena, [item])) {
+            cur.actions.night({ kind: 'evidence_collect', id: item.id });
+          } else {
+            autoTargetRef.current = { kind: 'evidence', id: item.id, x: item.x, y: item.y, startedAtMs: now };
+          }
+          return;
+        }
+      }
+
       // 4) Tap/Click directly on Assigned Task Console -> Open (or walk & open)
       if (priv) {
         for (const t of priv.tasks) {
@@ -1308,7 +1405,10 @@ export function GameCanvas({
             clock={hudState.clock}
           />
 
+          <ElevatorNotice change={floorNews.banner} />
+
           <SabotageBanner arena={arena} sabotage={hudState.sabotage} />
+          <PunishmentBadge night={localAlive ? (privateState?.night ?? null) : null} />
 
           {/* Zero-size anchor that drops the map button below the match bar */}
           <div className="absolute top-10 right-0">
@@ -1321,6 +1421,7 @@ export function GameCanvas({
               privateState={privateState}
               sabotage={hudState.sabotage}
               clock={hudState.clock}
+              floorChange={floorNews.marks}
               onToggle={() => setMinimapOpen(prev => !prev)}
             />
           </div>
@@ -1335,6 +1436,41 @@ export function GameCanvas({
               onStop={stopSpectating}
             />
           )}
+
+          {!localAlive && privateState && !activeTaskNodeId && (
+            <GhostPanel
+              arena={arena}
+              privateState={privateState}
+              position={minimapPos}
+              aboveJoystick={touchControlsEnabled}
+              pickerOpen={wordPickerOpen}
+              onPickerChange={setWordPickerOpen}
+              actions={actions}
+            />
+          )}
+
+          {nightManager && !cctvState.active && !activeTaskNodeId && (
+            <StealthControls
+              privateState={privateState}
+              lightOff={lightOff}
+              sneakLocked={sneakLocked}
+              touch={touchControlsEnabled}
+              disabled={Boolean(privateState?.inShaftId)}
+              onToggleLight={() => setLight(!lightOffRef.current)}
+              onToggleSneak={() => lockSneak(!sneakLockedRef.current)}
+              actions={actions}
+            />
+          )}
+
+          <EvidenceHud
+            privateState={privateState}
+            players={roomPlayers}
+            localPlayerId={localPlayerId}
+            nearbyId={
+              minimapPos ? (evidenceInReach(minimapPos, arena, worldRef.current.night.evidence)?.id ?? null) : null
+            }
+            actions={actions}
+          />
 
           <AbilityHud
             arena={arena}
@@ -1400,6 +1536,7 @@ export function GameCanvas({
           nodeId={activeTaskNodeId}
           onComplete={handleTaskComplete}
           onCancel={handleTaskCancel}
+          onFail={handleTaskFail}
         />
       )}
 
@@ -1419,6 +1556,8 @@ export function GameCanvas({
           localAlive={localAlive}
           currentRoomName={currentRoomLabel}
           chatLog={chatLog}
+          carriedEvidence={privateState?.night.carried ?? []}
+          onPresentEvidence={id => actions.night({ kind: 'evidence_present', id })}
           onVote={actions.vote}
           onSendChat={actions.sendChat}
         />
@@ -1457,7 +1596,7 @@ export function GameCanvas({
           {phase === 'playing' &&
             (localAlive
               ? ` · Tap Target / ${keyLabel(bindings.takedown)}: Kill · Tap Object / ${keyLabel(bindings.interact)}: Interact · ${keyLabel(bindings.report)}: Report · ${[bindings.primary, bindings.secondary, bindings.shaft].map(keyLabel).join('/')}: Powers · ${keyLabel(bindings.sabotage)}: Sabotage · ${keyLabel(bindings.map)}: Map`
-              : ` · ${keyLabel(bindings.interact)}: Tasks · ${keyLabel(bindings.haunt)}: Haunt · ${keyLabel(bindings.spectate)}: Spectate · ${keyLabel(bindings.map)}: Map`)}
+              : ` · ${keyLabel(bindings.interact)}: Tasks · ${[bindings.haunt, bindings.knock, bindings.write].map(keyLabel).join('/')}: Haunt · ${keyLabel(bindings.spectate)}: Spectate · ${keyLabel(bindings.map)}: Map`)}
         </div>
       )}
     </div>
