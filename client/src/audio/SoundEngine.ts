@@ -37,6 +37,7 @@ export type SfxName =
   | 'manager_attack'
   | 'emote'
   | 'achievement'
+  | 'goal_done'
   | 'victory'
   | 'defeat';
 
@@ -271,6 +272,10 @@ class SoundEngine {
       case 'hour_chime':
         this.playTone(392, 390, 0.9, 'sine', 0.14, 0, dest);
         this.playTone(784, 780, 0.5, 'sine', 0.05, 0, dest);
+        break;
+      case 'goal_done':
+        this.playTone(659.25, 659.25, 0.3, 'sine', 0.1, 0, dest);
+        this.playTone(987.77, 985, 0.55, 'sine', 0.09, 0.14, dest);
         break;
       case 'elevator_ding':
         this.playTone(1318.5, 1312, 1.1, 'sine', 0.16, 0, dest);

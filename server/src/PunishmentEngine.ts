@@ -310,6 +310,15 @@ function tighten(room: ManagedRoom, cuffs: CuffState, pair: readonly [ServerPlay
       p.y = last[i].y;
     }
   });
+
+  // Sliding along furniture can leave two people who both pull further apart than they walked.
+  const walked = gap(from[0], from[1]);
+  if (!pair.every(isSteering) || gap(a, b) <= Math.max(LENGTH, walked)) return;
+  const back = last.every(q => isFree(room, walls, q)) && gap(last[0], last[1]) <= walked ? last : from;
+  pair.forEach((p, i) => {
+    p.x = back[i].x;
+    p.y = back[i].y;
+  });
 }
 
 // ---------------------------------------------------------------------------

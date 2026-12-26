@@ -1,6 +1,8 @@
-import { hasLineOfSight, type Vec2, type WallSegment } from '@ns13/shared';
+import { NIGHT_CONSTANTS, hasLineOfSight, type Vec2, type WallSegment } from '@ns13/shared';
 import { findRoute } from './botNav.js';
 import { roomNameAt } from './MatchLog.js';
+import type { BotWariness } from './NightManagerEngine.js';
+import { cuffLeaderFor, cuffPartner } from './PunishmentEngine.js';
 import { chance } from './rng.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 import { cancelTask } from './TaskEngine.js';
@@ -12,6 +14,12 @@ const PANIC_RANGE = 85;
 const MAX_HIDE_SEC = 8;
 /** Stays careful for this long after losing sight of it. */
 const WARY_SEC = 2;
+/** Something noticed this recently, by either of a cuffed pair, still counts as now. */
+const FRESH_SEC = 0.12;
+/** The one in front eases off here, so the chain never goes tight. */
+const CHAIN_SLACK = NIGHT_CONSTANTS.CUFF_LENGTH - 25;
+/** Fleeing this little in a second means something is in the way. */
+const STUCK_PX = 20;
 
 function calmDown(room: ManagedRoom, bot: ServerPlayer): void {
   bot.sneaking = false;
@@ -36,9 +44,51 @@ function pickFleeSpot(room: ManagedRoom, bot: ServerPlayer): Vec2 {
   return best;
 }
 
+const gap = (a: Vec2, b: Vec2): number => Math.hypot(b.x - a.x, b.y - a.y);
+
+function steer(bot: ServerPlayer, to: Vec2, speed: number): void {
+  const d = gap(bot, to);
+  bot.moveX = d > 2 ? ((to.x - bot.x) / d) * speed : 0;
+  bot.moveY = d > 2 ? ((to.y - bot.y) / d) * speed : 0;
+  if (d > 2) bot.aimAngle = Math.atan2(bot.moveY, bot.moveX);
+}
+
+function startFleeing(
+  room: ManagedRoom,
+  bot: ServerPlayer,
+  partner: ServerPlayer | null,
+  walls: readonly WallSegment[],
+  w: BotWariness
+): void {
+  const m = room.night.manager;
+  const now = room.elapsedSec;
+  const stuck = w.fleeRoute.length > 0 && now >= w.checkAtSec && gap(bot, w.checkFrom) < STUCK_PX;
+  if (now >= w.checkAtSec || w.fleeRoute.length === 0) {
+    w.checkAtSec = now + 1;
+    w.checkFrom = { x: bot.x, y: bot.y };
+  }
+  // Of a cuffed pair, whoever is further from it goes first, so neither has to run past it.
+  let lead = bot;
+  if (partner && (w.fleeRoute.length === 0 || stuck)) {
+    lead = stuck || gap(partner, m) > gap(bot, m) ? partner : bot;
+    w.checkFrom = { x: lead.x, y: lead.y };
+  }
+  w.leadId = lead.id;
+  w.repathAtSec = now + 1.2;
+  w.fleeRoute = findRoute(room.arena, walls, { x: lead.x, y: lead.y }, pickFleeSpot(room, lead), stuck);
+}
+
+/** The other half of a fleeing pair keeps up, then runs alongside. */
+function fleeBehind(room: ManagedRoom, bot: ServerPlayer, lead: ServerPlayer, walls: readonly WallSegment[], w: BotWariness): void {
+  const next = w.fleeRoute[0];
+  if (gap(bot, lead) <= 60 && next && hasLineOfSight(bot.x, bot.y, next.x, next.y, walls)) steer(bot, next, 1);
+  else if (hasLineOfSight(bot.x, bot.y, lead.x, lead.y, walls)) steer(bot, lead, 1);
+  else steer(bot, findRoute(room.arena, walls, { x: bot.x, y: bot.y }, lead).find(p => gap(bot, p) > 14) ?? lead, 1);
+}
+
 /**
- * How a bot treats the Night Manager, using only what it can see. Returns true when it has taken over
- * the bot's movement for this tick.
+ * How a bot treats the Night Manager, using only what it can see or was alerted to. Returns true when it
+ * has taken over the bot's movement for this tick.
  */
 export function reactToManager(
   room: ManagedRoom,
@@ -56,15 +106,20 @@ export function reactToManager(
     return false;
   }
 
-  const dist = Math.hypot(m.x - bot.x, m.y - bot.y);
+  const dist = gap(m, bot);
   const now = room.elapsedSec;
+  const mate = cuffPartner(room, bot.id);
+  const partner = mate?.brain && !mate.inShaftId ? mate : null;
   let seen = dist <= SIGHT && hasLineOfSight(bot.x, bot.y, m.x, m.y, walls);
   if (seen && !w) {
-    w = { untilSec: 0, hidingSec: 0, fleeRoute: [], repathAtSec: 0, nextNoticeSec: 0 };
+    w = {
+      untilSec: 0, seenAtSec: -1, huntedAtSec: -1, hidingSec: 0, hidTickAtSec: -1, fleeRoute: [],
+      leadId: bot.id, repathAtSec: 0, nextNoticeSec: 0, checkAtSec: 0, checkFrom: { x: bot.x, y: bot.y }
+    };
     m.waryBots.set(bot.id, w);
   }
   if (!w) return false;
-  if (seen && now >= w.untilSec) {
+  if (seen && now >= w.untilSec && !m.warned.has(bot.id)) {
     // Not on guard yet: a careless bot may overlook it for a moment.
     if (now < w.nextNoticeSec) seen = false;
     else if (!chance(noticeChance)) {
@@ -74,34 +129,41 @@ export function reactToManager(
   }
   if (seen) {
     w.untilSec = now + WARY_SEC;
+    w.seenAtSec = now;
+    if ((m.mode === 'hunt' && m.target?.preyId === bot.id) || dist <= PANIC_RANGE) w.huntedAtSec = now;
     m.botSightings.set(bot.id, { atSec: now, roomName: roomNameAt(room, m.x, m.y) });
+    // Chained together, so both react as one.
+    if (partner) m.waryBots.set(partner.id, w);
   }
   if (now >= w.untilSec) {
+    w.fleeRoute = [];
     if (bot.lightOff || bot.sneaking) calmDown(room, bot);
     return false;
   }
 
   bot.lightOff = true;
-  const hunted = seen && ((m.mode === 'hunt' && m.target?.preyId === bot.id) || dist <= PANIC_RANGE);
+  const leader = cuffLeaderFor(room, bot);
+  if (leader && !leader.isBot) {
+    // On a human's chain it can only go where they go, at their pace.
+    bot.sneaking = leader.sneaking;
+    return false;
+  }
+
+  const nearby = now - w.seenAtSec <= FRESH_SEC;
+  const hunted = now - w.huntedAtSec <= FRESH_SEC;
   if (hunted || w.fleeRoute.length > 0) {
-    bot.sneaking = !seen;
+    bot.sneaking = !nearby;
     w.hidingSec = 0;
     if (bot.activeTask) cancelTask(bot);
     bot.repairActive = false;
-    if (hunted && now >= w.repathAtSec) {
-      w.repathAtSec = now + 1.2;
-      w.fleeRoute = findRoute(room.arena, walls, { x: bot.x, y: bot.y }, pickFleeSpot(room, bot));
-    }
-    while (w.fleeRoute.length > 0 && Math.hypot(w.fleeRoute[0].x - bot.x, w.fleeRoute[0].y - bot.y) < 16) {
-      w.fleeRoute.shift();
-    }
-    const next = w.fleeRoute[0];
-    if (next) {
-      const d = Math.hypot(next.x - bot.x, next.y - bot.y) || 1;
-      bot.moveX = (next.x - bot.x) / d;
-      bot.moveY = (next.y - bot.y) / d;
-      bot.aimAngle = Math.atan2(bot.moveY, bot.moveX);
+    const ahead = partner && w.leadId === partner.id ? partner : null;
+    if (hunted && now >= w.repathAtSec) startFleeing(room, ahead ?? bot, ahead ? bot : partner, walls, w);
+    const lead = partner && w.leadId === partner.id ? partner : bot;
+    while (w.fleeRoute.length > 0 && gap(w.fleeRoute[0], lead) < 16) w.fleeRoute.shift();
+    if (w.fleeRoute.length > 0) {
       brain.route = [];
+      if (lead !== bot) fleeBehind(room, bot, lead, walls, w);
+      else steer(bot, w.fleeRoute[0], partner && gap(bot, partner) > CHAIN_SLACK ? 0.6 : 1);
       return true;
     }
   }
@@ -109,8 +171,9 @@ export function reactToManager(
   bot.sneaking = true;
   // Working at a console is already quiet and still.
   if (bot.activeTask || bot.repairActive) return false;
-  if (seen && dist <= HIDE_RANGE && w.hidingSec < MAX_HIDE_SEC) {
-    w.hidingSec += dtSec;
+  if (nearby && gap(m, bot) <= HIDE_RANGE + (partner ? NIGHT_CONSTANTS.CUFF_LENGTH : 0) && w.hidingSec < MAX_HIDE_SEC) {
+    if (w.hidTickAtSec !== now) w.hidingSec += dtSec;
+    w.hidTickAtSec = now;
     bot.moveX = 0;
     bot.moveY = 0;
     return true;

@@ -997,9 +997,11 @@ export class RoomManager {
       botDifficulty: oneOf(patch.botDifficulty, ['trainee', 'regular', 'veteran'], s.botDifficulty),
       ghostHaunts: boolOr(patch.ghostHaunts, s.ghostHaunts),
       nightManager: boolOr(patch.nightManager, s.nightManager),
+      managerAggression: oneOf(patch.managerAggression, ['calm', 'normal', 'relentless'], s.managerAggression),
       rearrange: boolOr(patch.rearrange, s.rearrange),
       evidence: boolOr(patch.evidence, s.evidence),
       altPunishments: boolOr(patch.altPunishments, s.altPunishments),
+      secretGoals: boolOr(patch.secretGoals, s.secretGoals),
       isPublic: boolOr(patch.isPublic, s.isPublic)
     };
 
@@ -2490,7 +2492,7 @@ export class RoomManager {
         }
       }
 
-      if (room.phase === 'playing') afterMovement(room);
+      if (room.phase === 'playing') afterMovement(room, dtSec);
 
       // 5. Auto-cancel tasks, flush outbox / meeting transition, evaluate wins
       if (room.phase === 'playing') {

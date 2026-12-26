@@ -55,6 +55,7 @@ import { SabotageBanner } from '../components/SabotageBanner';
 import { SabotageMenu } from '../components/SabotageMenu';
 import { SandboxPanel } from '../components/SandboxPanel';
 import { StealthControls } from '../components/StealthControls';
+import { SecretGoalToast, useGoalToast } from '../components/SecretGoal';
 import { TaskListPanel } from '../components/TaskListPanel';
 import { TaskCompletedToast, type TaskToastData } from '../components/tasks/TaskCompletedToast';
 import { TaskModal } from '../components/tasks/TaskModal';
@@ -223,6 +224,7 @@ export function GameCanvas({
   const [interactionUi, setInteractionUi] = useState<InteractionTarget | null>(null);
   const [taskToast, setTaskToast] = useState<TaskToastData | null>(null);
   const taskToastTimerRef = useRef<number | null>(null);
+  const goalToast = useGoalToast(phase, privateState, rolePacket);
   const localTaskDismissedRef = useRef(false);
   const { bindings } = useSettings();
 
@@ -1426,7 +1428,9 @@ export function GameCanvas({
             />
           </div>
 
-          <IntelFeed intel={privateState?.intel ?? []} />
+          {(localAlive || !touchControlsEnabled) && (
+            <IntelFeed intel={privateState?.intel ?? []} touch={touchControlsEnabled} />
+          )}
 
           {!localAlive && (
             <SpectateBar
@@ -1499,6 +1503,7 @@ export function GameCanvas({
           />
 
           <TaskCompletedToast toast={taskToast} />
+          <SecretGoalToast toast={goalToast} />
 
           {/* Iconic Among Us–style Room-Entry Location Banner */}
           {roomBanner && !activeTaskNodeId && !cctvState.active && (

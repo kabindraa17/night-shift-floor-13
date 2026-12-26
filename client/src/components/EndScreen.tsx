@@ -2,7 +2,7 @@ import { ROLE_SPECS, type Faction, type MatchOutcome } from '@ns13/shared';
 import { ArrowLeft, Clock, ClipboardCheck, LogOut, Skull, Trophy, Users } from 'lucide-react';
 import { useState } from 'react';
 import { BotAvatar } from './BotAvatar';
-import { AwardList, MatchTimeline, PlayerStatTable, formatDuration } from './MatchRecap';
+import { AwardList, MatchTimeline, PlayerStatTable, SecretGoalList, formatDuration } from './MatchRecap';
 
 interface EndScreenProps {
   outcome: MatchOutcome | null;
@@ -193,6 +193,7 @@ export function EndScreen({
                 })}
               </div>
               <AwardList outcome={outcome} />
+              <SecretGoalList outcome={outcome} />
             </>
           )}
         </div>

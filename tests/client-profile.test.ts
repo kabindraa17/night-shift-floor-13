@@ -22,6 +22,7 @@ function match(opts: {
     timeline: thirteenth
       ? [{ atSec: 1, clockLabel: null, kind: 'thirteenth_hour', actorId: null, targetId: null, roomName: null, text: '' }]
       : [],
+    goals: [],
     playerStats: [
       {
         playerId: ME,
@@ -118,6 +119,29 @@ describe('achievements', () => {
     expect(play(emptyProfile(), match({ thirteenth: true }), '1').ids).toContain('thirteenth_hour');
     expect(play(emptyProfile(), match({ thirteenth: true, alive: false }), '1').ids).not.toContain('thirteenth_hour');
     expect(play(emptyProfile(), match({ role: 'mimic', won: true, alive: false }), '1').ids).not.toContain('never_caught');
+  });
+});
+
+describe('secret goal achievement', () => {
+  const withGoal = (playerId: string, done: boolean): MatchOutcome => ({
+    ...match({}),
+    goals: [{ playerId, text: 'Visit the archive.', done }]
+  });
+
+  it('unlocks only for your own finished goal', () => {
+    expect(play(emptyProfile(), withGoal(ME, true), '1').ids).toContain('side_hustle');
+    expect(play(emptyProfile(), withGoal(ME, false), '1').ids).not.toContain('side_hustle');
+    expect(play(emptyProfile(), withGoal('other', true), '1').ids).not.toContain('side_hustle');
+  });
+
+  it('accepts an outcome without goals', () => {
+    const { goals: _goals, ...old } = match({});
+    expect(play(emptyProfile(), old as MatchOutcome, '1').ids).toEqual(['first_shift']);
+  });
+
+  it('can still be earned on a profile saved before goals existed', () => {
+    const old = sanitizeProfile({ matches: 5, achievements: { first_shift: 1 } });
+    expect(play(old, withGoal(ME, true), '1').ids).toEqual(['side_hustle']);
   });
 });
 

@@ -1,4 +1,5 @@
 import type { EmoteId } from './social.js';
+import type { SecretGoalRecap } from './goals.js';
 import type { ShiftClockView } from './shiftClock.js';
 import type { FloorChangeView, NightPrivateState, NightSnapshot, PresentedEvidenceView, PunishmentKind } from './night.js';
 
@@ -304,6 +305,7 @@ export interface ShiftBotProfile {
 
 export type GameModeOption = 'vanilla' | 'power' | 'sandbox';
 export type VisionStyleOption = 'hybrid_flashlight' | 'classic_360';
+export type ManagerAggression = 'calm' | 'normal' | 'relentless';
 export type BotDifficulty = 'trainee' | 'regular' | 'veteran';
 export type SpawnModeOption = 'classic_hub' | 'scattered' | 'hybrid';
 
@@ -352,12 +354,15 @@ export interface HostSettings {
   ghostHaunts: boolean;
   /** The Night Manager roams the floor and hunts by noise and light. */
   nightManager: boolean;
+  managerAggression: ManagerAggression;
   /** Doorways change after each meeting. */
   rearrange: boolean;
   /** Players collect, present, forge and destroy evidence. */
   evidence: boolean;
   /** Votes may suspend or handcuff instead of ejecting. */
   altPunishments: boolean;
+  /** Everyone gets a private side objective. */
+  secretGoals: boolean;
   /** Lists the room in the public room browser. */
   isPublic: boolean;
 }
@@ -380,9 +385,11 @@ export const DEFAULT_HOST_SETTINGS: HostSettings = {
   botDifficulty: 'regular',
   ghostHaunts: true,
   nightManager: true,
+  managerAggression: 'normal',
   rearrange: true,
   evidence: true,
   altPunishments: true,
+  secretGoals: true,
   isPublic: false
 };
 
@@ -644,6 +651,7 @@ export interface MatchOutcome {
   timeline: MatchTimelineEntry[];
   playerStats: MatchPlayerStats[];
   awards: MatchAward[];
+  goals: SecretGoalRecap[];
 }
 
 export type MeetingKind = 'report' | 'emergency';

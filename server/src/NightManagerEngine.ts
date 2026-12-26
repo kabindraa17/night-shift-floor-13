@@ -8,6 +8,7 @@ import {
   type ActionAck,
   type ArenaBlueprint,
   type FxKind,
+  type ManagerAggression,
   type ManagerMode,
   type NightManagerView,
   type Vec2,
@@ -23,17 +24,65 @@ import { findRoomIdAt } from './SpawnResolver.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 import { couldSee } from './Visibility.js';
 
+interface ManagerProfile {
+  START_DELAY_SEC: number;
+  POST_MEETING_DELAY_SEC: number;
+  KILL_RETREAT_SEC: number;
+  /** Play time after a kill before it comes back uncalled. Carries over meetings. */
+  KILL_COOLDOWN_SEC: number;
+  /** One more is allowed during The 13th Hour. */
+  MAX_KILLS_PER_ROUND: number;
+  HUNT_SPEED: number;
+  /** Scales how far off it notices footsteps, failed tasks and lights. Lures are always heard. */
+  SENSES: number;
+  LOSE_INTEREST_SEC: number;
+  /** Nobody is caught sooner than this after being alerted. */
+  WARNING_SEC: number;
+}
+
+export const MANAGER_PROFILES: Readonly<Record<ManagerAggression, Readonly<ManagerProfile>>> = {
+  calm: {
+    START_DELAY_SEC: 35,
+    POST_MEETING_DELAY_SEC: 30,
+    KILL_RETREAT_SEC: 30,
+    KILL_COOLDOWN_SEC: 150,
+    MAX_KILLS_PER_ROUND: 1,
+    HUNT_SPEED: 248,
+    SENSES: 0.75,
+    LOSE_INTEREST_SEC: 3,
+    WARNING_SEC: 2
+  },
+  normal: {
+    START_DELAY_SEC: 25,
+    POST_MEETING_DELAY_SEC: 25,
+    KILL_RETREAT_SEC: 25,
+    KILL_COOLDOWN_SEC: 80,
+    MAX_KILLS_PER_ROUND: 1,
+    HUNT_SPEED: 252,
+    SENSES: 0.95,
+    LOSE_INTEREST_SEC: 3.5,
+    WARNING_SEC: 1.5
+  },
+  relentless: {
+    START_DELAY_SEC: 15,
+    POST_MEETING_DELAY_SEC: 15,
+    KILL_RETREAT_SEC: 20,
+    KILL_COOLDOWN_SEC: 40,
+    MAX_KILLS_PER_ROUND: 2,
+    HUNT_SPEED: 270,
+    SENSES: 1.15,
+    LOSE_INTEREST_SEC: 6,
+    WARNING_SEC: 1
+  }
+};
+
+/** The rules on Normal. The other levels replace the profile part, see `managerRules`. */
 export const MANAGER_RULES = {
-  START_DELAY_SEC: 20,
-  POST_MEETING_DELAY_SEC: 20,
-  KILL_RETREAT_SEC: 25,
+  ...MANAGER_PROFILES.normal,
   /** After a badge shield throws it back. */
   SHIELD_RETREAT_SEC: 15,
-  /** One more is allowed during The 13th Hour. */
-  MAX_KILLS_PER_ROUND: 1,
   ROAM_SPEED: 150,
   INVESTIGATE_SPEED: 200,
-  HUNT_SPEED: 265,
   CATCH_RADIUS: PLAYER_RADIUS * 2,
   /** Someone still and unlit is only found if it stays on top of them, so it can brush past. */
   HIDDEN_TOUCH_SEC: 0.8,
@@ -44,14 +93,27 @@ export const MANAGER_RULES = {
   LIGHT_RANGE: 340,
   /** Footsteps behind a wall are quieter. */
   WALL_MUFFLE: 0.6,
-  LOSE_INTEREST_SEC: 4,
   /** With nothing left to hear it stops this far short, so freezing in the dark works. */
   LISTEN_DISTANCE: 75,
   FAIL_COOLDOWN_SEC: 2,
   FIRST_LURE_SEC: 20,
   LURE_HEARD_RADIUS: 800,
+  /** A lure that rings while it is away can still call it back for this long. */
+  LURE_CALL_SEC: 15,
   DREAD_RADIUS: 620
 } as const;
+
+export type ManagerRules = Omit<typeof MANAGER_RULES, keyof ManagerProfile> & Readonly<ManagerProfile>;
+
+const RULES_BY_LEVEL: Readonly<Record<ManagerAggression, ManagerRules>> = {
+  calm: { ...MANAGER_RULES, ...MANAGER_PROFILES.calm },
+  normal: MANAGER_RULES,
+  relentless: { ...MANAGER_RULES, ...MANAGER_PROFILES.relentless }
+};
+
+export function managerRules(room: ManagedRoom): ManagerRules {
+  return RULES_BY_LEVEL[room.settings.managerAggression];
+}
 
 /** The most a player may move and still be silent. A half-pushed touch stick counts as sneaking. */
 const SILENT_SPEED = PLAYER_SPEED * NIGHT_CONSTANTS.SNEAK_SPEED_FACTOR + 1;
@@ -59,6 +121,8 @@ const SCORE_FADE_PER_SEC = 150;
 const PREY_BONUS = 50;
 const MAX_ERRAND_SEC = 12;
 const ALERT_COOLDOWN_SEC = 6;
+/** Prey that got away for this long is warned again before it can be caught. */
+const WARNING_MEMORY_SEC = 3;
 const MIN_SPAWN_DISTANCE = 200;
 
 interface Noise extends Vec2 {
@@ -71,13 +135,20 @@ interface Target extends Vec2 {
   preyId: string | null;
 }
 
-/** How a bot that has noticed the manager is dealing with it. */
+/** How a bot that has noticed the manager is dealing with it. Two cuffed bots share one of these. */
 export interface BotWariness {
   untilSec: number;
+  seenAtSec: number;
+  huntedAtSec: number;
   hidingSec: number;
+  hidTickAtSec: number;
   fleeRoute: Vec2[];
+  /** Whichever of a cuffed pair is running in front. */
+  leadId: string;
   repathAtSec: number;
   nextNoticeSec: number;
+  checkAtSec: number;
+  checkFrom: Vec2;
 }
 
 export interface ManagerState {
@@ -89,6 +160,10 @@ export interface ManagerState {
   mode: ManagerMode;
   dormantSec: number;
   killsThisRound: number;
+  /** Left of the cooldown after its last kill. */
+  cooldownSec: number;
+  /** Everyone alerted to it lately, and when it last was after them. */
+  warned: Map<string, { atSec: number; lastSec: number }>;
   target: Target | null;
   touching: { id: string; sec: number } | null;
   /** Time since the target was last heard or seen. */
@@ -106,6 +181,10 @@ export interface ManagerState {
   alertReadyAtSec: number;
   noises: Noise[];
   lures: Array<Vec2 & { ringAtSec: number }>;
+  /** A lure that rang while it was away. */
+  call: (Vec2 & { untilSec: number }) | null;
+  /** Here only because of a lure, so it leaves once that is dealt with. */
+  calledOut: boolean;
   lureReadyAtSec: Map<string, number>;
   failReadyAtSec: Map<string, number>;
   /** The floor it was placed on. A different one means its position is meaningless. */
@@ -114,15 +193,17 @@ export interface ManagerState {
   botSightings: Map<string, { atSec: number; roomName: string | null }>;
 }
 
-export function createManagerState(): ManagerState {
+export function createManagerState(rules: ManagerRules = MANAGER_RULES): ManagerState {
   return {
     active: false,
     x: 0,
     y: 0,
     angle: 0,
     mode: 'dormant',
-    dormantSec: MANAGER_RULES.START_DELAY_SEC,
+    dormantSec: rules.START_DELAY_SEC,
     killsThisRound: 0,
+    cooldownSec: 0,
+    warned: new Map(),
     target: null,
     touching: null,
     quietSec: 0,
@@ -138,6 +219,8 @@ export function createManagerState(): ManagerState {
     alertReadyAtSec: 0,
     noises: [],
     lures: [],
+    call: null,
+    calledOut: false,
     lureReadyAtSec: new Map(),
     failReadyAtSec: new Map(),
     arena: null,
@@ -147,7 +230,7 @@ export function createManagerState(): ManagerState {
 }
 
 export function startManager(room: ManagedRoom): void {
-  room.night.manager = createManagerState();
+  room.night.manager = createManagerState(managerRules(room));
 }
 
 const distance = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
@@ -165,18 +248,21 @@ function retreat(m: ManagerState, sec: number): void {
   m.roamTo = null;
   m.route = [];
   m.noises = [];
+  m.warned.clear();
+  m.call = null;
+  m.calledOut = false;
 }
 
 export function onMeetingStart(room: ManagedRoom): void {
   const m = room.night.manager;
-  retreat(m, MANAGER_RULES.POST_MEETING_DELAY_SEC);
+  retreat(m, managerRules(room).POST_MEETING_DELAY_SEC);
   m.lures = [];
 }
 
 /** Players get their new spawn points after this, so it only picks its own spot once the delay is over. */
 export function onMeetingEnd(room: ManagedRoom): void {
   const m = room.night.manager;
-  retreat(m, MANAGER_RULES.POST_MEETING_DELAY_SEC);
+  retreat(m, managerRules(room).POST_MEETING_DELAY_SEC);
   m.killsThisRound = 0;
 }
 
@@ -237,14 +323,15 @@ interface Sensed extends Target {
 
 /** The most noticeable thing right now, or null when the floor is quiet and dark. */
 function sense(room: ManagedRoom, m: ManagerState, walls: readonly WallSegment[]): Sensed | null {
-  const reach = isThirteenthHour(room) ? 1.35 : 1;
+  const late = isThirteenthHour(room) ? 1.35 : 1;
+  const reach = late * managerRules(room).SENSES;
   let best: Sensed | null = null;
   const consider = (s: Sensed) => {
     if (s.score > 0 && (!best || s.score > best.score)) best = s;
   };
 
   for (const n of m.noises) {
-    consider({ x: n.x, y: n.y, score: n.radius * reach - distance(m, n), preyId: null, inSight: false });
+    consider({ x: n.x, y: n.y, score: n.radius * late - distance(m, n), preyId: null, inSight: false });
   }
   for (const p of room.players.values()) {
     if (!isExposed(room, p)) continue;
@@ -270,6 +357,28 @@ function pushManagerFx(room: ManagedRoom, p: ServerPlayer, kind: FxKind): void {
   room.outbox.fx.push({ playerIds: [p.id], fx: { kind, x: Math.round(at.x), y: Math.round(at.y) } });
 }
 
+/** The first moment someone is hunted or touched. They get `WARNING_SEC` to react from here. */
+function warn(room: ManagedRoom, m: ManagerState, prey: ServerPlayer, walls: readonly WallSegment[]): void {
+  const now = room.elapsedSec;
+  const known = m.warned.get(prey.id);
+  if (known && now - known.lastSec <= WARNING_MEMORY_SEC) {
+    known.lastSec = now;
+    return;
+  }
+  m.warned.set(prey.id, { atSec: now, lastSec: now });
+  pushManagerFx(room, prey, 'manager_alert');
+  if (now < m.alertReadyAtSec) return;
+  m.alertReadyAtSec = now + ALERT_COOLDOWN_SEC;
+  for (const p of room.players.values()) {
+    if (p.id !== prey.id && couldSee(room, p, m, walls)) pushManagerFx(room, p, 'manager_alert');
+  }
+}
+
+function hadWarning(room: ManagedRoom, m: ManagerState, playerId: string): boolean {
+  const w = m.warned.get(playerId);
+  return w !== undefined && room.elapsedSec - w.atSec >= managerRules(room).WARNING_SEC - 1e-6;
+}
+
 function updateTarget(room: ManagedRoom, m: ManagerState, dtSec: number, walls: readonly WallSegment[]): void {
   const sensed = sense(room, m, walls);
   m.noises = [];
@@ -282,12 +391,8 @@ function updateTarget(room: ManagedRoom, m: ManagerState, dtSec: number, walls: 
     if (!samePrey) m.errandSec = 0;
     m.target = { x: sensed.x, y: sensed.y, score: sensed.score, preyId: sensed.preyId };
     m.quietSec = 0;
-    if (hunting && m.mode !== 'hunt' && room.elapsedSec >= m.alertReadyAtSec) {
-      m.alertReadyAtSec = room.elapsedSec + ALERT_COOLDOWN_SEC;
-      for (const p of room.players.values()) {
-        if (p.id === sensed.preyId || couldSee(room, p, m, walls)) pushManagerFx(room, p, 'manager_alert');
-      }
-    }
+    const prey = hunting && sensed.preyId ? room.players.get(sensed.preyId) : undefined;
+    if (prey) warn(room, m, prey, walls);
     m.mode = hunting ? 'hunt' : 'investigate';
   } else if (old) {
     m.quietSec += dtSec;
@@ -297,7 +402,7 @@ function updateTarget(room: ManagedRoom, m: ManagerState, dtSec: number, walls: 
   if (!m.target) return;
 
   m.errandSec += dtSec;
-  const patience = MANAGER_RULES.LOSE_INTEREST_SEC * (isThirteenthHour(room) ? 1.75 : 1);
+  const patience = managerRules(room).LOSE_INTEREST_SEC * (isThirteenthHour(room) ? 1.75 : 1);
   // It still walks over to a noise it heard once, and only starts losing interest when it gets there.
   const waiting = m.target.preyId !== null || distance(m, m.target) <= MANAGER_RULES.LISTEN_DISTANCE + 5;
   if (!waiting && m.errandSec < MAX_ERRAND_SEC) m.quietSec = Math.min(m.quietSec, 1);
@@ -318,9 +423,11 @@ function pickRoamSpot(room: ManagedRoom, m: ManagerState): Vec2 {
 }
 
 function speedOf(room: ManagedRoom, m: ManagerState): number {
+  // It closes in slowly at first, so the warning is also a head start.
+  if (m.mode === 'hunt' && m.target?.preyId && !hadWarning(room, m, m.target.preyId)) return MANAGER_RULES.ROAM_SPEED;
   const base =
     m.mode === 'hunt'
-      ? MANAGER_RULES.HUNT_SPEED
+      ? managerRules(room).HUNT_SPEED
       : m.mode === 'investigate'
         ? MANAGER_RULES.INVESTIGATE_SPEED
         : MANAGER_RULES.ROAM_SPEED;
@@ -427,8 +534,10 @@ function strike(room: ManagedRoom, m: ManagerState, target: ServerPlayer): void 
     }
   });
   downPlayer(room, target, NIGHT_CONSTANTS.MANAGER_KILLER_ID);
+  const rules = managerRules(room);
   m.killsThisRound += 1;
-  retreat(m, retreatSec(room, MANAGER_RULES.KILL_RETREAT_SEC));
+  m.cooldownSec = rules.KILL_COOLDOWN_SEC;
+  retreat(m, retreatSec(room, rules.KILL_RETREAT_SEC));
 }
 
 function ringLures(room: ManagedRoom, m: ManagerState): void {
@@ -436,7 +545,8 @@ function ringLures(room: ManagedRoom, m: ManagerState): void {
   if (due.length === 0) return;
   m.lures = m.lures.filter(l => room.elapsedSec < l.ringAtSec);
   for (const l of due) {
-    m.noises.push({ x: l.x, y: l.y, radius: MANAGER_RULES.LURE_NOISE });
+    if (m.active) m.noises.push({ x: l.x, y: l.y, radius: MANAGER_RULES.LURE_NOISE });
+    else m.call = { x: l.x, y: l.y, untilSec: room.elapsedSec + MANAGER_RULES.LURE_CALL_SEC };
     const playerIds = [...room.players.values()]
       .filter(p => distance(p, l) <= MANAGER_RULES.LURE_HEARD_RADIUS)
       .map(p => p.id);
@@ -456,6 +566,8 @@ function catchAnyoneTouched(
     if (!isExposed(room, p) || distance(m, p) > MANAGER_RULES.CATCH_RADIUS) continue;
     if (!hasLineOfSight(m.x, m.y, p.x, p.y, walls)) continue;
     if (Math.hypot(p.vx, p.vy) >= 1 || isLit(room, p)) {
+      warn(room, m, p, walls);
+      if (!hadWarning(room, m, p.id)) continue;
       strike(room, m, p);
       return;
     }
@@ -467,25 +579,57 @@ function catchAnyoneTouched(
   }
   const sec = (m.touching?.id === hidden.id ? m.touching.sec : 0) + dtSec;
   m.touching = { id: hidden.id, sec };
-  if (sec >= MANAGER_RULES.HIDDEN_TOUCH_SEC) strike(room, m, hidden);
+  if (sec < MANAGER_RULES.HIDDEN_TOUCH_SEC) return;
+  // Found. It stays right there, so sneaking off is the way out.
+  warn(room, m, hidden, walls);
+  if (hadWarning(room, m, hidden.id)) strike(room, m, hidden);
+  else if (m.mode !== 'hunt') {
+    m.target = { x: hidden.x, y: hidden.y, score: MANAGER_RULES.CATCH_RADIUS, preyId: hidden.id };
+    m.mode = 'hunt';
+    m.quietSec = 0;
+    m.errandSec = 0;
+  }
 }
 
 export function tickManager(room: ManagedRoom, dtSec: number): void {
   const m = room.night.manager;
   ringLures(room, m);
-  if (m.active && m.arena !== room.arena) retreat(m, MANAGER_RULES.POST_MEETING_DELAY_SEC);
+  if (m.active && m.arena !== room.arena) retreat(m, managerRules(room).POST_MEETING_DELAY_SEC);
+
+  const rules = managerRules(room);
+  const late = isThirteenthHour(room);
+  m.cooldownSec = Math.max(0, m.cooldownSec - dtSec * (late ? 2 : 1));
+  const resting = m.cooldownSec > 0 || m.killsThisRound >= rules.MAX_KILLS_PER_ROUND + (late ? 1 : 0);
 
   if (!m.active) {
-    m.noises = [];
-    const late = isThirteenthHour(room);
     m.dormantSec = Math.max(0, m.dormantSec - dtSec * (late ? 2 : 1));
-    if (m.dormantSec > 0 || m.killsThisRound >= MANAGER_RULES.MAX_KILLS_PER_ROUND + (late ? 1 : 0)) return;
-    if (!appear(room, m)) m.dormantSec = 2;
+    if (m.call && room.elapsedSec > m.call.untilSec) m.call = null;
+    const call = m.call;
+    if (m.dormantSec > 0 || (resting && !call)) return;
+    if (!appear(room, m)) {
+      m.dormantSec = 2;
+      return;
+    }
+    m.call = null;
+    m.calledOut = resting;
+    if (call) {
+      m.target = { x: call.x, y: call.y, score: MANAGER_RULES.LURE_NOISE, preyId: null };
+      m.mode = 'investigate';
+      m.quietSec = 0;
+      m.errandSec = 0;
+    }
     return;
   }
 
   const walls = wallsOf(room);
   updateTarget(room, m, dtSec, walls);
+  if (m.calledOut && !m.target) {
+    if (resting) {
+      retreat(m, 0);
+      return;
+    }
+    m.calledOut = false;
+  }
   move(room, m, dtSec, walls);
   catchAnyoneTouched(room, m, dtSec, walls);
 }
@@ -513,7 +657,7 @@ export function taskFailed(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   const m = room.night.manager;
   if (room.elapsedSec < (m.failReadyAtSec.get(actor.id) ?? 0)) return { ok: false };
   m.failReadyAtSec.set(actor.id, room.elapsedSec + MANAGER_RULES.FAIL_COOLDOWN_SEC);
-  m.noises.push({ x: actor.x, y: actor.y, radius: MANAGER_RULES.FAIL_NOISE });
+  m.noises.push({ x: actor.x, y: actor.y, radius: MANAGER_RULES.FAIL_NOISE * managerRules(room).SENSES });
   return { ok: true };
 }
 

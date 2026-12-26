@@ -1,3 +1,4 @@
+import type { SecretGoalView } from './goals.js';
 import type { ShiftBotId, Vec2 } from './types.js';
 
 /** Contracts for the night features: Night Manager, rearranging floor, evidence, punishments, ghosts. */
@@ -124,6 +125,8 @@ export interface NightPrivateState {
   destroyLeft: number;
   suspended: boolean;
   cuffedToName: string | null;
+  /** This player's own secret goal, or null when goals are off. */
+  goal: SecretGoalView | null;
   /** Null while alive. */
   ghostEnergy: number | null;
   /** Seconds until this ghost may haunt in any way again. Zero while alive. */
