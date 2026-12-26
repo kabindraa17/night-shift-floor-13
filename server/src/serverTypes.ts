@@ -5,11 +5,14 @@ import type {
   CctvSource,
   ChatMessage,
   DownedBody,
+  EmoteId,
   Faction,
   FxEvent,
   HostSettings,
   IntelEntry,
   MatchOutcome,
+  MatchPlayerStats,
+  MatchTimelineEntry,
   MeetingKind,
   MeetingResult,
   MeetingStage,
@@ -83,6 +86,8 @@ export interface BotBrain {
   visitedRooms: BotRoomVisit[];
   sightings: BotSighting[];
   vouchedClearIds: string[];
+  /** Seconds spent walking toward the current goal. */
+  travelSec: number;
   lastEventId: number;
   shaftPlan: number;
   scapegoatBeeped: boolean;
@@ -104,6 +109,12 @@ export interface ServerPlayer {
   connected: boolean;
   alive: boolean;
   publiclyDead: boolean;
+  /** Random per-browser id, used only to keep removed players out. */
+  clientId: string | null;
+  /** Ids in this player's latest snapshot, mapped to the real player ids. */
+  seenIds: Map<string, string>;
+  /** Real id of whoever last appeared to this player under each public id. */
+  idHolders: Map<string, string>;
   role: RoleId;
   faction: Faction;
   x: number;
@@ -145,11 +156,15 @@ export interface ServerPlayer {
   lastFootprintY: number;
   spawnProtectionSec: number;
   batteryPct: number;
+  emote: EmoteId | null;
+  emoteUntilSec: number;
+  lastEmoteAtSec: number;
+  hauntCooldownSec: number;
   preMeetingPos: { x: number; y: number; roomId: string | null } | null;
   brain: BotBrain | null;
 }
 
-export interface ServerBody extends DownedBody {
+export interface ServerBody extends Omit<DownedBody, 'fresh'> {
   atSec: number;
   killerId: string;
 }
@@ -237,6 +252,12 @@ export interface RoomStats {
   ejectedNames: string[];
 }
 
+/** Secret until the match is over. */
+export interface MatchLog {
+  timeline: MatchTimelineEntry[];
+  stats: Map<string, MatchPlayerStats>;
+}
+
 export interface RoomOutbox {
   notices: Array<{ kind: 'info' | 'warn' | 'error'; message: string }>;
   fx: Array<{ playerIds: string[] | 'all'; fx: FxEvent }>;
@@ -248,6 +269,8 @@ export interface ManagedRoom {
   phase: RoomPhase;
   hostId: string;
   settings: HostSettings;
+  /** Browsers the host has removed from this room. */
+  removedClientIds: Set<string>;
   arena: ArenaBlueprint;
   powerOutage: boolean;
   tick: number;
@@ -271,6 +294,7 @@ export interface ManagedRoom {
   meeting: ServerMeeting | null;
   emergencyCooldownSec: number;
   stats: RoomStats;
+  log: MatchLog;
   leakTagTarget: number;
   lastEjectedPlayerId: string | null;
   sandboxBotsFrozen: boolean;
@@ -289,6 +313,8 @@ export interface RoomBroadcaster {
   emitFx: (socketId: string, fx: FxEvent) => void;
   emitMeetingState: (socketId: string, view: MeetingView | null) => void;
   emitChat: (socketId: string, msg: ChatMessage) => void;
+  /** Tells a removed player why, then takes their socket out of the room. */
+  kickSocket: (roomCode: string, socketId: string, message: string) => void;
 }
 
 export interface RoomDebugPlayer {
@@ -321,6 +347,6 @@ export interface RoomDebugState {
   meetingStage: MeetingStage | null;
   meetingId: number | null;
   stats: RoomStats;
-  bodies: DownedBody[];
+  bodies: Array<Omit<DownedBody, 'fresh'>>;
   players: RoomDebugPlayer[];
 }

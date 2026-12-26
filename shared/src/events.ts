@@ -15,6 +15,7 @@ import type {
   SandboxCommand,
   ShiftBotId
 } from './types.js';
+import type { EmoteId, PublicRoomInfo } from './social.js';
 
 export interface ActionAck {
   ok: boolean;
@@ -27,7 +28,8 @@ export interface JoinAck extends ActionAck {
 
 export interface ClientToServerEvents {
   'room:create': (payload: { playerName: string; botId?: ShiftBotId }, ack: (res: JoinAck) => void) => void;
-  'room:join': (payload: { roomCode: string; playerName: string; botId?: ShiftBotId }, ack: (res: JoinAck) => void) => void;
+  /** `clientId` is a random per-browser id. It lets a host's removal stick and is never sent to other players. */
+  'room:join': (payload: { roomCode: string; playerName: string; botId?: ShiftBotId; clientId?: string }, ack: (res: JoinAck) => void) => void;
   'room:reconnect': (payload: { roomCode: string; reconnectToken: string }, ack: (res: JoinAck) => void) => void;
   'room:leave': (ack?: (res: ActionAck) => void) => void;
   'lobby:selectBot': (payload: { botId: ShiftBotId }, ack?: (res: ActionAck) => void) => void;
@@ -35,6 +37,11 @@ export interface ClientToServerEvents {
   'lobby:updateSettings': (payload: Partial<HostSettings>, ack?: (res: ActionAck) => void) => void;
   'lobby:addBot': (ack?: (res: ActionAck) => void) => void;
   'lobby:removeBot': (ack?: (res: ActionAck) => void) => void;
+  'lobby:kick': (payload: { playerId: string }, ack?: (res: ActionAck) => void) => void;
+  'lobby:transferHost': (payload: { playerId: string }, ack?: (res: ActionAck) => void) => void;
+  'rooms:listPublic': (ack: (rooms: PublicRoomInfo[]) => void) => void;
+  'player:emote': (payload: { emote: EmoteId }, ack?: (res: ActionAck) => void) => void;
+  'ghost:haunt': (ack?: (res: ActionAck) => void) => void;
   'lobby:startMatch': (ack?: (res: ActionAck) => void) => void;
   'lobby:returnToLobby': (ack?: (res: ActionAck) => void) => void;
   'player:input': (packet: PlayerInputPacket) => void;
@@ -67,5 +74,7 @@ export interface ServerToClientEvents {
   'cctv:privateState': (state: CctvPrivateState) => void;
   'meeting:state': (view: MeetingView | null) => void;
   'chat:message': (msg: ChatMessage) => void;
+  /** Sent to a player the host removed, just before their seat is dropped. */
+  'room:kicked': (payload: { message: string }) => void;
   'room:notice': (payload: { kind: 'info' | 'warn' | 'error'; message: string }) => void;
 }

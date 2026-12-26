@@ -1,5 +1,7 @@
 import type { ArenaBlueprint, SabotageState } from '@ns13/shared';
 import { AlertTriangle, Lock, ZapOff } from 'lucide-react';
+import { keyLabel } from '../settings/bindings';
+import { useSettings } from '../settings/settings';
 
 interface SabotageBannerProps {
   arena: ArenaBlueprint;
@@ -7,6 +9,7 @@ interface SabotageBannerProps {
 }
 
 export function SabotageBanner({ arena, sabotage }: SabotageBannerProps) {
+  const { bindings } = useSettings();
   if (!sabotage.kind) return null;
 
   const remaining = Math.ceil(sabotage.remainingSec);
@@ -46,7 +49,7 @@ export function SabotageBanner({ arena, sabotage }: SabotageBannerProps) {
           POWER OUTAGE · {remaining}s
         </div>
         <div className="mt-0.5 font-mono text-[10px] text-amber-300/85">
-          Hold [E] at Power Breakers to restore lights
+          Hold [{keyLabel(bindings.interact)}] at Power Breakers to restore lights
         </div>
         {sabotage.repairProgress > 0 && (
           <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-amber-950">

@@ -8,6 +8,7 @@ import {
   type PlayerPrivateState,
   type SabotageState
 } from '@ns13/shared';
+import { keyFor } from '../settings/settings';
 import type { RenderedPlayer } from './Interpolator';
 
 export type InteractionKind = 'cctv_close' | 'repair' | 'task' | 'emergency' | 'cctv_desk';
@@ -22,7 +23,7 @@ export interface InteractionTarget {
 }
 
 /**
- * Priority order for [E] interaction & canvas prompt pill:
+ * Priority order for the interact key & canvas prompt pill:
  * - Ghosts (!local.alive): ONLY next assigned Task step (<=70px)
  * - Living: Close CCTV > Repair active Sabotage (<=75px) > Next Task (<=70px)
  *           > Emergency Bell (<=90px, no active sabotage) > Security CCTV Desk (<=95px)
@@ -35,6 +36,7 @@ export function computeInteraction(
   cctvState: CctvPrivateState
 ): InteractionTarget | null {
   if (!local) return null;
+  const use = keyFor('interact');
 
   // Ghosts can ONLY finish remaining tasks
   if (!local.alive) {
@@ -50,7 +52,7 @@ export function computeInteraction(
             nodeId: node.id,
             x: node.x,
             y: node.y,
-            label: `[E] ${node.label.toUpperCase()}`,
+            label: `[${use}] ${node.label.toUpperCase()}`,
             dist: d
           };
         }
@@ -73,7 +75,7 @@ export function computeInteraction(
       kind: 'cctv_close',
       x: local.x,
       y: local.y,
-      label: '[E] CLOSE CCTV'
+      label: `[${use}] CLOSE CCTV`
     };
   }
 
@@ -93,7 +95,7 @@ export function computeInteraction(
           nodeId: node.id,
           x: node.x,
           y: node.y,
-          label: `HOLD [E] ${node.label.toUpperCase()}`
+          label: `HOLD [${use}] ${node.label.toUpperCase()}`
         };
       }
     }
@@ -112,7 +114,7 @@ export function computeInteraction(
           nodeId: node.id,
           x: node.x,
           y: node.y,
-          label: `[E] ${node.label.toUpperCase()}`,
+          label: `[${use}] ${node.label.toUpperCase()}`,
           dist: d
         };
       }
@@ -136,7 +138,7 @@ export function computeInteraction(
         kind: 'emergency',
         x: arena.bellPos.x,
         y: arena.bellPos.y,
-        label: '[E] EMERGENCY MEETING'
+        label: `[${use}] EMERGENCY MEETING`
       };
     }
   }
@@ -152,7 +154,7 @@ export function computeInteraction(
         y: arena.cctvDeskPos.y,
         label: cooling
           ? `CCTV COOLDOWN (${Math.ceil(cctvState.deskCooldownSec)}s)`
-          : '[E] SECURITY CCTV (10s)',
+          : `[${use}] SECURITY CCTV (10s)`,
         cooling
       };
     }

@@ -1,22 +1,11 @@
-import { castLightRay, type Vec2, type VisionStyleOption, type WallSegment } from '@ns13/shared';
+import { CONE_HALF_ARC, castLightRay, visionShape, type Vec2, type VisionParams, type WallSegment } from '@ns13/shared';
 
-export interface LightingParams {
+export interface LightingParams extends VisionParams {
   viewWidth: number;
   viewHeight: number;
   cameraX: number;
   cameraY: number;
   zoom?: number;
-  originX: number;
-  originY: number;
-  aimAngle: number;
-  walls: readonly WallSegment[];
-  visionStyle: VisionStyleOption;
-  powerOutage: boolean;
-  nightVision: boolean;
-  /** Shrinks normal vision for dark rooms and low battery (1 = full). */
-  visionScale?: number;
-  cctvRadius?: number;
-  blackoutStatic?: boolean;
 }
 
 /**
@@ -153,7 +142,6 @@ export class LightingEngine {
       visionStyle,
       powerOutage,
       nightVision,
-      visionScale = 1,
       cctvRadius,
       blackoutStatic
     } = params;
@@ -178,6 +166,7 @@ export class LightingEngine {
       return;
     }
 
+    const shape = visionShape(params);
     let coneFanForGlow: Vec2[] | null = null;
     let coneRadiusForGlow = 0;
 
@@ -185,27 +174,26 @@ export class LightingEngine {
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, cctvRadius);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, cctvRadius, false, 0.97);
     } else if (nightVision) {
-      const r = 340;
+      const r = shape.ring;
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.94);
     } else if (visionStyle === 'classic_360') {
-      const r = (powerOutage ? 120 : 320) * visionScale;
+      const r = shape.ring;
       const fan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 96, r);
       this.punchPolygon(mctx, oxScreen, oyScreen, fan, cameraX, cameraY, halfW, halfH, zoom, r, false, 0.98);
     } else {
       // Hybrid Flashlight (Default):
-      const ringRadius = powerOutage ? 75 : 130;
+      const ringRadius = shape.ring;
       const ringFan = this.buildRayFan(originX, originY, walls, 0, Math.PI * 2, 64, ringRadius);
       this.punchPolygon(mctx, oxScreen, oyScreen, ringFan, cameraX, cameraY, halfW, halfH, zoom, ringRadius, false, 0.93);
 
-      const coneRadius = (powerOutage ? 180 : 420) * visionScale;
-      const halfArc = (35 * Math.PI) / 180;
+      const coneRadius = shape.cone;
       const coneFan = this.buildRayFan(
         originX,
         originY,
         walls,
-        aimAngle - halfArc,
-        aimAngle + halfArc,
+        aimAngle - CONE_HALF_ARC,
+        aimAngle + CONE_HALF_ARC,
         56,
         coneRadius
       );

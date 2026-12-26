@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type {
+  ArenaTheme,
   MatchOutcome,
   MeetingView,
   PlayerPrivateState,
@@ -10,6 +11,7 @@ import type {
 import { sound } from './SoundEngine';
 
 interface UseGameAudioParams {
+  theme: ArenaTheme;
   phase: RoomPhase;
   powerOutage: boolean;
   sabotageKind: SabotageKind | null;
@@ -21,6 +23,7 @@ interface UseGameAudioParams {
 }
 
 export function useGameAudio({
+  theme,
   phase,
   powerOutage,
   sabotageKind,
@@ -38,17 +41,17 @@ export function useGameAudio({
   const prevRealStepsRef = useRef<number | null>(null);
   const lastVoteTickRef = useRef<number | null>(null);
 
-  // Ambient AC hum while playing
+  // Each map's own room tone while playing
   useEffect(() => {
     if (phase === 'playing') {
-      sound.startLoop('ac_hum');
+      sound.startLoop('ac_hum', theme);
     } else {
       sound.stopLoop('ac_hum');
     }
     return () => {
       sound.stopLoop('ac_hum');
     };
-  }, [phase]);
+  }, [phase, theme]);
 
   // Power outage drop / restore
   useEffect(() => {

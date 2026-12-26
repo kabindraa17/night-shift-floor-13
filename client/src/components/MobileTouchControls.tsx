@@ -104,7 +104,7 @@ export function MobileTouchControls({
       </div>
 
       {/* Right Aim Pad + Context [E] Use / Hold Button */}
-      <div className="absolute right-4 bottom-24 z-20 flex flex-col items-end gap-2.5">
+      <div className="absolute right-4 bottom-24 z-20 max-sm:right-3 max-sm:bottom-40 flex flex-col items-end gap-2.5">
         {isPlaying && interaction && interaction.kind !== 'cctv_close' && (
           <button
             type="button"
@@ -130,7 +130,7 @@ export function MobileTouchControls({
             }`}
           >
             <Hand className="h-4 w-4" />
-            <span>{interaction.label.replace(/^\[E\]\s*/i, '')}</span>
+            <span>{interaction.label.replace(/\[[^\]]+\]\s*/, '')}</span>
           </button>
         )}
 

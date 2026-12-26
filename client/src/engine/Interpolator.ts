@@ -171,6 +171,10 @@ export class SnapshotInterpolator {
           aimAngle: lerpAngle(pA.aimAngle, pB.aimAngle, t),
           isLocal: false
         });
+      } else if (older && newer) {
+        // Players come and go as they enter and leave view. Hold a newcomer at the first known spot,
+        // so the switch to delayed interpolation never pulls them backwards.
+        if (pB) out.push({ ...latest, x: pB.x, y: pB.y, aimAngle: pB.aimAngle, isLocal: false });
       } else {
         out.push({ ...latest, isLocal: false });
       }

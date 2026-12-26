@@ -1,4 +1,5 @@
 import { SHIFT_CLOCK_CONSTANTS, type MatchOutcome, type MatchWinner } from '@ns13/shared';
+import { buildMatchRecap } from './MatchLog.js';
 import { hasShiftEnded, shiftTimeLabel } from './ShiftClock.js';
 import { computeTaskBar } from './TaskEngine.js';
 import type { ManagedRoom } from './serverTypes.js';
@@ -28,7 +29,8 @@ function buildOutcome(
       botId: p.botId,
       role: p.role,
       alive: p.alive
-    }))
+    })),
+    ...buildMatchRecap(room, reason)
   };
 }
 

@@ -1,36 +1,48 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CCTV_CONSTANTS,
   EMPTY_SABOTAGE,
   MEETING_CONSTANTS,
+  SOCIAL_CONSTANTS,
   type ActionAck,
   type CctvPrivateState,
   type ChatMessage,
+  type EmoteId,
   type HostSettings,
   type MeetingView,
   type PlayerInputPacket,
   type PlayerPrivateState,
   type PrivateRolePacket,
+  type PublicRoomInfo,
   type RoomSummaryState,
   type SabotageKind,
   type SandboxCommand,
   type ShiftBotId
 } from '@ns13/shared';
 import { sound } from './audio/SoundEngine';
-import { ElevatorLobby } from './components/ElevatorLobby';
+import { AchievementToast } from './components/AchievementToast';
 import type { EliminatedCutsceneData } from './components/EliminatedCutscene';
 import { LandingScreen } from './components/LandingScreen';
 import type { HudSnapshotState } from './engine/GameCanvas';
 import { SnapshotInterpolator } from './engine/Interpolator';
 import type { ActiveFx, WorldDynamicState } from './engine/Renderer';
 import type { GameActions } from './net/gameActions';
+import type { AchievementSpec } from './profile/profile';
+import { saveMatch } from './profile/profileStore';
 import {
   clearSessionSeat,
   createGameSocket,
+  getClientId,
   loadSessionSeat,
   saveSessionSeat,
   type GameSocket
 } from './net/socket';
+
+const loadLobby = () => import('./components/ElevatorLobby');
+const ElevatorLobby = lazy(() => loadLobby().then(m => ({ default: m.ElevatorLobby })));
+
+/** An emote is heard about as far as a flashlight's glow, so its sound never gives away someone distant. */
+const EMOTE_HEARING_RANGE = 240;
 
 const INITIAL_CCTV_STATE: CctvPrivateState = {
   active: false,
@@ -84,6 +96,23 @@ export default function App() {
   const [hudState, setHudState] = useState<HudSnapshotState>(INITIAL_HUD);
   const [glitchActive, setGlitchActive] = useState(false);
   const [eliminatedCutscene, setEliminatedCutscene] = useState<EliminatedCutsceneData | null>(null);
+
+  const [unlocked, setUnlocked] = useState<AchievementSpec[]>([]);
+  const clearUnlocked = useCallback(() => setUnlocked([]), []);
+  const emotesRef = useRef(new Map<string, EmoteId>());
+
+  // Fetch the match code while the player is still on the title screen
+  useEffect(() => {
+    void loadLobby();
+  }, []);
+
+  // saveMatch ignores matches it has already counted, so re-renders and reconnects are safe
+  useEffect(() => {
+    if (!room || room.phase !== 'ended' || !room.outcome || !localPlayerId) return;
+    if (room.settings.gameMode === 'sandbox') return;
+    const fresh = saveMatch(room.code, localPlayerId, room.outcome);
+    if (fresh.length > 0) setUnlocked(fresh);
+  }, [room, localPlayerId]);
 
   const initialRoomCode = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -193,6 +222,15 @@ export default function App() {
       setMeetingView(view);
     });
 
+    socket.on('room:kicked', ({ message }) => {
+      clearSessionSeat();
+      interpolator.reset();
+      resetMatchClientState();
+      setRoom(null);
+      setLocalPlayerId(null);
+      setErrorMessage(message);
+    });
+
     socket.on('chat:message', msg => {
       setChatLog(prev => [...prev, msg].slice(-MEETING_CONSTANTS.CHAT_HISTORY));
       if (msg.senderId !== localPlayerIdRef.current) {
@@ -202,7 +240,7 @@ export default function App() {
 
     socket.on('game:fx', fx => {
       const localPos = interpolator.getLocalPosition();
-      const playPos = (sfx: 'medic_clang' | 'stun' | 'vent_open' | 'alert_beep' | 'task_click', maxDist = 560) => {
+      const playPos = (sfx: 'medic_clang' | 'stun' | 'vent_open' | 'alert_beep' | 'task_click' | 'haunt', maxDist = 560) => {
         if (localPos) {
           sound.playSpatial(sfx, fx.x - localPos.x, fx.y - localPos.y, maxDist);
         } else {
@@ -303,6 +341,9 @@ export default function App() {
           setGlitchActive(true);
           window.setTimeout(() => setGlitchActive(false), 1000);
           return;
+        case 'haunt':
+          playPos('haunt', SOCIAL_CONSTANTS.HAUNT_RADIUS * 1.5);
+          break;
         case 'sweep':
           playPos('task_click', 480);
           break;
@@ -336,6 +377,19 @@ export default function App() {
       if (json !== lastHudJsonRef.current) {
         lastHudJsonRef.current = json;
         setHudState(nextHud);
+      }
+
+      const me = snapshot.players.find(p => p.id === localPlayerIdRef.current);
+      const emotes = emotesRef.current;
+      for (const p of snapshot.players) {
+        if (!p.emote) {
+          emotes.delete(p.id);
+        } else if (emotes.get(p.id) !== p.emote) {
+          emotes.set(p.id, p.emote);
+          if (me && Math.hypot(p.x - me.x, p.y - me.y) <= EMOTE_HEARING_RANGE) {
+            sound.playSpatial('emote', p.x - me.x, p.y - me.y, EMOTE_HEARING_RANGE);
+          }
+        }
       }
 
       if (localPlayerIdRef.current) {
@@ -442,6 +496,12 @@ export default function App() {
       sendChat: (text: string, quick = false) => {
         socketRef.current?.emit('chat:send', { text, quick }, notifyErr);
       },
+      emote: (emote: EmoteId) => {
+        socketRef.current?.emit('player:emote', { emote }, notifyErr);
+      },
+      haunt: () => {
+        socketRef.current?.emit('ghost:haunt', notifyErr);
+      },
       sandboxCmd: (cmd: SandboxCommand) => {
         if (cmd.kind === 'launch_task') {
           cancellingTaskRef.current = false;
@@ -533,7 +593,7 @@ export default function App() {
       if (!socket) return;
       setBusy(true);
       setErrorMessage(null);
-      socket.emit('room:join', { roomCode, playerName, botId }, res => {
+      socket.emit('room:join', { roomCode, playerName, botId, clientId: getClientId() }, res => {
         setBusy(false);
         if (!res.ok || !res.data) {
           setErrorMessage(res.error ?? 'Failed to join room.');
@@ -616,6 +676,37 @@ export default function App() {
     });
   }, [showNotice]);
 
+  const handleKick = useCallback(
+    (playerId: string) => {
+      socketRef.current?.emit('lobby:kick', { playerId }, res => {
+        if (!res.ok && res.error) showNotice(res.error);
+      });
+    },
+    [showNotice]
+  );
+
+  const handleMakeHost = useCallback(
+    (playerId: string) => {
+      socketRef.current?.emit('lobby:transferHost', { playerId }, res => {
+        if (!res.ok && res.error) showNotice(res.error);
+      });
+    },
+    [showNotice]
+  );
+
+  const handleListPublic = useCallback(
+    () =>
+      new Promise<PublicRoomInfo[] | null>(resolve => {
+        const socket = socketRef.current;
+        if (!socket) {
+          resolve(null);
+          return;
+        }
+        socket.timeout(4000).emit('rooms:listPublic', (err, rooms) => resolve(err ? null : rooms));
+      }),
+    []
+  );
+
   const handleStartMatch = useCallback(() => {
     socketRef.current?.emit('lobby:startMatch', res => {
       if (!res.ok && res.error) showNotice(res.error);
@@ -667,40 +758,52 @@ export default function App() {
         </div>
       )}
 
+      <AchievementToast unlocked={unlocked} onDone={clearUnlocked} />
+
       {room && localPlayerId ? (
-        <ElevatorLobby
-          room={room}
-          localPlayerId={localPlayerId}
-          interpolator={interpolator}
-          powerOutage={powerOutage}
-          cctvCamerasActive={cctvCamerasActive}
-          cctvState={cctvState}
-          rolePacket={rolePacket}
-          roleRevealOpen={roleRevealOpen}
-          privateState={privateState}
-          meetingView={meetingView}
-          chatLog={chatLog}
-          hudState={hudState}
-          worldRef={worldRef}
-          fxRef={fxRef}
-          glitchActive={glitchActive}
-          eliminatedCutscene={eliminatedCutscene}
-          actions={actions}
-          onSelectBot={handleSelectBot}
-          onUpdateName={handleUpdateName}
-          onUpdateSettings={handleUpdateSettings}
-          onAddBot={handleAddBot}
-          onRemoveBot={handleRemoveBot}
-          onStartMatch={handleStartMatch}
-          onReturnToLobby={handleReturnToLobby}
-          onLeaveRoom={handleLeaveRoom}
-          onSendInput={handleSendInput}
-          onOpenCctvDesk={handleOpenCctvDesk}
-          onSwitchCctvCamera={handleSwitchCctvCamera}
-          onCloseCctv={handleCloseCctv}
-          onDismissRoleReveal={handleDismissRoleReveal}
-          onDismissEliminatedCutscene={handleDismissEliminatedCutscene}
-        />
+        <Suspense
+          fallback={
+            <div className="flex h-dvh items-center justify-center font-mono text-sm text-slate-300">
+              Riding the elevator up…
+            </div>
+          }
+        >
+          <ElevatorLobby
+            room={room}
+            localPlayerId={localPlayerId}
+            interpolator={interpolator}
+            powerOutage={powerOutage}
+            cctvCamerasActive={cctvCamerasActive}
+            cctvState={cctvState}
+            rolePacket={rolePacket}
+            roleRevealOpen={roleRevealOpen}
+            privateState={privateState}
+            meetingView={meetingView}
+            chatLog={chatLog}
+            hudState={hudState}
+            worldRef={worldRef}
+            fxRef={fxRef}
+            glitchActive={glitchActive}
+            eliminatedCutscene={eliminatedCutscene}
+            actions={actions}
+            onSelectBot={handleSelectBot}
+            onUpdateName={handleUpdateName}
+            onUpdateSettings={handleUpdateSettings}
+            onAddBot={handleAddBot}
+            onRemoveBot={handleRemoveBot}
+            onKick={handleKick}
+            onMakeHost={handleMakeHost}
+            onStartMatch={handleStartMatch}
+            onReturnToLobby={handleReturnToLobby}
+            onLeaveRoom={handleLeaveRoom}
+            onSendInput={handleSendInput}
+            onOpenCctvDesk={handleOpenCctvDesk}
+            onSwitchCctvCamera={handleSwitchCctvCamera}
+            onCloseCctv={handleCloseCctv}
+            onDismissRoleReveal={handleDismissRoleReveal}
+            onDismissEliminatedCutscene={handleDismissEliminatedCutscene}
+          />
+        </Suspense>
       ) : (
         <LandingScreen
           connected={connected}
@@ -710,6 +813,7 @@ export default function App() {
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinRoom}
           onQuickSandbox={handleQuickSandbox}
+          onListPublic={handleListPublic}
         />
       )}
     </>

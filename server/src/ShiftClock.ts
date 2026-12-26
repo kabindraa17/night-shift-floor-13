@@ -9,6 +9,7 @@ import {
   type HostSettings,
   type ShiftClockView
 } from '@ns13/shared';
+import { logEvent } from './MatchLog.js';
 import { cryptoRandomInt, shuffle } from './rng.js';
 import { clearSabotage } from './SabotageEngine.js';
 import { findRoomIdAt } from './SpawnResolver.js';
@@ -77,6 +78,7 @@ function tickThirteenthHour(room: ManagedRoom, clock: ServerShiftClock, dtSec: n
     clock.thirteenthHourSec = SHIFT_CLOCK_CONSTANTS.THIRTEENTH_HOUR_SEC;
     clock.doorTimerSec = 0;
     clock.sealedRoomId = null;
+    logEvent(room, 'thirteenth_hour', 'The 13th Hour began.');
     room.outbox.notices.push({
       kind: 'error',
       message: `🕒 THE 13TH HOUR — no meetings for ${SHIFT_CLOCK_CONSTANTS.THIRTEENTH_HOUR_SEC}s. Stay together.`
@@ -98,7 +100,9 @@ function tickThirteenthHour(room: ManagedRoom, clock: ServerShiftClock, dtSec: n
     if (clock.doorTimerSec >= SHIFT_CLOCK_CONSTANTS.DOOR_SLAM_SEC) releaseDoors(room, clock);
   } else if (clock.doorTimerSec >= SHIFT_CLOCK_CONSTANTS.DOOR_SLAM_INTERVAL_SEC) {
     clock.doorTimerSec = 0;
-    const target = room.arena.rooms[cryptoRandomInt(room.arena.rooms.length)];
+    // Sealing a corridor only blocks a passage; the event is about being shut in a room.
+    const sealable = room.arena.rooms.filter(r => r.kind !== 'corridor');
+    const target = sealable[cryptoRandomInt(sealable.length)];
     clock.sealedRoomId = target.id;
     room.lockdownWalls = computeRoomDoorways(room.arena, target.id);
   }

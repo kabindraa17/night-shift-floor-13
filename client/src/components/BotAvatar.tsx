@@ -51,6 +51,7 @@ export function BotAvatar({ botId, size = 44, dead = false, className = '' }: Bo
       shieldedForViewer: false,
       allyForViewer: false,
       spawnProtected: false,
+      emote: null,
       isLocal: false
     };
 

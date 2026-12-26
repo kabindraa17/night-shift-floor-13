@@ -6,6 +6,8 @@ export * from './powers.js';
 export * from './doors.js';
 export * from './meetings.js';
 export * from './shiftClock.js';
+export * from './social.js';
 export * from './events.js';
 export * from './collision.js';
+export * from './vision.js';
 export * from './maps/index.js';

@@ -235,6 +235,15 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
           }}
           onPointerUp={() => setHolding(false)}
           onPointerCancel={() => setHolding(false)}
+          onKeyDown={e => {
+            if (e.key !== ' ' && e.key !== 'Enter') return;
+            e.preventDefault();
+            if (e.repeat || doneRef.current) return;
+            sound.play('task_click');
+            setHolding(true);
+          }}
+          onKeyUp={() => setHolding(false)}
+          onBlur={() => setHolding(false)}
           className="w-full touch-none rounded-xl border-2 border-cyan-400/70 bg-gradient-to-b from-cyan-500/30 to-cyan-600/20 py-3.5 font-mono text-xs font-black tracking-widest text-cyan-100 uppercase shadow-lg transition active:scale-[0.98] disabled:opacity-50"
         >
           {done ? 'VERIFIED ✓' : holding ? `ENGAGING... ${Math.round(holdPct)}%` : 'PRESS & HOLD TO ENGAGE'}
@@ -281,6 +290,11 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
                 }}
                 onPointerUp={() => setTempDir(0)}
                 onPointerCancel={() => setTempDir(0)}
+                onClick={e => {
+                  // detail is 0 only for keyboard clicks; pointers already nudged on press
+                  if (e.detail === 0) nudge(-1);
+                }}
+                aria-label="Lower temperature"
                 className="flex h-10 w-12 touch-none items-center justify-center rounded-lg border-2 border-sky-400/60 bg-sky-500/20 text-sky-200 transition active:scale-95 disabled:opacity-40"
               >
                 <ChevronDown className="h-6 w-6" />
@@ -296,6 +310,10 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
                 }}
                 onPointerUp={() => setTempDir(0)}
                 onPointerCancel={() => setTempDir(0)}
+                onClick={e => {
+                  if (e.detail === 0) nudge(1);
+                }}
+                aria-label="Raise temperature"
                 className="flex h-10 w-12 touch-none items-center justify-center rounded-lg border-2 border-amber-400/60 bg-amber-500/20 text-amber-200 transition active:scale-95 disabled:opacity-40"
               >
                 <ChevronUp className="h-6 w-6" />
@@ -412,6 +430,11 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete }: Tim
             value={dishAngle}
             disabled={done}
             onChange={e => setDishAngle(Number(e.target.value))}
+            // Arrows adjust the slider; without this the game reads them as walking away
+            onKeyDown={e => {
+              if (e.key.startsWith('Arrow')) e.stopPropagation();
+            }}
+            aria-label="Dish bearing"
             className="mt-1 w-full accent-cyan-400"
           />
 

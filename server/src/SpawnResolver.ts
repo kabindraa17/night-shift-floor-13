@@ -8,6 +8,7 @@ import {
   type RoomZone,
   type Vec2
 } from '@ns13/shared';
+import { isReachable } from './botNav.js';
 import { cryptoRandomInt } from './rng.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 
@@ -64,6 +65,9 @@ function isSafeSpawnPoint(
     arena.props
   );
   if (Math.hypot(afterProp.x - x, afterProp.y - y) >= 1) return false;
+
+  // Cut-off corners and stairwells lie inside a room's rectangle but have no way out
+  if (!isReachable(arena, { x, y })) return false;
 
   // Never spawn on top of a Service Shaft grille
   for (const shaft of arena.shafts) {
@@ -192,7 +196,7 @@ export function resolveScatteredSpawns(
 
   const candidatesByRoom = new Map<string, Vec2[]>();
   const validRooms: RoomZone[] = [];
-  for (const room of shuffleCopy(arena.rooms)) {
+  for (const room of shuffleCopy(arena.rooms.filter(r => r.kind !== 'corridor'))) {
     const cands = getRoomSafeCandidates(arena, room);
     if (cands.length > 0) {
       candidatesByRoom.set(room.id, cands);
@@ -335,7 +339,7 @@ export function resolveHybridPostMeetingSpawns(
   // Assign any player without a valid pre-meeting room to a safe room (empty first, else 0-killer room)
   for (const p of shuffleCopy(unassigned)) {
     const isKiller = roleCanTakedown(p.role);
-    const empty = validRooms.filter(r => roomMembers.get(r.id)!.length === 0);
+    const empty = validRooms.filter(r => r.kind !== 'corridor' && roomMembers.get(r.id)!.length === 0);
     let chosenRoom: RoomZone | undefined;
 
     if (empty.length > 0) {
@@ -381,7 +385,7 @@ export function resolveHybridPostMeetingSpawns(
         // Relocate all killers in this room OR the lone non-killer to a safe destination room
         const killerToMove = killersInRoom[0];
         const destCandidates = validRooms.filter(r => {
-          if (r.id === room.id) return false;
+          if (r.id === room.id || r.kind === 'corridor') return false;
           const dm = roomMembers.get(r.id)!;
           const dNonKillers = dm.filter(m => !roleCanTakedown(m.role)).length;
           return dNonKillers !== 1;

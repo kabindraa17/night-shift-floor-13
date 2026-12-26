@@ -33,3 +33,12 @@
 - [x] Auto-detected (and header-toggleable) `MobileTouchControls.tsx` with left analog movement joystick, right flashlight aim pad, and press/hold context `[E]` interact button.
 - [x] Production CORS/WSS deploy config: comma-separated `CLIENT_ORIGIN` allowlist, `trustProxy: true`, `transports: ['websocket', 'polling']`, graceful `SIGINT`/`SIGTERM` shutdown, `VITE_SERVER_URL` / `VITE_BASE_PATH` support, `Dockerfile`, `render.yaml`, `.env.example` templates, and updated `README.md`.
 - [x] Verified `pnpm build`, `pnpm typecheck`, zero `any`/`TODO`, and full Phase 2–5 automated verification suites (including large-map `GLASS` raycast passthrough, 45s Meltdown timer, dynamic recommendations, and 12-player bot smoke tests on `floor13` and `penthouse14`).
+
+## Phase 6 — Map Revamp, Social Features & Test Suite
+- [x] All 4 maps rebuilt with irregular rooms, corridors and decals, checked by `validateArena` (sealed, connected, no dead ends, walkable for bots, every task present).
+- [x] Theme-driven map art: 10 floor materials, 20 new prop kinds, a different exterior per map, and a new minimap.
+- [x] 3 new tasks (Badge Pattern Lock, Restock Vending Machine, Tune Night Intercom) on 3 new primitives.
+- [x] Public room browser, kick and make-host, emotes, ghost haunting and spectating, bot difficulty.
+- [x] Match timeline, per-player stats and awards; local profile and achievements; settings with key rebinding and accessibility options.
+- [x] Server hardening: malformed payloads can no longer crash a match, and mid-match room state no longer exposes positions or identities.
+- [x] First committed test suite (`pnpm test`), GitHub Actions CI, and a browser smoke test.

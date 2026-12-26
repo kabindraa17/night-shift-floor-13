@@ -1,6 +1,7 @@
 import type { ArenaBlueprint, MapId } from '../types.js';
 import { BASEMENT_B2_MAP } from './basementB2.js';
-import { ELEVATOR_LOBBY_ARENA, MAP_CATALOG, getMapRecommendation } from './elevatorLobby.js';
+import { MAP_CATALOG, getMapRecommendation } from './catalog.js';
+import { ELEVATOR_LOBBY_ARENA } from './elevatorLobby.js';
 import { FLOOR_13_MAP } from './floor13.js';
 import { PENTHOUSE_14_MAP } from './penthouse14.js';
 import { SKYBRIDGE_13_MAP } from './skybridge13.js';
@@ -14,6 +15,7 @@ export {
   SKYBRIDGE_13_MAP,
   getMapRecommendation
 };
+export { validateArena } from './validate.js';
 
 export function getPlayableArena(mapId: MapId): ArenaBlueprint {
   switch (mapId) {

@@ -7,6 +7,7 @@ import {
   type ActionAck,
   type SabotageKind
 } from '@ns13/shared';
+import { logEvent, statsFor } from './MatchLog.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 
 export type CloseAllCctvFn = (room: ManagedRoom) => void;
@@ -62,6 +63,7 @@ export function triggerSabotage(
       repairProgress: 0
     };
     closeAllCctv(room);
+    logEvent(room, 'sabotage', `${actor.name} cut the power.`, { actorId: actor.id });
     room.outbox.notices.push({
       kind: 'warn',
       message: '⚡ POWER OUTAGE! Restore the Power Breakers!'
@@ -84,6 +86,7 @@ export function triggerSabotage(
       meltdownB: false,
       repairProgress: 0
     };
+    logEvent(room, 'sabotage', `${actor.name} started a Server Meltdown.`, { actorId: actor.id });
     room.outbox.notices.push({
       kind: 'error',
       message: `☢ SERVER MELTDOWN (${duration}s)! Hold BOTH Scanners A & B simultaneously!`
@@ -109,6 +112,10 @@ export function triggerSabotage(
     meltdownB: false,
     repairProgress: 0
   };
+  logEvent(room, 'sabotage', `${actor.name} locked down ${targetRoom.name}.`, {
+    actorId: actor.id,
+    roomName: targetRoom.name
+  });
   room.outbox.notices.push({
     kind: 'warn',
     message: `🔒 MAGNETIC LOCKDOWN: ${targetRoom.name} sealed for ${SABOTAGE_CONSTANTS.LOCKDOWN_SEC}s!`
@@ -127,6 +134,13 @@ function resolveSabotage(room: ManagedRoom, message?: string): void {
   }
 }
 
+function creditRepair(room: ManagedRoom, fixers: readonly ServerPlayer[], what: string): void {
+  for (const p of fixers) statsFor(room, p.id).sabotagesFixed += 1;
+  logEvent(room, 'sabotage_fixed', `${fixers.map(p => p.name).join(' and ')} ${what}.`, {
+    actorId: fixers[0]?.id ?? null
+  });
+}
+
 export function tickSabotage(room: ManagedRoom, dtSec: number): void {
   if (room.sabotageCooldownSec > 0 && room.sabotage.kind === null) {
     room.sabotageCooldownSec = Math.max(0, room.sabotageCooldownSec - dtSec);
@@ -139,23 +153,23 @@ export function tickSabotage(room: ManagedRoom, dtSec: number): void {
 
   if (sab.kind === 'power') {
     const powerNode = room.arena.sabotageNodes.find(n => n.kind === 'power');
-    let repairing = false;
+    const fixers: ServerPlayer[] = [];
     if (powerNode) {
       for (const p of room.players.values()) {
         if (!p.alive || p.inShaftId || !p.repairActive) continue;
         if (Math.hypot(p.x - powerNode.x, p.y - powerNode.y) <= SABOTAGE_CONSTANTS.REPAIR_RADIUS) {
-          repairing = true;
-          break;
+          fixers.push(p);
         }
       }
     }
 
-    if (repairing) {
+    if (fixers.length > 0) {
       sab.repairProgress = Math.min(1, sab.repairProgress + dtSec / SABOTAGE_CONSTANTS.POWER_REPAIR_SEC);
     } else {
       sab.repairProgress = 0;
     }
 
+    if (sab.repairProgress >= 1) creditRepair(room, fixers, 'restored the power');
     if (sab.repairProgress >= 1 || sab.remainingSec <= 0) {
       resolveSabotage(room, '⚡ Facility power restored!');
     }
@@ -165,6 +179,7 @@ export function tickSabotage(room: ManagedRoom, dtSec: number): void {
   if (sab.kind === 'meltdown') {
     const nodeA = room.arena.sabotageNodes.find(n => n.kind === 'meltdown_a');
     const nodeB = room.arena.sabotageNodes.find(n => n.kind === 'meltdown_b');
+    const fixers = new Set<ServerPlayer>();
     let hasA = false;
     let hasB = false;
 
@@ -172,9 +187,11 @@ export function tickSabotage(room: ManagedRoom, dtSec: number): void {
       if (!p.alive || p.inShaftId || !p.repairActive) continue;
       if (nodeA && Math.hypot(p.x - nodeA.x, p.y - nodeA.y) <= SABOTAGE_CONSTANTS.REPAIR_RADIUS) {
         hasA = true;
+        fixers.add(p);
       }
       if (nodeB && Math.hypot(p.x - nodeB.x, p.y - nodeB.y) <= SABOTAGE_CONSTANTS.REPAIR_RADIUS) {
         hasB = true;
+        fixers.add(p);
       }
     }
 
@@ -184,6 +201,7 @@ export function tickSabotage(room: ManagedRoom, dtSec: number): void {
     if (hasA && hasB) {
       sab.repairProgress = Math.min(1, sab.repairProgress + dtSec / SABOTAGE_CONSTANTS.MELTDOWN_HOLD_SEC);
       if (sab.repairProgress >= 1) {
+        creditRepair(room, [...fixers], 'stopped the Server Meltdown');
         resolveSabotage(room, '✅ Server Meltdown averted!');
       }
     } else {

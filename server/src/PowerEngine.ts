@@ -7,7 +7,9 @@ import {
   type IntelEntry,
   type KillAnimationStyle
 } from '@ns13/shared';
+import { logEvent, markDead, roomNameAt, statsFor } from './MatchLog.js';
 import { cryptoRandomInt } from './rng.js';
+import { clearEmote } from './SocialEngine.js';
 import type { ManagedRoom, ServerBody, ServerPlayer } from './serverTypes.js';
 
 const TAKEDOWN_KILL_STYLES: readonly KillAnimationStyle[] = [
@@ -107,6 +109,8 @@ export function downPlayer(
   leaveBody = true
 ): void {
   target.alive = false;
+  clearEmote(target);
+  markDead(room, target);
   target.activeTask = null;
   target.repairActive = false;
   target.inShaftId = null;
@@ -275,6 +279,14 @@ export function useQ(
     actor.vx = 0;
     actor.vy = 0;
 
+    const where = roomNameAt(room, target.x, target.y);
+    statsFor(room, actor.id).takedowns += 1;
+    logEvent(
+      room,
+      'takedown',
+      `${actor.name}${actor.disguisedName ? ` (disguised as ${actor.disguisedName})` : ''} took down ${target.name}${where ? ` in ${where}` : ''}.`,
+      { actorId: actor.id, targetId: target.id, roomName: where }
+    );
     downPlayer(room, target, actor.id);
     actor.takedownCooldownSec = room.settings.takedownCooldownSec;
     actor.privateDirty = true;
@@ -326,6 +338,15 @@ export function useQ(
     const fromY = actor.y;
     const isThreat = target.faction === 'antagonist' || target.role === 'rogue_agent';
     const fxPos = isThreat ? { x: target.x, y: target.y } : { x: actor.x, y: actor.y };
+
+    logEvent(
+      room,
+      isThreat ? 'stun' : 'misfire',
+      isThreat
+        ? `${actor.name} stunned ${target.name}, a real threat.`
+        : `${actor.name} fired at innocent ${target.name} and shorted out.`,
+      { actorId: actor.id, targetId: target.id, roomName: roomNameAt(room, fxPos.x, fxPos.y) }
+    );
 
     if (isThreat) {
       downPlayer(room, target, actor.id);
@@ -462,6 +483,8 @@ export function usePrimary(
       if (!target) {
         return { ok: false, error: 'No living Shift-Bot within mimic range.' };
       }
+      // A bubble that carried over the change of face would give the mimic away.
+      clearEmote(actor);
       actor.disguisedAsBotId = target.botId;
       actor.disguisedName = target.name;
       actor.disguiseRemainingSec = POWER_CONSTANTS.MIMIC_DURATION_SEC;
@@ -679,6 +702,7 @@ export function toggleShaft(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   actor.x = nearest.x;
   actor.y = nearest.y;
   actor.inShaftId = nearest.id;
+  clearEmote(actor);
   actor.privateDirty = true;
 
   room.shaftLog.push({ shaftId: nearest.id, x: nearest.x, y: nearest.y, atSec: room.elapsedSec });

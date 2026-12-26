@@ -1,6 +1,6 @@
 import type { TaskTier, TaskType } from './types.js';
 
-export type TaskPrimitive = 'drag_to_target' | 'timing_hold' | 'two_stage';
+export type TaskPrimitive = 'drag_to_target' | 'timing_hold' | 'two_stage' | 'pattern' | 'ordered_tap' | 'tune';
 export type VisualProofKind = 'fuse' | 'server' | 'scan';
 
 export interface TaskDef {
@@ -180,6 +180,39 @@ export const TASK_DEFS: Record<TaskType, TaskDef> = {
     minStepSec: 3.5,
     visualProof: 'scan',
     stepLabels: ['Hold position for biometric scan ring']
+  },
+  badge_pattern: {
+    type: 'badge_pattern',
+    name: 'Badge Pattern Lock',
+    tier: 'short',
+    primitive: 'pattern',
+    variant: 'pattern',
+    steps: 1,
+    minStepSec: 2.5,
+    visualProof: null,
+    stepLabels: ['Repeat the light sequence on the badge pad']
+  },
+  stock_vending: {
+    type: 'stock_vending',
+    name: 'Restock Vending Machine',
+    tier: 'short',
+    primitive: 'ordered_tap',
+    variant: 'vending',
+    steps: 1,
+    minStepSec: 2.0,
+    visualProof: null,
+    stepLabels: ['Load the snacks in the order on the slip']
+  },
+  tune_intercom: {
+    type: 'tune_intercom',
+    name: 'Tune Night Intercom',
+    tier: 'long',
+    primitive: 'tune',
+    variant: 'wave',
+    steps: 1,
+    minStepSec: 3.0,
+    visualProof: null,
+    stepLabels: ['Match the carrier wave until the static clears']
   }
 };
 
@@ -197,7 +230,10 @@ export const CORE_TASK_TYPES: readonly TaskType[] = [
   'reboot_code',
   'supply_delivery',
   'fuse_align',
-  'server_ping'
+  'server_ping',
+  'badge_pattern',
+  'stock_vending',
+  'tune_intercom'
 ];
 
 export function tierCountsFor(total: number): {

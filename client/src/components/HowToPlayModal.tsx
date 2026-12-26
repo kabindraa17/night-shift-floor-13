@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   BookOpen,
   Camera,
+  ClipboardCheck,
   Eye,
   Gamepad2,
   Map as MapIcon,
@@ -11,14 +12,33 @@ import {
   Users,
   X
 } from 'lucide-react';
-import { MAP_CATALOG, ROLE_SPECS, SHIFT_CLOCK_CONSTANTS, type RoleId } from '@ns13/shared';
+import {
+  CORE_TASK_TYPES,
+  MAP_CATALOG,
+  ROLE_SPECS,
+  SHIFT_CLOCK_CONSTANTS,
+  SOCIAL_CONSTANTS,
+  TASK_DEFS,
+  getPlayableArena,
+  type RoleId,
+  type TaskTier
+} from '@ns13/shared';
+import { keyLabel, moveKeysLabel, type BindableAction, type KeyBindings } from '../settings/bindings';
+import { useSettings } from '../settings/settings';
+import { MapThumbnail } from './lobby/MapThumbnail';
 
 interface HowToPlayModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-type GuideTab = 'basics' | 'roles' | 'maps';
+type GuideTab = 'basics' | 'roles' | 'tasks' | 'maps';
+
+const TIERS: ReadonlyArray<{ tier: TaskTier; title: string }> = [
+  { tier: 'common', title: 'Common: everyone gets the same ones' },
+  { tier: 'short', title: 'Short: one stop' },
+  { tier: 'long', title: 'Long: several steps, or proof others can see' }
+];
 
 const ROLE_GROUPS: Array<{
   title: string;
@@ -50,20 +70,27 @@ const ROLE_GROUPS: Array<{
   }
 ];
 
-const CONTROLS = [
-  { key: 'WASD / Arrows', desc: 'Move Shift-Bot (also cancels open task if you step away)' },
-  { key: 'Mouse Aim', desc: 'Aim directional flashlight beam (Hybrid Flashlight mode)' },
-  { key: 'E', desc: 'Start Task, Hold to Repair Sabotage, Ring Bell, or Open CCTV Desk' },
-  { key: 'R', desc: 'Report a nearby downed Shift-Bot to call an emergency Meeting' },
-  { key: 'Q', desc: 'Takedown (Killers) or 1× Stun Shot (Night Guard)' },
-  { key: 'F / G', desc: 'Use Role Primary (F) or Secondary Audit (G)' },
-  { key: 'V / 1–3', desc: 'Enter/Exit Service Shafts & hop between linked grilles' },
-  { key: 'Tab', desc: 'Open interactive Floorplan Sabotage Map (Antagonists)' },
-  { key: 'M', desc: 'Toggle full-screen Tactical Floorplan Map' }
-];
+function controlsFor(b: KeyBindings): Array<{ key: string; desc: string }> {
+  const k = (...actions: BindableAction[]) => actions.map(a => keyLabel(b[a])).join(' / ');
+  return [
+    { key: `${moveKeysLabel(b)} / Arrows`, desc: 'Move (also closes an open task)' },
+    { key: 'Mouse', desc: 'Aim your flashlight in Hybrid Flashlight mode' },
+    { key: k('interact'), desc: 'Start a task, hold to repair a sabotage, ring the bell or open the CCTV desk' },
+    { key: k('report'), desc: 'Report a nearby body to call a meeting' },
+    { key: k('takedown'), desc: 'Takedown (killers) or one stun shot (Night Guard)' },
+    { key: k('primary', 'secondary'), desc: 'Role ability, and the Detective\u2019s audit' },
+    { key: `${k('shaft')} / 1\u20133`, desc: 'Enter or leave a vent, and hop between linked vents' },
+    { key: k('sabotage'), desc: 'Open the sabotage map (Antagonists)' },
+    { key: k('map'), desc: 'Open the floorplan' },
+    { key: k('emote'), desc: 'Emote wheel: tap to open, or hold, point and release' },
+    { key: k('haunt'), desc: 'Ghosts: flicker the lights near the living' },
+    { key: k('spectate'), desc: 'Ghosts: follow the next living player' }
+  ];
+}
 
 export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
   const [tab, setTab] = useState<GuideTab>('basics');
+  const { bindings } = useSettings();
 
   useEffect(() => {
     if (!open) return;
@@ -86,7 +113,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
     >
       <div
         onClick={e => e.stopPropagation()}
-        className="flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border-2 border-slate-700 bg-[#0D1322] shadow-[0_24px_70px_rgba(0,0,0,0.9)]"
+        className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-2xl border-2 border-slate-700 bg-[#0D1322] shadow-[0_24px_70px_rgba(0,0,0,0.9)]"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-night-border bg-night-panel px-5 py-3.5">
@@ -99,7 +126,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 SHIFT HANDBOOK · FLOOR 13
               </h2>
               <p className="text-xs text-slate-400">
-                Rules, Controls, 11 Roles &amp; Facility Floorplans
+                Rules, controls, roles, tasks and maps
               </p>
             </div>
           </div>
@@ -113,12 +140,13 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex gap-2 border-b border-night-border bg-[#0B101D] px-5 py-2.5">
+        <div className="flex flex-wrap gap-2 border-b border-night-border bg-[#0B101D] px-5 py-2.5">
           {(
             [
               { id: 'basics', label: 'Basics & Controls', icon: Gamepad2 },
-              { id: 'roles', label: 'All 11 Roles', icon: Users },
-              { id: 'maps', label: '4 Maps & Tips', icon: MapIcon }
+              { id: 'roles', label: `All ${Object.keys(ROLE_SPECS).length} Roles`, icon: Users },
+              { id: 'tasks', label: 'Tasks', icon: ClipboardCheck },
+              { id: 'maps', label: `${MAP_CATALOG.length} Maps & Tips`, icon: MapIcon }
             ] as const
           ).map(item => {
             const Icon = item.icon;
@@ -152,7 +180,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                     FINISH TASKS
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                    Follow yellow compass arrows to consoles and complete physical mini-games. Even Ghosts can finish tasks through walls!
+                    Follow yellow compass arrows to consoles and complete physical mini-games. Ghosts can finish tasks too, straight through walls.
                   </p>
                 </div>
                 <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/8 p-3.5">
@@ -170,7 +198,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                     DEDUCE &amp; VOTE
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                    Report bodies ([R]) or ring the central bell to share room alibis. Bots remember sightings and respond directly to your chat callouts!
+                    Report bodies ([{keyLabel(bindings.report)}]) or ring the central bell to share room alibis. Bots remember sightings and respond directly to your chat callouts!
                   </p>
                 </div>
               </div>
@@ -192,12 +220,22 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 </ul>
               </div>
 
+              <div className="rounded-xl border border-violet-500/30 bg-violet-500/8 p-4">
+                <h3 className="font-mono text-xs font-black tracking-wider text-violet-300 uppercase">After you are out</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                  Finish your tasks, chat with other ghosts, or follow a living player with [
+                  {keyLabel(bindings.spectate)}]. If the host allows haunting, [{keyLabel(bindings.haunt)}] flickers the
+                  lights for anyone near you, once every {SOCIAL_CONSTANTS.HAUNT_COOLDOWN_SEC}s. It is the only sign the
+                  dead can give.
+                </p>
+              </div>
+
               <div className="rounded-xl border border-night-border bg-night-panel/70 p-4">
                 <h3 className="font-mono text-xs font-black tracking-wider text-cyan-300 uppercase">
                   Keyboard &amp; Touch Controls
                 </h3>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  {CONTROLS.map(c => (
+                  {controlsFor(bindings).map(c => (
                     <div
                       key={c.key}
                       className="flex items-start gap-2.5 rounded-lg border border-night-border/70 bg-night-bg/70 px-3 py-2"
@@ -209,7 +247,34 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                     </div>
                   ))}
                 </div>
+                <p className="mt-2 text-[11px] text-slate-400">
+                  Change keys, motion, interface size and color names in Settings.
+                </p>
               </div>
+            </div>
+          )}
+
+          {tab === 'tasks' && (
+            <div className="space-y-4">
+              {TIERS.map(({ tier, title }) => (
+                <section key={tier}>
+                  <h3 className="font-mono text-xs font-black tracking-wider text-amber-300 uppercase">{title}</h3>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {CORE_TASK_TYPES.filter(t => TASK_DEFS[t].tier === tier).map(t => (
+                      <div key={t} className="rounded-xl border border-night-border bg-night-bg/70 px-3 py-2">
+                        <p className="text-xs font-bold text-white">{TASK_DEFS[t].name}</p>
+                        <p className="mt-0.5 text-[11.5px] text-slate-300">{TASK_DEFS[t].stepLabels.join(', then ')}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+              <p className="text-xs text-slate-400">
+                {MAP_CATALOG.filter(m => getPlayableArena(m.id).taskNodes.some(t => t.taskType === 'clinic_scan'))
+                  .map(m => m.name.split(' — ')[0])
+                  .join(', ')}{' '}
+                also have a Wellness Bio-Scan, which proves you are crew to anyone watching.
+              </p>
             </div>
           )}
 
@@ -263,6 +328,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                         {m.recommendedMin}–{m.recommendedMax} Players
                       </span>
                     </div>
+                    <MapThumbnail mapId={m.id} className="mt-2 h-28 w-full" />
                     <p className="mt-1.5 text-xs text-slate-300">{m.subtitle}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5 font-mono text-[10px] font-bold">
                       <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-300">
@@ -288,7 +354,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 </div>
                 <ul className="mt-2 space-y-1.5 text-xs text-slate-300">
                   <li>
-                    <strong className="text-white">Glass vs. Solid Walls:</strong> On Skybridge 13 and Penthouse 14, translucent blue walls block movement but let flashlights and vision see right through — watch for vents across the glass!
+                    <strong className="text-white">Glass vs. Solid Walls:</strong> Translucent blue walls block movement but let flashlights and vision see right through — watch for vents across the glass!
                   </li>
                   <li>
                     <strong className="text-white">Listen for Spatial Audio:</strong> Vent clanks, stuns, and Medic shield clangs pan left/right and fade with distance.

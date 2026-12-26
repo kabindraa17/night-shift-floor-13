@@ -10,6 +10,7 @@ import {
   type MeetingView,
   type MeetingVoteTally
 } from '@ns13/shared';
+import { isThreat, logEvent, markDead, statsFor } from './MatchLog.js';
 import { chance } from './rng.js';
 import { clearSabotage } from './SabotageEngine.js';
 import { isThirteenthHour } from './ShiftClock.js';
@@ -20,6 +21,7 @@ import {
   resolveHybridPostMeetingSpawns,
   resolveScatteredSpawns
 } from './SpawnResolver.js';
+import { clearEmote } from './SocialEngine.js';
 import type { ManagedRoom, ServerBody, ServerMeeting, ServerPlayer } from './serverTypes.js';
 
 function findRoomAt(room: ManagedRoom, x: number, y: number): { id: string; name: string } | null {
@@ -39,6 +41,16 @@ export function startMeeting(
   clearSabotage(room);
 
   const bodyRoom = body ? findRoomAt(room, body.x, body.y) : null;
+  if (body) {
+    statsFor(room, caller.id).bodiesReported += 1;
+    logEvent(room, 'body_found', `${caller.name} found ${body.victimName}${bodyRoom ? ` in ${bodyRoom.name}` : ''}.`, {
+      actorId: caller.id,
+      targetId: body.victimId,
+      roomName: bodyRoom?.name
+    });
+  } else {
+    logEvent(room, 'emergency', `${caller.name} called an emergency meeting.`, { actorId: caller.id });
+  }
 
   let seatIdx = 0;
   const spawns = room.arena.spawnPoints;
@@ -64,6 +76,7 @@ export function startMeeting(
       p.preMeetingPos = null;
     }
     p.spawnProtectionSec = 0;
+    clearEmote(p);
 
     // Close CCTV without cooldown
     if (p.watchingCctv) {
@@ -226,6 +239,12 @@ export function finishVoting(room: ManagedRoom): void {
 
   const votersByTarget = new Map<string, string[]>();
   for (const [voterId, targetId] of m.votes.entries()) {
+    const suspect = room.players.get(targetId);
+    if (suspect) {
+      const stats = statsFor(room, voterId);
+      stats.votesCast += 1;
+      if (isThreat(suspect)) stats.correctVotes += 1;
+    }
     const list = votersByTarget.get(targetId) ?? [];
     list.push(voterId);
     votersByTarget.set(targetId, list);
@@ -291,6 +310,7 @@ export function finishVoting(room: ManagedRoom): void {
         target.privateDirty = true;
         room.stats.ejectedNames.push(target.name);
         room.lastEjectedPlayerId = target.id;
+        markDead(room, target);
 
         const spec = ROLE_SPECS[target.role];
         const revealText = room.settings.confirmEjects
@@ -309,6 +329,12 @@ export function finishVoting(room: ManagedRoom): void {
         };
       }
     }
+  }
+
+  if (result.ejectedId) {
+    logEvent(room, 'ejected', `${result.ejectedName} was voted out.`, { targetId: result.ejectedId });
+  } else {
+    logEvent(room, 'no_eject', result.reason === 'tie' ? 'The vote was a tie.' : 'Nobody was voted out.');
   }
 
   m.result = result;

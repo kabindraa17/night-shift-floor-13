@@ -1,5 +1,6 @@
 import {
   ROLE_SPECS,
+  SOCIAL_CONSTANTS,
   roleCanTakedown,
   type ArenaBlueprint,
   type CctvPrivateState,
@@ -12,6 +13,7 @@ import {
   Camera,
   Crosshair,
   Eye,
+  Ghost,
   Hand,
   Megaphone,
   Radio,
@@ -25,6 +27,8 @@ import {
 } from 'lucide-react';
 import type { InteractionTarget } from '../engine/interactions';
 import type { GameActions } from '../net/gameActions';
+import { keyLabel } from '../settings/bindings';
+import { useSettings } from '../settings/settings';
 
 interface AbilityHudProps {
   arena: ArenaBlueprint;
@@ -79,13 +83,13 @@ function CircularGameButton({ btn }: { btn: CircleBtnSpec }) {
       onPointerUp={btn.onPointerUp}
       onPointerLeave={btn.onPointerUp}
       onPointerCancel={btn.onPointerUp}
-      className={`group relative flex h-[78px] w-[78px] touch-none flex-col items-center justify-center rounded-full border-[3px] font-mono shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${btn.bgClass} ${
+      className={`group relative flex h-[78px] w-[78px] touch-none max-sm:h-[60px] max-sm:w-[60px] flex-col items-center justify-center rounded-full border-[3px] font-mono shadow-[0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-sm transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${btn.bgClass} ${
         btn.pulse && !btn.disabled ? 'animate-pulse ring-4 ring-white/25' : ''
       }`}
     >
       {/* Radial Cooldown Ring */}
       {cdRatio > 0 && (
-        <svg className="pointer-events-none absolute -inset-[3px] h-[74px] w-[74px] -rotate-90">
+        <svg viewBox="0 0 74 74" className="pointer-events-none absolute -inset-[3px] h-[calc(100%+6px)] w-[calc(100%+6px)] -rotate-90">
           <circle
             cx="37"
             cy="37"
@@ -120,7 +124,7 @@ function CircularGameButton({ btn }: { btn: CircleBtnSpec }) {
         <Icon className="h-6 w-6 drop-shadow" />
       )}
 
-      <span className="mt-0.5 max-w-[62px] truncate text-[9.5px] font-black tracking-wide uppercase">
+      <span className="mt-0.5 max-w-[62px] truncate text-[9.5px] max-sm:max-w-[52px] max-sm:text-[8.5px] font-black tracking-wide uppercase">
         {btn.activeLabel ?? btn.label}
       </span>
     </button>
@@ -139,6 +143,7 @@ export function AbilityHud({
   onInteractUp,
   onToggleSabotageMenu
 }: AbilityHudProps) {
+  const { bindings } = useSettings();
   if (!privateState) return null;
 
   const spec = ROLE_SPECS[privateState.role];
@@ -167,7 +172,7 @@ export function AbilityHud({
           onClick={actions.shaftToggle}
           className="flex items-center gap-2 rounded-2xl border-2 border-amber-400/70 bg-amber-500/25 px-3.5 py-2.5 font-mono text-xs font-black text-amber-100 shadow-2xl transition hover:bg-amber-500/35"
         >
-          <span className="rounded bg-amber-400/30 px-1.5 py-0.5 text-[10px]">V</span>
+          <span className="rounded bg-amber-400/30 px-1.5 py-0.5 text-[10px]">{keyLabel(bindings.shaft)}</span>
           <span>EXIT VENT</span>
         </button>
       </div>
@@ -183,7 +188,7 @@ export function AbilityHud({
       const ready = cd <= 0 && qTargetAvailable && !cctvState.active;
       buttons.push({
         id: 'q_kill',
-        keyCap: 'Q',
+        keyCap: keyLabel(bindings.takedown),
         label: 'KILL',
         cooldownSec: cd,
         maxCooldownSec: 25,
@@ -200,7 +205,7 @@ export function AbilityHud({
       const ready = privateState.stunShotAvailable && qTargetAvailable && !cctvState.active;
       buttons.push({
         id: 'q_stun',
-        keyCap: 'Q',
+        keyCap: keyLabel(bindings.takedown),
         label: 'STUN',
         cooldownSec: 0,
         maxCooldownSec: 1,
@@ -220,7 +225,7 @@ export function AbilityHud({
       case 'detective':
         buttons.push({
           id: 'f_forensics',
-          keyCap: 'F',
+          keyCap: keyLabel(bindings.primary),
           label: 'SCAN',
           cooldownSec: privateState.primaryCooldownSec,
           maxCooldownSec: 25,
@@ -232,7 +237,7 @@ export function AbilityHud({
         });
         buttons.push({
           id: 'g_audit',
-          keyCap: 'G',
+          keyCap: keyLabel(bindings.secondary),
           label: 'AUDIT',
           cooldownSec: privateState.secondaryCooldownSec,
           maxCooldownSec: 35,
@@ -251,7 +256,7 @@ export function AbilityHud({
       case 'medic':
         buttons.push({
           id: 'f_shield',
-          keyCap: 'F',
+          keyCap: keyLabel(bindings.primary),
           label: 'SHIELD',
           cooldownSec: privateState.primaryCooldownSec,
           maxCooldownSec: 10,
@@ -267,7 +272,7 @@ export function AbilityHud({
       case 'security_lead':
         buttons.push({
           id: 'f_cams',
-          keyCap: 'F',
+          keyCap: keyLabel(bindings.primary),
           label: 'CAMS',
           cooldownSec: cctvState.portableCooldownSec,
           maxCooldownSec: 35,
@@ -282,7 +287,7 @@ export function AbilityHud({
       case 'mimic':
         buttons.push({
           id: 'f_mimic',
-          keyCap: 'F',
+          keyCap: keyLabel(bindings.primary),
           label: 'MIMIC',
           cooldownSec: privateState.primaryActiveSec > 0 ? 0 : privateState.primaryCooldownSec,
           maxCooldownSec: 45,
@@ -304,7 +309,7 @@ export function AbilityHud({
       case 'cleaner':
         buttons.push({
           id: 'f_sweep',
-          keyCap: 'F',
+          keyCap: keyLabel(bindings.primary),
           label: 'SWEEP',
           cooldownSec: privateState.primaryCooldownSec,
           maxCooldownSec: 35,
@@ -323,7 +328,7 @@ export function AbilityHud({
       case 'scapegoat':
         buttons.push({
           id: 'f_beep',
-          keyCap: 'F',
+          keyCap: keyLabel(bindings.primary),
           label: 'BEEP',
           cooldownSec: 0,
           maxCooldownSec: 1,
@@ -339,7 +344,7 @@ export function AbilityHud({
       case 'whistleblower':
         buttons.push({
           id: 'f_leak',
-          keyCap: 'F',
+          keyCap: keyLabel(bindings.primary),
           label: `LEAK ${privateState.leakTaggedIds.length}/${privateState.leakTagTarget}`,
           cooldownSec: privateState.primaryCooldownSec,
           maxCooldownSec: 30,
@@ -358,7 +363,7 @@ export function AbilityHud({
     if (spec.canUseShafts) {
       buttons.push({
         id: 'v_shaft',
-        keyCap: 'V',
+        keyCap: keyLabel(bindings.shaft),
         label: 'VENT',
         cooldownSec: 0,
         maxCooldownSec: 1,
@@ -374,7 +379,7 @@ export function AbilityHud({
       const cd = privateState.sabotageCooldownSec ?? 0;
       buttons.push({
         id: 'tab_sab',
-        keyCap: 'TAB',
+        keyCap: keyLabel(bindings.sabotage),
         label: 'SABOTAGE',
         cooldownSec: cd,
         maxCooldownSec: 30,
@@ -389,7 +394,7 @@ export function AbilityHud({
     // Iconic REPORT button (always visible for living players, lights up bright crimson in range!)
     buttons.push({
       id: 'r_report',
-      keyCap: 'R',
+      keyCap: keyLabel(bindings.report),
       label: 'REPORT',
       cooldownSec: 0,
       maxCooldownSec: 1,
@@ -401,6 +406,21 @@ export function AbilityHud({
         : 'border-slate-600 bg-slate-900/80 text-slate-400',
       Icon: Megaphone,
       onClick: actions.report
+    });
+  }
+
+  if (!privateState.alive && privateState.hauntCooldownSec !== null) {
+    buttons.push({
+      id: 'h_haunt',
+      keyCap: keyLabel(bindings.haunt),
+      label: 'HAUNT',
+      cooldownSec: privateState.hauntCooldownSec,
+      maxCooldownSec: SOCIAL_CONSTANTS.HAUNT_COOLDOWN_SEC,
+      disabled: privateState.hauntCooldownSec > 0,
+      ringColor: '#A78BFA',
+      bgClass: 'border-violet-400/80 bg-violet-950/90 text-violet-100 hover:bg-violet-900',
+      Icon: Ghost,
+      onClick: actions.haunt
     });
   }
 
@@ -438,7 +458,7 @@ export function AbilityHud({
 
   buttons.push({
     id: 'e_use',
-    keyCap: 'E',
+    keyCap: keyLabel(bindings.interact),
     label: useMeta.label,
     cooldownSec: 0,
     maxCooldownSec: 1,
@@ -452,7 +472,7 @@ export function AbilityHud({
   });
 
   return (
-    <div className="absolute right-4 bottom-4 z-20 flex flex-wrap items-end justify-end gap-2.5">
+    <div className="absolute right-4 bottom-4 z-20 flex flex-wrap items-end justify-end gap-2.5 max-sm:right-3 max-sm:max-w-[200px] max-sm:gap-2">
       {buttons.map(btn => (
         <CircularGameButton key={btn.id} btn={btn} />
       ))}
