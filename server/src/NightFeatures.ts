@@ -9,6 +9,7 @@ import {
 } from '@ns13/shared';
 import * as arrange from './ArenaRearranger.js';
 import * as evidence from './EvidenceEngine.js';
+import * as goals from './GoalEngine.js';
 import * as ghosts from './GhostEngine.js';
 import * as manager from './NightManagerEngine.js';
 import * as punish from './PunishmentEngine.js';
@@ -21,6 +22,7 @@ export interface NightState {
   punish: punish.PunishState;
   ghosts: ghosts.GhostState;
   arrange: arrange.ArrangeState;
+  goals: goals.GoalState;
 }
 
 export function createNightState(): NightState {
@@ -29,7 +31,8 @@ export function createNightState(): NightState {
     evidence: evidence.createEvidenceState(),
     punish: punish.createPunishState(),
     ghosts: ghosts.createGhostState(),
-    arrange: arrange.createArrangeState()
+    arrange: arrange.createArrangeState(),
+    goals: goals.createGoalState()
   };
 }
 
@@ -37,6 +40,7 @@ export function createNightState(): NightState {
 export function startNight(room: ManagedRoom): void {
   if (room.settings.nightManager) manager.startManager(room);
   if (room.settings.evidence) evidence.startEvidence(room);
+  if (room.settings.secretGoals) goals.startGoals(room);
 }
 
 /** Playing phase only, before bots and movement. */
@@ -47,8 +51,9 @@ export function tickNight(room: ManagedRoom, dtSec: number): void {
 }
 
 /** Playing phase only, right after every player has moved. */
-export function afterMovement(room: ManagedRoom): void {
+export function afterMovement(room: ManagedRoom, dtSec: number): void {
   punish.enforceCuffs(room);
+  if (room.settings.secretGoals) goals.tickGoals(room, dtSec);
 }
 
 export function onMeetingStart(room: ManagedRoom): void {
@@ -62,6 +67,7 @@ export function onMeetingEnd(room: ManagedRoom): void {
   if (room.settings.evidence) evidence.onMeetingEnd(room);
   punish.onMeetingEnd(room);
   ghosts.onMeetingEnd(room);
+  if (room.settings.secretGoals) goals.onMeetingEnd(room);
   if (room.settings.nightManager) manager.onMeetingEnd(room);
 }
 
@@ -128,6 +134,7 @@ export function buildNightPrivate(room: ManagedRoom, p: ServerPlayer): NightPriv
     ...evidence.evidencePrivateFor(room, p),
     suspended: punish.isSuspended(room, p.id),
     cuffedToName: punish.cuffedToName(room, p.id),
+    goal: room.settings.secretGoals ? goals.goalFor(room, p) : null,
     ghostEnergy: !p.alive && room.settings.ghostHaunts ? ghosts.energyOf(room, p) : null,
     ghostWaitSec: ghosts.waitOf(room, p)
   };

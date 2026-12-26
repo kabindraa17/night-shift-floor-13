@@ -15,6 +15,7 @@ import {
 } from '@ns13/shared';
 import { botPresentEvidence, evidenceSuspicion, thinkAboutEvidence } from './botEvidence.js';
 import { managerSightingOf, reactToManager } from './botManagerSense.js';
+import { pursueSecretGoal } from './goalBots.js';
 import { findRoute } from './botNav.js';
 import { apparentPlayer } from './Visibility.js';
 import { BOT_SKILLS, type BotSkill } from './botSkill.js';
@@ -506,6 +507,8 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
     // The Night Manager comes first: hide, creep past or run
     if (reactToManager(room, bot, allWalls, skill.noticeChance, dtSec)) continue;
 
+    pursueSecretGoal(room, bot);
+
     // 4. Completing an active task
     if (bot.activeTask) {
       bot.moveX = 0;
@@ -890,7 +893,8 @@ function followCuffPartner(
   brain.stuckSec = 0;
   brain.travelSec = 0;
   brain.repathSec -= dtSec;
-  if (Math.hypot(leader.x - bot.x, leader.y - bot.y) <= 70) {
+  const gap = Math.hypot(leader.x - bot.x, leader.y - bot.y);
+  if (gap <= 70) {
     brain.route = [];
     return;
   }
@@ -904,8 +908,10 @@ function followCuffPartner(
   const next = brain.route[0] ?? leader;
   const d = Math.hypot(next.x - bot.x, next.y - bot.y);
   if (d <= 2) return;
-  bot.moveX = ((next.x - bot.x) / d) * 0.9;
-  bot.moveY = ((next.y - bot.y) / d) * 0.9;
+  // Flat out when falling behind, so it never holds back someone who is running
+  const pace = gap > 85 ? 1 : 0.9;
+  bot.moveX = ((next.x - bot.x) / d) * pace;
+  bot.moveY = ((next.y - bot.y) / d) * pace;
   bot.aimAngle = Math.atan2(next.y - bot.y, next.x - bot.x);
 }
 

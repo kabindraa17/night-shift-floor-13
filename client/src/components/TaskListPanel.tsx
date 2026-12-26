@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ROLE_SPECS, type ArenaBlueprint, type PlayerPrivateState, type ShiftClockView } from '@ns13/shared';
 import { CheckCircle2, ChevronDown, ChevronUp, Circle } from 'lucide-react';
+import { SecretGoalLine } from './SecretGoal';
 import { ShiftClockHud } from './ShiftClockHud';
 
 interface TaskListPanelProps {
@@ -66,9 +67,9 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
         <button
           type="button"
           onClick={() => setCollapsed(prev => !prev)}
-          className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left transition hover:bg-white/5"
+          className="relative flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left transition hover:bg-white/5"
         >
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <span
               className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wider ${factionBadge}`}
             >
@@ -80,8 +81,9 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
               </span>
             )}
           </div>
+          {collapsed && <SecretGoalLine slim goal={privateState.night.goal} alive={privateState.alive} />}
           {collapsed ? (
-            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           ) : (
             <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
           )}
@@ -94,6 +96,8 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
                 GHOST — finish your tasks
               </div>
             )}
+
+            <SecretGoalLine goal={privateState.night.goal} alive={privateState.alive} />
 
             <ul className="space-y-1.5">
               {privateState.tasks.map(t => {

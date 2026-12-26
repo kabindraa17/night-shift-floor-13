@@ -75,6 +75,35 @@ export function AwardList({ outcome }: { outcome: MatchOutcome }) {
   );
 }
 
+export function SecretGoalList({ outcome }: { outcome: MatchOutcome }) {
+  // A server from before secret goals sends no list
+  const goals = outcome.goals ?? [];
+  if (goals.length === 0) return null;
+  return (
+    <div className="mt-5">
+      <h3 className="mb-1.5 font-mono text-[11px] font-extrabold tracking-wider text-violet-300 uppercase">Secret goals</h3>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {goals.map(g => {
+          const who = outcome.roleReveal.find(r => r.playerId === g.playerId);
+          if (!who) return null;
+          return (
+            <li key={g.playerId} className="flex items-center gap-2.5 rounded-xl border border-night-border bg-night-bg/80 p-2">
+              <BotAvatar botId={who.botId} size={30} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-slate-100">{who.name}</p>
+                <p className="text-[11px] leading-tight text-slate-300">{g.text}</p>
+              </div>
+              <span className={`shrink-0 font-mono text-[10.5px] font-black ${g.done ? 'text-emerald-300' : 'text-slate-400'}`}>
+                {g.done ? 'Done' : 'Missed'}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function MatchTimeline({ outcome }: { outcome: MatchOutcome }) {
   if (outcome.timeline.length === 0) {
     return <p className="py-6 text-center text-sm text-slate-400">Nothing was logged this shift.</p>;

@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from 'lucide-react';
-import { SHIFT_CLOCK_CONSTANTS, type BotDifficulty, type HostSettings } from '@ns13/shared';
+import { SHIFT_CLOCK_CONSTANTS, type BotDifficulty, type HostSettings, type ManagerAggression } from '@ns13/shared';
 import { MapPicker } from './MapPicker';
 
 interface ShiftSettingsProps {
@@ -24,6 +24,7 @@ const TOGGLES: ReadonlyArray<{ key: ToggleKey; label: string; hint?: string; wid
   { key: 'rearrange', label: 'Moving Doors', hint: 'Some doorways change after each meeting' },
   { key: 'evidence', label: 'Evidence', hint: 'Collect clues and show them in meetings. Some may be forged' },
   { key: 'altPunishments', label: 'Suspend & Cuff', hint: 'Votes can suspend or handcuff instead of ejecting' },
+  { key: 'secretGoals', label: 'Secret Goals', hint: 'Everyone gets a private side goal, so innocent players act strangely too' },
   { key: 'isPublic', label: 'Public Room', hint: 'Anyone can find and join this room from the title screen' }
 ];
 
@@ -113,6 +114,22 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
             <option value="veteran">Veteran: sharp and ruthless</option>
           </select>
         </label>
+
+        {settings.nightManager && (
+          <label className="block">
+            <span className="text-[11px] text-slate-400">Night Manager</span>
+            <select
+              disabled={locked}
+              value={settings.managerAggression}
+              onChange={e => onUpdateSettings({ managerAggression: e.target.value as ManagerAggression })}
+              className="mt-1 w-full rounded-lg border border-night-border bg-night-bg px-2 py-1.5 font-semibold text-white disabled:opacity-60"
+            >
+              <option value="calm">Calm: hears less, gives up soon</option>
+              <option value="normal">Normal</option>
+              <option value="relentless">Relentless: faster, sharper, back sooner</option>
+            </select>
+          </label>
+        )}
 
         <MapPicker
           mapId={settings.mapId}

@@ -30,6 +30,9 @@ function start(roles: Record<string, RoleId> = {}, settings: Partial<HostSetting
 
 type Game = ReturnType<typeof start>;
 
+/** Long enough to be warned and then caught by one that is already there. */
+const CATCH = MANAGER_RULES.WARNING_SEC + 2 * DT;
+
 let seq = 0;
 function input(g: Setup | Game, name: string, packet: { moveX?: number; moveY?: number; sneak?: boolean; lightOff?: boolean }) {
   g.rm.applyPlayerInput(name === 'Hana' ? 'host' : name, { seq: ++seq, moveX: 0, moveY: 0, aimAngle: 0, ...packet });
@@ -192,7 +195,7 @@ describe('what draws it in', () => {
     const g = start();
     const p = stage(g, 'Ana', 30);
     input(g, 'Ana', { lightOff: true });
-    g.tick(MANAGER_RULES.HIDDEN_TOUCH_SEC + DT);
+    g.tick(MANAGER_RULES.HIDDEN_TOUCH_SEC + MANAGER_RULES.WARNING_SEC + 2 * DT);
     expect(p.alive).toBe(false);
 
     const h = start();
@@ -238,7 +241,7 @@ describe('getting caught', () => {
     const g = start();
     const p = stage(g, 'Ana', 30);
     place(g.byName('Ben'), { x: p.x + 60, y: p.y });
-    g.tick(DT);
+    g.tick(CATCH);
     expect(p.alive).toBe(false);
     expect(g.room.bodies[0]).toMatchObject({ victimId: p.id, killerId: NIGHT_CONSTANTS.MANAGER_KILLER_ID });
     expect(Object.keys(g.snapshots.get('Ben')?.bodies[0] ?? {}).sort()).toEqual(
@@ -255,7 +258,7 @@ describe('getting caught', () => {
   it('goes away after a kill and stops at the round limit until the next meeting', () => {
     const g = start();
     stage(g, 'Ana', 30);
-    g.tick(DT);
+    g.tick(CATCH);
     expect(g.m.active).toBe(false);
     expect(g.m.killsThisRound).toBe(MANAGER_RULES.MAX_KILLS_PER_ROUND);
     g.tick(90);
@@ -272,6 +275,9 @@ describe('getting caught', () => {
     expect(g.m.killsThisRound).toBe(0);
     expect(g.m.active).toBe(false);
     g.tick(MANAGER_RULES.POST_MEETING_DELAY_SEC + 3);
+    expect(g.m.active).toBe(g.m.cooldownSec === 0);
+    g.m.cooldownSec = 0;
+    g.tick(3);
     expect(g.m.active).toBe(true);
   });
 
@@ -289,7 +295,7 @@ describe('getting caught', () => {
 
     stage(g, 'Ana', 30);
     g.byName('Ben').shieldTargetId = p.id;
-    g.tick(DT);
+    g.tick(CATCH);
     expect(p.alive).toBe(true);
     expect(g.byName('Ben').shieldTargetId).toBeNull();
     expect(g.byName('Ben').intel[0].text).toContain('deflected an attack on Ana');
@@ -299,7 +305,7 @@ describe('getting caught', () => {
   it('kills killers too, which can win the match for the crew', () => {
     const g = start();
     const p = stage(g, 'Eli', 30);
-    g.tick(DT);
+    g.tick(CATCH);
     expect(p.alive).toBe(false);
     expect(g.room.outcome?.winner).toBe('protagonists');
     expect(g.room.outcome?.timeline.some(e => e.kind === 'manager_kill')).toBe(true);
@@ -308,7 +314,7 @@ describe('getting caught', () => {
   it('gives the detective a true hint that names nobody', () => {
     const g = start({ Ben: 'detective' });
     stage(g, 'Ana', 30);
-    g.tick(DT);
+    g.tick(CATCH);
     const ben = g.byName('Ben');
     ben.inShaftId = null;
     place(ben, g.room.bodies[0]);

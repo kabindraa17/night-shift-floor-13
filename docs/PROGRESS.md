@@ -50,3 +50,8 @@
 - [x] Suspend and handcuff votes, with a tether that respects walls and always lets a match finish.
 - [x] Ghost energy, door knocks and whiteboard words from a fixed list.
 - [x] A host setting for each feature, per-viewer filtering of everything new, and a test that plays full matches with all of them on.
+
+## Phase 8 — Secret Goals & Night Manager Tuning
+- [x] Secret goals: 7 kinds, private progress that leaks nothing the player cannot see, a recap list, an achievement and bots that pursue them.
+- [x] Night Manager levels (Calm, Normal, Relentless) with a guaranteed warning before a catch. In 9-player bot matches it makes 0.5, 0.85 and 1.6 kills on average.
+- [x] Handcuffed bots flee and hide from the Night Manager as a pair.

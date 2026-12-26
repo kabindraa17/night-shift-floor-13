@@ -34,13 +34,15 @@ export type AchievementId =
   | 'never_caught'
   | 'lie_detector'
   | 'first_responder'
-  | 'thirteenth_hour';
+  | 'thirteenth_hour'
+  | 'side_hustle';
 
 interface MatchContext {
   profile: Profile;
   outcome: MatchOutcome;
   role: RoleId;
   won: boolean;
+  goalDone: boolean;
   survived: boolean;
   stats: MatchPlayerStats | undefined;
 }
@@ -104,7 +106,8 @@ export const ACHIEVEMENTS: readonly AchievementSpec[] = [
     name: 'The 13th Hour',
     description: 'Be alive at the end of a match that reached The 13th Hour.',
     earned: c => c.survived && c.outcome.timeline.some(e => e.kind === 'thirteenth_hour')
-  }
+  },
+  { id: 'side_hustle', name: 'Side Hustle', description: 'Finish a secret goal.', earned: c => c.goalDone }
 ];
 
 const MAX_COUNTED = 40;
@@ -176,7 +179,9 @@ export function recordMatch(
     counted: [...profile.counted, key].slice(-MAX_COUNTED)
   };
 
-  const ctx: MatchContext = { profile: next, outcome, role: me.role, won, survived: me.alive, stats };
+  // Outcomes from an older server have no goals
+  const goalDone = (outcome.goals ?? []).some(g => g.playerId === playerId && g.done);
+  const ctx: MatchContext = { profile: next, outcome, role: me.role, won, goalDone, survived: me.alive, stats };
   const unlocked = ACHIEVEMENTS.filter(a => next.achievements[a.id] === undefined && a.earned(ctx));
   for (const a of unlocked) next.achievements[a.id] = nowMs;
   return { profile: next, unlocked };

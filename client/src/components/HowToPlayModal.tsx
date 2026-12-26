@@ -233,6 +233,14 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 </p>
               </div>
 
+              <div className="rounded-xl border border-teal-500/30 bg-teal-500/8 p-4">
+                <h3 className="font-mono text-xs font-black tracking-wider text-teal-300 uppercase">Secret goals</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                  If the host turns them on, everyone gets a small private goal, so someone acting oddly may be innocent.
+                  Goals are optional and never decide who wins. They are all shown when the match ends.
+                </p>
+              </div>
+
               <div className="rounded-xl border border-violet-500/30 bg-violet-500/8 p-4">
                 <h3 className="font-mono text-xs font-black tracking-wider text-violet-300 uppercase">After you are out</h3>
                 <p className="mt-2 text-xs leading-relaxed text-slate-300">

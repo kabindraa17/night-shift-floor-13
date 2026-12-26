@@ -14,9 +14,10 @@ Real-time 6-to-12 player 2D top-down multiplayer social deduction game built as 
 - **Shift Clock & The 13th Hour** — A 12 AM → 6 AM night (30s of play per hour by default). Lights fail room by room from 2 AM and flashlight batteries start to drain; at 3 AM the clock stops for a 60s blackout with no meetings, cameras or sabotages; at 6 AM the crew needs 75% of tasks done to win.
 - **4-Layer Raycast Vision & Anti-Camp CCTV** — Hybrid Flashlight (`130px` ring + `420px` 70° cone) or Classic 360°, `GLASS` light passthrough, and server-enforced CCTV timers (`10s`/`25s` desk, `6s`/`35s` portable).
 - **18 Tasks, 3 Sabotages & Full Meeting Loop** — 6 reusable task primitives, Power Outage / Server Meltdown / 10s Magnetic Lockdown, 12-seat `MeetingModal` with Quick-Callouts & Elevator Ejection cutscene, no-clip Ghost Mode + Ghost Chat, waypoint Bot AI, and procedural Web Audio SFX.
-- **The Night Manager** — Something roams the floor and hunts by noise and light. Sneak, stand still in the dark, or switch your flashlight off to stay safe. Killers can lure it to a victim, so a body does not always mean a murderer.
+- **The Night Manager** — Something roams the floor and hunts by noise and light. Sneak, stand still in the dark, or switch your flashlight off to stay safe. Killers can lure it to a victim, so a body does not always mean a murderer. The host picks Calm, Normal or Relentless.
 - **Moving Doors** — After each meeting the elevator arrives and some doorways change. Every map has 8 arrangements, all checked by the map validator.
 - **Physical Evidence** — Collect badge logs, CCTV stills and footprint casts, then present them in meetings. Antagonists can forge one and destroy two.
+- **Secret Goals** — Everyone gets a private side objective, such as being alone with someone for 10 seconds. Goals never decide who wins; they make innocent players look guilty, and are revealed in the recap.
 - **Three Punishments** — A vote can eject a player, suspend their abilities, or handcuff two players together until the next meeting.
 - **Life After Death** — Ghosts can spectate the living and finish tasks to earn energy, then spend it to flicker lights, knock on doors or write one word on a whiteboard. Nobody can tell which ghost did it.
 - **Match Recap** — A timeline, per-player stats and awards, all kept secret until the match ends.
