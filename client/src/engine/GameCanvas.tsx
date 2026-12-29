@@ -68,6 +68,7 @@ import { actionForCode, isMoveAction, keyLabel, moveKeysLabel } from '../setting
 import { getSettings, isReducedMotion, useSettings } from '../settings/settings';
 import type { RenderedPlayer, SnapshotInterpolator } from './Interpolator';
 import { computeInteraction, evidenceInReach, type InteractionTarget } from './interactions';
+import { ventInDirection } from './ventSteer';
 import {
   GameRenderer,
   WORLD_ZOOM,
@@ -129,6 +130,8 @@ interface GameCanvasProps {
 
 /** Takedown FX older than this no longer shake or flash the screen in the renderer. */
 const IMPACT_FLASH_MS = 260;
+/** A vent hop that has not been confirmed after this long may be asked for again. */
+const VENT_HOP_WAIT_MS = 400;
 /** Holding the emote key this long turns it into hold-and-release. */
 const EMOTE_HOLD_MS = 260;
 
@@ -193,6 +196,10 @@ export function GameCanvas({
   const floorNews = useFloorNews(floorChange);
   const renderer = useMemo(() => new GameRenderer(), []);
   const keysRef = useRef<Set<string>>(new Set());
+  /** The last vent hop asked for, so a second press waits until the first has arrived. */
+  const ventHopRef = useRef<{ fromId: string; atMs: number } | null>(null);
+  /** The joystick hops once per flick: it has to come back to the middle first. */
+  const ventStickReadyRef = useRef(false);
   const mouseWorldRef = useRef<Vec2>({ x: arena.width / 2, y: arena.height / 2 });
   const cameraRef = useRef<Vec2>({ x: arena.width / 2, y: arena.height / 2 });
   const seqRef = useRef(0);
@@ -433,6 +440,19 @@ export function GameCanvas({
     touchAimRef.current = angle;
   }, []);
 
+  const steerVent = useCallback((x: number, y: number) => {
+    const cur = propsRef.current;
+    const fromId = cur.privateState?.inShaftId;
+    if (cur.phase !== 'playing' || cur.inputBlocked || cur.sabotageMenuOpen || !fromId) return;
+    const now = performance.now();
+    const last = ventHopRef.current;
+    if (last && last.fromId === fromId && now - last.atMs < VENT_HOP_WAIT_MS) return;
+    const toId = ventInDirection(cur.arena.shafts, fromId, { x, y });
+    if (!toId) return;
+    ventHopRef.current = { fromId, atMs: now };
+    cur.actions.shaftMove(toId);
+  }, []);
+
   const handleTouchInteractDown = useCallback(() => {
     const cur = propsRef.current;
     const inter = computeInteraction(
@@ -580,6 +600,18 @@ export function GameCanvas({
             return;
           }
         }
+      }
+
+      // In a vent the move keys hop to the linked vent on that side
+      if (cur.privateState?.inShaftId && isMoveAction(action)) {
+        if (e.code.startsWith('Arrow')) e.preventDefault();
+        if (!e.repeat) {
+          steerVent(
+            action === 'moveLeft' ? -1 : action === 'moveRight' ? 1 : 0,
+            action === 'moveUp' ? -1 : action === 'moveDown' ? 1 : 0
+          );
+        }
+        return;
       }
 
       if (action === 'interact' && !e.repeat) {
@@ -814,6 +846,17 @@ export function GameCanvas({
     const heartbeat = new ManagerHeartbeat();
 
     const inputTimer = window.setInterval(() => {
+      const stick = touchMoveRef.current;
+      const push = Math.hypot(stick.mx, stick.my);
+      if (push < 0.3) {
+        ventStickReadyRef.current = true;
+      } else if (!propsRef.current.privateState?.inShaftId) {
+        ventStickReadyRef.current = false;
+      } else if (push > 0.6 && ventStickReadyRef.current) {
+        ventStickReadyRef.current = false;
+        steerVent(stick.mx, stick.my);
+      }
+
       const { mx, my } = getMoveVec();
       seqRef.current += 1;
       onSendInput({

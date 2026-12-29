@@ -24,6 +24,7 @@ import {
   Wrench
 } from 'lucide-react';
 import type { InteractionTarget } from '../engine/interactions';
+import { ventArrow } from '../engine/ventSteer';
 import type { GameActions } from '../net/gameActions';
 import { keyLabel } from '../settings/bindings';
 import { useSettings } from '../settings/settings';
@@ -147,7 +148,8 @@ export function AbilityHud({
   const spec = ROLE_SPECS[privateState.role];
 
   // Shaft travel dock when inside a Service Shaft
-  if (privateState.alive && privateState.inShaftId) {
+  const inShaftId = privateState.inShaftId;
+  if (privateState.alive && inShaftId) {
     return (
       <div className="absolute right-4 bottom-4 z-20 flex flex-wrap items-center justify-end gap-2">
         {privateState.shaftLinks.map((linkId, idx) => {
@@ -160,7 +162,9 @@ export function AbilityHud({
               onClick={() => actions.shaftMove(linkId)}
               className="flex items-center gap-2 rounded-2xl border-2 border-cyan-400/70 bg-[#0B1220]/95 px-3.5 py-2.5 font-mono text-xs font-black text-cyan-100 shadow-2xl transition hover:bg-cyan-500/25"
             >
-              <span className="rounded bg-cyan-500/30 px-1.5 py-0.5 text-[10px]">{idx + 1}</span>
+              <span className="rounded bg-cyan-500/30 px-1.5 py-0.5 text-[10px]">
+                {ventArrow(arena.shafts, inShaftId, linkId)} {idx + 1}
+              </span>
               <span>{roomName}</span>
             </button>
           );

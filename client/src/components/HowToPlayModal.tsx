@@ -78,7 +78,7 @@ function controlsFor(b: KeyBindings): Array<{ key: string; desc: string }> {
     { key: k('report'), desc: 'Report a nearby body to call a meeting' },
     { key: k('takedown'), desc: 'Takedown (killers) or one stun shot (Night Guard)' },
     { key: k('primary', 'secondary'), desc: 'Role ability, and the Detective\u2019s audit' },
-    { key: `${k('shaft')} / 1\u20133`, desc: 'Enter or leave a vent, and hop between linked vents' },
+    { key: `${k('shaft')} / 1\u20133`, desc: 'Enter or leave a vent, and hop between linked vents (the move keys hop too)' },
     { key: k('sabotage'), desc: 'Open the sabotage map (Antagonists)' },
     { key: k('map'), desc: 'Open the floorplan' },
     { key: k('emote'), desc: 'Emote wheel: tap to open, or hold, point and release' },
