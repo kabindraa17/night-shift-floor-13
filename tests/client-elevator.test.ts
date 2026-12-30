@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, MeetingResult, MeetingSeat } from '@ns13/shared';
 import { bubbleSize, hear, placeBubbles, readingMs, type HeardLine, type Rect, type Speaker } from '../client/src/components/elevator/bubbles';
-import { TAG_LINE, layoutCrowd, rowSizes } from '../client/src/components/elevator/crowdLayout';
+import { TAG_LINE, faceOf, layoutCrowd, rowShifts, rowSizes } from '../client/src/components/elevator/crowdLayout';
 import { describePerson, lastElevatorOutcome, shortName, sortPeople } from '../client/src/components/elevator/people';
 
 const seat = (id: string, patch: Partial<MeetingSeat> = {}): MeetingSeat => ({
@@ -125,6 +125,19 @@ describe('layoutCrowd', () => {
     }
   });
 
+  it('lets the back rows look out between the people in front', () => {
+    for (const narrow of [true, false]) {
+      for (let n = 2; n <= 12; n++) {
+        const sizes = rowSizes(n, narrow);
+        const places = rowShifts(sizes).map((shift, row) => (sizes[row] - 1) / 2 + shift);
+        places.slice(1).forEach((place, row) => {
+          const apart = Math.abs(place - places[row]) % 1;
+          expect(apart).toBe(0.5);
+        });
+      }
+    }
+  });
+
   it('draws nothing before the car has a size', () => {
     expect(layoutCrowd(5, 0, 0).spots).toEqual([]);
     expect(layoutCrowd(0, 500, 500).spots).toEqual([]);
@@ -154,17 +167,17 @@ describe('placeBubbles', () => {
     const { spots, spacing } = layoutCrowd(n, w, h);
     const names = spots.map(s => ({ x: s.x - spacing / 2 + 2, y: s.top - tagH, w: spacing - 4, h: tagH }));
     const speakers = new Map(spots.map((s, i): [string, Speaker] => [`p${i}`, { x: s.x, y: names[i].y }]));
-    return { names, speakers };
+    return { names, speakers, faces: spots.map(faceOf) };
   };
   const line = (id: number, text: string): HeardLine => ({ message: said(`m${id}`, `p${id}`, text), untilMs: 1 });
 
   it('always shows the newest message, never over a name or another bubble', () => {
     for (const [w, h] of [[664, 673], [370, 363]]) {
       for (const n of [2, 6, 12]) {
-        const { names, speakers } = crowd(n, w, h);
+        const { names, speakers, faces } = crowd(n, w, h);
         for (let newest = 0; newest < n; newest++) {
           const lines = [line((newest + 1) % n, 'It was not me.'), line(newest, longest)];
-          const placed = placeBubbles(lines, speakers, names, { w, h }, 3);
+          const placed = placeBubbles(lines, speakers, names, faces, { w, h }, 3);
           expect(placed.map(p => p.line)).toContain(lines[1]);
           placed.forEach((b, i) => {
             expect(b.x).toBeGreaterThanOrEqual(0);
@@ -177,15 +190,21 @@ describe('placeBubbles', () => {
     }
   });
 
+  it('keeps off faces when there is a free wall nearby', () => {
+    const { names, speakers, faces } = crowd(6, 664, 673);
+    const [bubble] = placeBubbles([line(4, 'I was alone.')], speakers, names, faces, { w: 664, h: 673 }, 3);
+    expect(faces.some(f => overlaps(f, bubble))).toBe(false);
+  });
+
   it('lets the oldest go when there are too many', () => {
-    const { names, speakers } = crowd(6, 664, 673);
+    const { names, speakers, faces } = crowd(6, 664, 673);
     const lines = [0, 1, 2, 3].map(i => line(i, 'Hi.'));
-    expect(placeBubbles(lines, speakers, names, { w: 664, h: 673 }, 3).map(p => p.line)).toEqual(lines.slice(1));
+    expect(placeBubbles(lines, speakers, names, faces, { w: 664, h: 673 }, 3).map(p => p.line)).toEqual(lines.slice(1));
   });
 
   it('ignores people who are not in the elevator', () => {
-    const { names, speakers } = crowd(2, 664, 673);
-    expect(placeBubbles([line(9, 'Hi.')], speakers, names, { w: 664, h: 673 }, 3)).toEqual([]);
+    const { names, speakers, faces } = crowd(2, 664, 673);
+    expect(placeBubbles([line(9, 'Hi.')], speakers, names, faces, { w: 664, h: 673 }, 3)).toEqual([]);
   });
 
   it('cuts a text short only when it has to', () => {

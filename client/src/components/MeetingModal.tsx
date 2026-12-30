@@ -115,7 +115,7 @@ function GridMeeting({
           </h2>
           <p className="mt-3 font-mono text-sm font-bold text-slate-200">
             {isReport
-              ? `${view.reportedVictimName ?? 'A Shift-Bot'} was found offline — reported by ${view.callerName}`
+              ? `${view.callerName} found ${view.reportedVictimName ?? 'someone'} dead`
               : `Emergency button triggered by ${view.callerName}`}
           </p>
         </div>
@@ -145,7 +145,7 @@ function GridMeeting({
               <div>
                 <h2 className="font-mono text-sm font-black tracking-wider text-white uppercase">
                   {view.kind === 'report'
-                    ? `DOWNED BOT REPORTED: ${view.reportedVictimName ?? 'UNKNOWN'}`
+                    ? `FOUND DEAD: ${view.reportedVictimName ?? 'UNKNOWN'}`
                     : 'EMERGENCY FLOOR 13 MEETING'}
                 </h2>
                 <p className="font-mono text-[11px] text-slate-400">
@@ -236,7 +236,7 @@ function GridMeeting({
                           )}
                           <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px]">
                             {!seat.alive ? (
-                              <span className="text-rose-400">OFFLINE</span>
+                              <span className="text-rose-400">DEAD</span>
                             ) : seat.hasVoted ? (
                               <span className="inline-flex items-center gap-0.5 text-emerald-300">
                                 <CheckCircle2 className="h-3 w-3" />
@@ -288,10 +288,10 @@ function GridMeeting({
                     : view.stage === 'discussion'
                       ? `Discussion in progress — voting unlocks in ${Math.ceil(view.stageRemainingSec)}s.`
                       : view.myVote
-                        ? 'Your ballot is locked in. Waiting for remaining crew...'
+                        ? 'Your ballot is locked in. Waiting for the others...'
                         : choosesPunishment
-                          ? 'Vote for a Shift-Bot and choose the punishment, or Skip Vote.'
-                          : 'Select a Shift-Bot to eject, or Skip Vote.'}
+                          ? 'Vote for someone and choose the punishment, or Skip Vote.'
+                          : 'Pick someone to throw out, or Skip Vote.'}
                 </span>
 
                 <button

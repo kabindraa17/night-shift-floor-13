@@ -3,7 +3,7 @@ import { useSettings } from '../../settings/settings';
 import { BotAvatar } from '../BotAvatar';
 import { placeBubbles, type Rect, type Speaker } from './bubbles';
 import { Car } from './Car';
-import { NAME_WIDTH, NARROW_CAR, TAG_LINE, layoutCrowd } from './crowdLayout';
+import { NAME_WIDTH, NARROW_CAR, TAG_LINE, faceOf, layoutCrowd } from './crowdLayout';
 import { describePerson, type Person } from './people';
 import { PersonTag, tagLines } from './PersonTag';
 import { SpeechBubbles } from './SpeechBubbles';
@@ -44,6 +44,7 @@ export function CrowdScene({ people, chatLog, alarm, canPick, pickedId, myVoteId
     heard,
     new Map(standing.map(({ person, spot, tag }): [string, Speaker] => [person.playerId, { x: spot.x, y: tag.y }])),
     standing.map(s => s.tag),
+    spots.map(faceOf),
     { w, h },
     w < NARROW_CAR ? 2 : 3
   );
@@ -62,7 +63,7 @@ export function CrowdScene({ people, chatLog, alarm, canPick, pickedId, myVoteId
           aria-pressed={state.picked || state.myVote}
           aria-label={describePerson(person, state)}
           onClick={e => onPick(person.playerId, e.detail === 0)}
-          className={`group absolute touch-manipulation rounded-2xl focus-visible:z-20 focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-cyan-300 ${
+          className={`group absolute touch-manipulation rounded-2xl focus-visible:outline-4 focus-visible:-outline-offset-4 focus-visible:outline-cyan-300 ${
             canPick ? 'cursor-pointer' : 'cursor-default'
           }`}
           style={{ left: spot.x - spacing / 2, top: spot.top, width: spacing, height: spot.size, zIndex: spot.row + 1 }}

@@ -10,7 +10,7 @@ import { useSize } from './useSize';
 export function StopResult({ result, people }: { result: MeetingResult; people: Person[] }) {
   const [ref, { w, h }] = useSize<HTMLDivElement>();
   const [target, partner] = result.punishedNames.flatMap(name => people.find(p => p.name === name) ?? []);
-  const size = Math.round(Math.min(300, h * 0.68, h - 84, w * 0.42));
+  const size = Math.round(Math.min(300, h * 0.68, h - 92, w * 0.42));
 
   return (
     <div ref={ref} className="relative isolate h-full w-full overflow-hidden bg-[#0b0d12]">
@@ -25,13 +25,16 @@ export function StopResult({ result, people }: { result: MeetingResult; people: 
           </Named>
           {partner && (
             <>
-              <span className="z-10 -mx-10 mb-[12%] inline-flex flex-col items-center gap-1 rounded-lg border-2 border-slate-300 bg-slate-900 px-2 py-1 text-[11px] font-bold text-slate-100">
-                <Link2 className="h-6 w-6" />
-                Cuffed
-              </span>
               <Named person={partner} size={size}>
                 <span className="rounded-md bg-slate-700 px-2 py-1 text-xs font-bold text-slate-100">Until the next stop</span>
               </Named>
+              <span
+                className="absolute z-10 inline-flex flex-col items-center rounded-lg border-2 border-slate-300 bg-slate-900 px-1.5 py-0.5 text-[11px] font-bold text-slate-100"
+                style={{ bottom: size * 0.22 }}
+              >
+                <Link2 className="h-5 w-5" />
+                Cuffed
+              </span>
             </>
           )}
         </div>
@@ -47,7 +50,7 @@ export function StopResult({ result, people }: { result: MeetingResult; people: 
 
 function Named({ person, size, children }: { person: Person; size: number; children: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-1" style={{ width: Math.max(size, 130) }}>
+    <div className="flex flex-col items-center gap-1" style={{ width: Math.max(size * 0.7, 150) }}>
       {children}
       <span className="max-w-full rounded-md border border-white/20 bg-[#0a0d14] px-2 py-0.5 text-center text-sm font-bold [overflow-wrap:anywhere] text-white">
         {shortName(person.name).text}

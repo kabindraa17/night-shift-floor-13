@@ -37,6 +37,8 @@ const LINE_H = 16;
 const PAD_X = 20;
 const PAD_Y = 12;
 const GAP = 5;
+/** Covering a face is as bad as standing about this many face widths further from the speaker. */
+const FACE_COST = 0.9;
 
 /** Longer messages stay longer: 3.5 seconds for one word, about 10 for the longest message. */
 export function readingMs(text: string): number {
@@ -75,20 +77,22 @@ function findPlace(
   speaker: Speaker,
   size: BubbleSize,
   taken: readonly Rect[],
+  faces: readonly Rect[],
   bounds: { w: number; h: number }
 ): Rect | null {
   const clampX = (x: number): number => Math.max(4, Math.min(bounds.w - size.w - 4, x));
   const slides = [0, -0.25, 0.25, -0.5, 0.5, -0.9, 0.9, -1.5, 1.5].map(s => clampX(speaker.x - size.w / 2 + s * size.w));
+  const faceCost = FACE_COST * (faces[0]?.w ?? 0);
   let best: Rect | null = null;
-  let bestReach = Infinity;
+  let bestCost = Infinity;
   for (let y = speaker.y - GAP - size.h; y >= 2; y -= 6) {
     for (const x of slides) {
       const rect = { x, y, w: size.w, h: size.h };
       const aside = Math.max(0, x - speaker.x, speaker.x - (x + size.w));
-      const reach = Math.hypot(aside, speaker.y - y - size.h);
-      if (reach < bestReach && !taken.some(t => overlaps(rect, t))) {
+      const cost = Math.hypot(aside, speaker.y - y - size.h) + faceCost * faces.filter(f => overlaps(rect, f)).length;
+      if (cost < bestCost && !taken.some(t => overlaps(rect, t))) {
         best = rect;
-        bestReach = reach;
+        bestCost = cost;
       }
     }
   }
@@ -96,7 +100,7 @@ function findPlace(
 }
 
 /**
- * Puts each bubble as close above its speaker as it can go without covering a name or another bubble.
+ * Puts each bubble close above its speaker without covering a name or another bubble, and off faces if it can.
  * Older bubbles are placed first so they stay put. When the newest finds no room, the oldest makes way.
  * If it has the car to itself and still does not fit, it is cut short, since the log has all of it.
  */
@@ -104,6 +108,7 @@ export function placeBubbles(
   heard: readonly HeardLine[],
   speakers: ReadonlyMap<string, Speaker>,
   names: readonly Rect[],
+  faces: readonly Rect[],
   bounds: { w: number; h: number },
   maxBubbles: number
 ): PlacedBubble[] {
@@ -118,7 +123,7 @@ export function placeBubbles(
       const sizes = widths.map(w => bubbleSize(text, w));
       if (lines.length === 1) sizes.push(...[3, 2, 1].map(n => bubbleSize(text, widths[1], n)));
       for (const size of sizes) {
-        const place = findPlace(speaker, size, [...names, ...placed], bounds);
+        const place = findPlace(speaker, size, [...names, ...placed], faces, bounds);
         if (!place) continue;
         placed.push({ ...place, line, maxLines: size.lines, toX: speaker.x, toY: speaker.y });
         break;

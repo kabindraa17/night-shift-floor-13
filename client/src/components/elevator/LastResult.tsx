@@ -21,10 +21,11 @@ export function LastResult({ result, inside, sawInside }: LastResultProps) {
   const onTheLeft = Math.ceil(staying.length / 2);
   const gap = jammed ? Math.min(w * 0.3, 200) : 0;
   const slots = Math.max(1, jammed ? onTheLeft * 2 : staying.length);
-  const size = Math.round(Math.max(56, Math.min(190, h * 0.5, (w * 0.95 - gap) / slots / 0.8)));
+  const size = Math.round(Math.max(56, Math.min(240, h * 0.55, (w * 0.95 - gap) / slots / 0.8)));
   const place = Math.min(Math.max(size * 0.8, 110), (w * 0.95 - gap) / slots);
   const riderSize = Math.round(Math.min(230, h * 0.55, w * 0.4));
   const inDoorway = jammed ? spared : sawInside ? leaving : [];
+  const riderPlace = Math.min(riderSize * 0.5, Math.min(w * 0.7, 440) / Math.max(1, inDoorway.length));
 
   return (
     <div ref={ref} className="relative isolate h-full w-full overflow-hidden bg-[#0b0d12]">
@@ -32,7 +33,7 @@ export function LastResult({ result, inside, sawInside }: LastResultProps) {
         <div className="absolute inset-0 bg-gradient-to-b from-amber-100/60 to-amber-950/40" />
         <div className="absolute inset-x-0 bottom-0 flex justify-center">
           {inDoorway.map(p => (
-            <span key={p.playerId} className="-mx-[4%]">
+            <span key={p.playerId} className="flex justify-center" style={{ width: riderPlace }}>
               <BotAvatar botId={p.botId} size={riderSize} />
             </span>
           ))}
