@@ -19,7 +19,7 @@ import { pursueSecretGoal } from './goalBots.js';
 import { findRoute } from './botNav.js';
 import { apparentPlayer } from './Visibility.js';
 import { BOT_SKILLS, type BotSkill } from './botSkill.js';
-import { reportBody } from './MeetingEngine.js';
+import { canSpeak, reportBody } from './MeetingEngine.js';
 import { lure, lureCooldownFor } from './NightManagerEngine.js';
 import { isThirteenthHour } from './ShiftClock.js';
 import {
@@ -36,6 +36,7 @@ import { triggerSabotage, type CloseAllCctvFn } from './SabotageEngine.js';
 import { tickBotHaunting } from './ghostBots.js';
 import { playEmote } from './SocialEngine.js';
 import type { BotBrain, ManagedRoom, ServerPlayer } from './serverTypes.js';
+import { composeOfferChat, composeOfferDefense, decideOfferVote, tickOfferBot } from './offerBots.js';
 import { lendAHand } from './pairBots.js';
 import { useRadio } from './radioBots.js';
 import { completeTask, startTask } from './TaskEngine.js';
@@ -179,7 +180,7 @@ function pickRandomWaypoint(room: ManagedRoom): Vec2 {
 }
 
 function canReportNow(room: ManagedRoom): boolean {
-  return room.sabotage.kind !== 'meltdown' && !isThirteenthHour(room);
+  return !room.offer && room.sabotage.kind !== 'meltdown' && !isThirteenthHour(room);
 }
 
 function getAllWalls(room: ManagedRoom): WallSegment[] {
@@ -191,7 +192,7 @@ function getAllWalls(room: ManagedRoom): WallSegment[] {
 function getGoalTargetPos(room: ManagedRoom, bot: ServerPlayer): Vec2 | null {
   const g = bot.brain?.goal;
   if (!g) return null;
-  if (g.kind === 'wander') return { x: g.x, y: g.y };
+  if (g.kind === 'wander' || g.kind === 'spot') return { x: g.x, y: g.y };
   if (g.kind === 'task' || g.kind === 'fake_task') {
     const node = room.arena.taskNodes.find(n => n.id === g.nodeId);
     return node ? { x: node.x, y: node.y } : null;
@@ -514,6 +515,8 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
     // The Night Manager comes first: hide, creep past or run
     if (reactToManager(room, bot, allWalls, skill.noticeChance, dtSec)) continue;
 
+    if (tickOfferBot(room, bot, allWalls)) continue;
+
     pursueSecretGoal(room, bot);
     useRadio(room, bot);
     if (lendAHand(room, bot)) continue;
@@ -775,7 +778,7 @@ export function tickBots(room: ManagedRoom, dtSec: number, deps: BotTickDeps): v
       continue;
     }
 
-    if (brain.goal.kind === 'wander' && distToGoal <= 24) {
+    if ((brain.goal.kind === 'wander' || brain.goal.kind === 'spot') && distToGoal <= 24) {
       if (ROLE_SPECS[bot.role].canUseShafts && bot.takedownCooldownSec > room.settings.takedownCooldownSec - 8) {
         const enter = toggleShaft(room, bot);
         if (enter.ok) {
@@ -1522,7 +1525,7 @@ export function tickMeetingBots(
   if (room.phase !== 'meeting' || !m) return;
 
   for (const bot of room.players.values()) {
-    if (!bot.isBot || !bot.alive || !bot.brain) continue;
+    if (!bot.isBot || !bot.brain || !canSpeak(m, bot)) continue;
     const brain = bot.brain;
     botPresentEvidence(room, bot, dtSec);
 
@@ -1533,7 +1536,7 @@ export function tickMeetingBots(
         m.stageElapsedSec >= brain.meetingChatAtSec
       ) {
         brain.meetingChatDone = true;
-        deps.sendChat(room, bot, composeBotChat(room, bot), true);
+        deps.sendChat(room, bot, room.offer ? composeOfferChat(room, bot) : composeBotChat(room, bot), true);
       } else if (
         brain.meetingChatDone &&
         !brain.meetingDefenseDone &&
@@ -1549,7 +1552,7 @@ export function tickMeetingBots(
           deps.sendChat(
             room,
             bot,
-            composeBotDefense(room, bot, accuser?.name ?? 'someone'),
+            (room.offer ? composeOfferDefense : composeBotDefense)(room, bot, accuser?.name ?? 'someone'),
             true
           );
         }
@@ -1560,7 +1563,7 @@ export function tickMeetingBots(
         brain.meetingVoteAtSec !== null &&
         m.stageElapsedSec >= brain.meetingVoteAtSec
       ) {
-        const targetId = decideBotVote(room, bot);
+        const targetId = room.offer ? decideOfferVote(room, bot) : decideBotVote(room, bot);
         deps.castVote(room, bot, targetId, decideBotPunishment(room, bot, targetId));
         if (m.stage !== 'voting') break;
       }

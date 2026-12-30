@@ -7,6 +7,8 @@ interface RoleRevealOverlayProps {
   players: PlayerPublicState[];
   localPlayerId: string;
   visible: boolean;
+  /** In The Offer everyone starts the same, so there is no role to reveal. */
+  theOffer: boolean;
   onDismiss: () => void;
 }
 
@@ -15,13 +17,14 @@ export function RoleRevealOverlay({
   players,
   localPlayerId,
   visible,
+  theOffer,
   onDismiss
 }: RoleRevealOverlayProps) {
   useEffect(() => {
     if (!visible) return;
-    const t = window.setTimeout(onDismiss, 4200);
+    const t = window.setTimeout(onDismiss, theOffer ? 9000 : 4200);
     return () => window.clearTimeout(t);
-  }, [visible, onDismiss]);
+  }, [visible, theOffer, onDismiss]);
 
   if (!visible || !rolePacket) return null;
 
@@ -42,8 +45,15 @@ export function RoleRevealOverlay({
           : []
         : players.slice(0, 12);
 
-  const theme =
-    rolePacket.faction === 'antagonist'
+  const theme = theOffer
+    ? {
+        headline: 'THE OFFER',
+        headlineColor: 'text-rose-300',
+        glow: 'from-rose-600/30 via-rose-900/10 to-transparent',
+        pill: 'border-slate-400/60 bg-slate-500/20 text-slate-100',
+        tagline: 'Nobody here is a killer. Not yet.'
+      }
+    : rolePacket.faction === 'antagonist'
       ? {
           headline: 'SABOTEUR',
           headlineColor: 'text-rose-400',
@@ -87,7 +97,7 @@ export function RoleRevealOverlay({
         <span
           className={`rounded-full border px-3.5 py-1 font-mono text-xs font-black tracking-[0.22em] uppercase ${theme.pill}`}
         >
-          ROLE: {spec.name}
+          {theOffer ? 'Everyone is an employee' : `ROLE: ${spec.name}`}
         </span>
 
         <h2
@@ -128,7 +138,11 @@ export function RoleRevealOverlay({
 
         {/* Role Ability Summary Box */}
         <div className="mt-8 max-w-lg rounded-2xl border border-slate-700/80 bg-[#0B1220]/90 px-5 py-3 shadow-2xl">
-          <p className="text-xs leading-relaxed text-slate-200">{spec.summary}</p>
+          <p className="text-xs leading-relaxed text-slate-200">
+            {theOffer
+              ? 'Be in the elevator at 6 AM. There are not enough seats for everyone. If a phone rings, somebody has to answer it, and whoever does will be offered a way out.'
+              : spec.summary}
+          </p>
         </div>
 
         <p className="mt-5 font-mono text-[11px] tracking-widest text-slate-500 uppercase">

@@ -12,6 +12,7 @@ export * from './goals.js';
 export * from './pairs.js';
 export * from './radio.js';
 export * from './ghosts.js';
+export * from './offer.js';
 export * from './events.js';
 export * from './collision.js';
 export * from './vision.js';

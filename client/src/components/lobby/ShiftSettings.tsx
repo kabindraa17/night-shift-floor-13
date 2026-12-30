@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from 'lucide-react';
-import { SHIFT_CLOCK_CONSTANTS, type BotDifficulty, type HostSettings, type ManagerAggression } from '@ns13/shared';
+import { OFFER_RULES, SHIFT_CLOCK_CONSTANTS, offerSettings, type BotDifficulty, type HostSettings, type ManagerAggression } from '@ns13/shared';
 import { MapPicker } from './MapPicker';
 
 interface ShiftSettingsProps {
@@ -30,8 +30,16 @@ const TOGGLES: ReadonlyArray<{ key: ToggleKey; label: string; hint?: string; wid
   { key: 'isPublic', label: 'Public Room', hint: 'Anyone can find and join this room from the title screen' }
 ];
 
+/** Decided by the mode, or about something it does not have. */
+const FIXED_IN_THE_OFFER: ReadonlySet<ToggleKey> = new Set([
+  'confirmEjects', 'shiftClock', 'nightManager', 'evidence', 'altPunishments', 'secretGoals'
+]);
+
 export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSettings }: ShiftSettingsProps) {
   const locked = !isHost;
+  const theOffer = settings.gameMode === 'offer';
+  // What the mode decides for itself is shown as it will be, and cannot be changed.
+  const shown = theOffer ? offerSettings(settings) : settings;
 
   return (
     <section className="border-t border-night-border pt-3">
@@ -60,6 +68,7 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
             >
               <option value="power">Power Mode (3 Factions)</option>
               <option value="vanilla">Vanilla Mode</option>
+              <option value="offer">The Offer</option>
               <option value="sandbox">Tester Sandbox (All Roles &amp; Tasks)</option>
             </select>
           </label>
@@ -79,6 +88,14 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
             </select>
           </label>
         </div>
+
+        {theOffer && (
+          <p className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-[11.5px] leading-snug text-rose-100">
+            Phones ring during the night and the Night Manager offers whoever answers a reserved seat, for a favor. Be in
+            the elevator at 6 AM. There are fewer seats than people, so someone gets voted off. No killer roles,
+            takedowns, vents or body reports.
+          </p>
+        )}
 
         <label className="block">
           <span className="text-[11px] text-slate-400">Spawn Mode</span>
@@ -117,7 +134,7 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
           </select>
         </label>
 
-        {settings.nightManager && (
+        {shown.nightManager && (
           <label className="block">
             <span className="text-[11px] text-slate-400">Night Manager</span>
             <select
@@ -142,7 +159,7 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
 
         {/* Numeric Timers & Tasks */}
         <div className="grid grid-cols-2 gap-2">
-          <label className="block">
+          <label className={theOffer ? 'hidden' : 'block'}>
             <span className="text-[11px] text-slate-400">
               Takedown CD ({settings.takedownCooldownSec}s)
             </span>
@@ -206,18 +223,18 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
             />
           </label>
 
-          {settings.shiftClock && (
+          {shown.shiftClock && (
             <label className="col-span-2 block">
               <span className="text-[11px] text-slate-400">
-                Shift Clock: 1 hour = {settings.shiftHourSec}s of play
+                Shift Clock: 1 hour = {shown.shiftHourSec}s of play
               </span>
               <input
                 type="range"
-                min={SHIFT_CLOCK_CONSTANTS.MIN_HOUR_SEC}
+                min={theOffer ? OFFER_RULES.MIN_HOUR_SEC : SHIFT_CLOCK_CONSTANTS.MIN_HOUR_SEC}
                 max={SHIFT_CLOCK_CONSTANTS.MAX_HOUR_SEC}
                 step={5}
                 disabled={locked}
-                value={settings.shiftHourSec}
+                value={shown.shiftHourSec}
                 onChange={e => onUpdateSettings({ shiftHourSec: Number(e.target.value) })}
                 className="mt-1 w-full accent-cyan-400"
               />
@@ -226,7 +243,7 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
         </div>
 
         <div className="grid grid-cols-2 gap-2 pt-1">
-          {TOGGLES.map(t => (
+          {TOGGLES.filter(t => !theOffer || !FIXED_IN_THE_OFFER.has(t.key)).map(t => (
             <label
               key={t.key}
               title={t.hint}

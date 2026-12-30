@@ -1,5 +1,6 @@
 import type { EmoteId } from './social.js';
 import type { SecretGoalRecap } from './goals.js';
+import type { OfferMeetingView, OfferRecap } from './offer.js';
 import type { ShiftClockView } from './shiftClock.js';
 import type { FloorChangeView, NightPrivateState, NightSnapshot, PresentedEvidenceView, PunishmentKind } from './night.js';
 
@@ -303,7 +304,7 @@ export interface ShiftBotProfile {
   accessory: AccessoryKind;
 }
 
-export type GameModeOption = 'vanilla' | 'power' | 'sandbox';
+export type GameModeOption = 'vanilla' | 'power' | 'offer' | 'sandbox';
 export type VisionStyleOption = 'hybrid_flashlight' | 'classic_360';
 export type ManagerAggression = 'calm' | 'normal' | 'relentless';
 export type BotDifficulty = 'trainee' | 'regular' | 'veteran';
@@ -571,7 +572,11 @@ export type MatchWinner =
   | 'antagonists'
   | 'scapegoat'
   | 'whistleblower'
-  | 'rogue_agent';
+  | 'rogue_agent'
+  /** The Offer: at least one player escaped. */
+  | 'survivors'
+  /** The Offer: nobody did. */
+  | 'night_manager';
 
 export interface MatchStats {
   durationSec: number;
@@ -599,6 +604,9 @@ export type MatchTimelineKind =
   | 'evidence'
   | 'suspended'
   | 'handcuffed'
+  | 'phone'
+  | 'deal'
+  | 'elevator'
   | 'match_end';
 
 /** One line of the post-match replay log. Only sent once the match is over. */
@@ -662,9 +670,12 @@ export interface MatchOutcome {
   playerStats: MatchPlayerStats[];
   awards: MatchAward[];
   goals: SecretGoalRecap[];
+  /** Null outside The Offer. */
+  offer: OfferRecap | null;
 }
 
-export type MeetingKind = 'report' | 'emergency';
+/** The last two only happen in The Offer: a stop during the night, and the vote at 6 AM. */
+export type MeetingKind = 'report' | 'emergency' | 'elevator' | 'last_elevator';
 export type MeetingStage = 'discussion' | 'voting' | 'reveal';
 export type VoteTarget = string;
 
@@ -688,8 +699,8 @@ export interface MeetingResult {
   ejectedId: string | null;
   ejectedName: string | null;
   ejectedBotId: ShiftBotId | null;
-  reason: 'ejected' | 'suspended' | 'handcuffed' | 'tie' | 'skipped' | 'no_votes';
-  /** Names for a suspension (one) or handcuffs (two). Empty otherwise. */
+  reason: 'ejected' | 'suspended' | 'handcuffed' | 'marked' | 'left_behind' | 'tie' | 'skipped' | 'no_votes';
+  /** Names for a suspension or a mark (one), handcuffs (two) or those left behind. Empty otherwise. */
   punishedNames: string[];
   /** How the voters for the punished player wanted them punished. Null when nobody was, or it was not a choice. */
   punishmentVotes: Record<PunishmentKind, number> | null;
@@ -715,6 +726,8 @@ export interface MeetingView {
   myPunishment: PunishmentKind | null;
   evidence: PresentedEvidenceView[];
   result: MeetingResult | null;
+  /** Null outside The Offer. */
+  offer: OfferMeetingView | null;
 }
 
 export type ChatChannel = 'living' | 'ghost';

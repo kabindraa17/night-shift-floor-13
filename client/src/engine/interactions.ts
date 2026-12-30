@@ -2,6 +2,7 @@ import {
   CCTV_CONSTANTS,
   MEETING_CONSTANTS,
   NIGHT_CONSTANTS,
+  OFFER_RULES,
   POWER_CONSTANTS,
   SABOTAGE_CONSTANTS,
   segmentClearance,
@@ -15,7 +16,7 @@ import {
 import { keyFor } from '../settings/settings';
 import type { RenderedPlayer } from './Interpolator';
 
-export type InteractionKind = 'cctv_close' | 'repair' | 'task' | 'emergency' | 'cctv_desk' | 'evidence' | 'help';
+export type InteractionKind = 'cctv_close' | 'repair' | 'task' | 'emergency' | 'cctv_desk' | 'evidence' | 'help' | 'phone';
 
 export interface InteractionTarget {
   kind: InteractionKind;
@@ -47,7 +48,7 @@ export function evidenceInReach(
 /**
  * Priority order for the interact key & canvas prompt pill:
  * - Ghosts (!local.alive): ONLY next assigned Task step (<=70px)
- * - Living: Close CCTV > Repair active Sabotage (<=75px) > Evidence > Help with a job > Next Task (<=70px)
+ * - Living: Close CCTV > Ringing phone > Repair active Sabotage (<=75px) > Evidence > Help with a job > Next Task (<=70px)
  *           > Emergency Bell (<=90px, no active sabotage) > Security CCTV Desk (<=95px)
  */
 export function computeInteraction(
@@ -103,6 +104,13 @@ export function computeInteraction(
   }
 
   if (priv?.inShaftId) return null;
+
+  const theOffer = priv?.night.offer;
+  if (theOffer?.call) return null;
+  const phone = theOffer?.phones.find(
+    p => p.state === 'ringing' && Math.hypot(local.x - p.x, local.y - p.y) <= OFFER_RULES.PHONE_RADIUS
+  );
+  if (phone) return { kind: 'phone', x: phone.x, y: phone.y, label: `[${use}] ANSWER THE PHONE` };
 
   // 2. Active sabotage repair node
   if (sabotage.kind === 'power' || sabotage.kind === 'meltdown') {
@@ -168,7 +176,7 @@ export function computeInteraction(
   }
 
   // 4. Emergency Meeting Bell (living, within 90px, no active sabotage)
-  if (arena.bellPos && sabotage.kind === null) {
+  if (arena.bellPos && sabotage.kind === null && !theOffer) {
     const dist = Math.hypot(local.x - arena.bellPos.x, local.y - arena.bellPos.y);
     if (dist <= MEETING_CONSTANTS.EMERGENCY_RANGE) {
       return {

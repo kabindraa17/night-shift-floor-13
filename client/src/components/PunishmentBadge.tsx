@@ -18,7 +18,7 @@ export function PunishmentBadge({ night }: PunishmentBadgeProps) {
       <Icon className="h-3.5 w-3.5 shrink-0" />
       <span className="truncate">{night.suspended ? 'Suspended' : `Cuffed to ${night.cuffedToName}`}</span>
       <span className="hidden font-bold text-slate-300 sm:inline">
-        {night.suspended ? 'No abilities until the next meeting' : 'Until the next meeting'}
+        {night.suspended ? 'No abilities until the next meeting' : night.offer ? 'Until the next stop' : 'Until the next meeting'}
       </span>
     </div>
   );

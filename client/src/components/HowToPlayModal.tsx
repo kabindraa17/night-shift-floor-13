@@ -206,6 +206,30 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 </div>
               </div>
 
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4">
+                <h3 className="font-mono text-xs font-black tracking-wider text-rose-300 uppercase">
+                  The Offer: a mode without killers
+                </h3>
+                <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-300">
+                  <li>
+                    <b className="text-slate-100">Goal:</b> be in the elevator at 6 AM and have a seat. There are fewer
+                    seats than people. Finishing 80% of the jobs adds one.
+                  </li>
+                  <li>
+                    <b className="text-slate-100">Phones:</b> if nobody answers a ringing phone, the Night Manager comes to
+                    it. Whoever answers is offered a reserved seat in exchange for a favor. Only they hear it.
+                  </li>
+                  <li>
+                    <b className="text-slate-100">Deals:</b> finish the favor before 6 AM and no vote can take your seat.
+                    Accept and fail, and the Night Manager keeps you.
+                  </li>
+                  <li>
+                    <b className="text-slate-100">Stops:</b> at 2 AM and 4 AM only the people in the elevator talk and
+                    vote. The call log shows which phones were answered, never by whom.
+                  </li>
+                </ul>
+              </div>
+
               <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/8 p-4">
                 <h3 className="font-mono text-xs font-black tracking-wider text-indigo-300 uppercase">
                   The Night: 12 AM to 6 AM

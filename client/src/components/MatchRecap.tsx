@@ -1,4 +1,6 @@
 import {
+  PhoneCall,
+  PhoneOff,
   AlertTriangle,
   Award,
   Bell,
@@ -41,6 +43,9 @@ const KIND_STYLE: Record<MatchTimelineKind, { Icon: LucideIcon; color: string }>
   evidence: { Icon: Fingerprint, color: 'text-amber-200' },
   suspended: { Icon: Lock, color: 'text-orange-300' },
   handcuffed: { Icon: Link2, color: 'text-orange-300' },
+  phone: { Icon: PhoneOff, color: 'text-slate-300' },
+  deal: { Icon: PhoneCall, color: 'text-rose-300' },
+  elevator: { Icon: DoorOpen, color: 'text-amber-300' },
   match_end: { Icon: Flag, color: 'text-white' }
 };
 

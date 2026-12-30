@@ -400,7 +400,7 @@ export function AbilityHud({
     }
 
     // Iconic REPORT button (always visible for living players, lights up bright crimson in range!)
-    buttons.push({
+    if (!privateState.night.offer) buttons.push({
       id: 'r_report',
       keyCap: keyLabel(bindings.report),
       label: 'REPORT',
@@ -444,7 +444,7 @@ export function AbilityHud({
               bgClass: 'border-cyan-300 bg-cyan-500/90 text-slate-950 hover:bg-cyan-400'
             }
           : {
-              label: interaction.kind === 'help' ? 'HELP' : 'USE',
+              label: interaction.kind === 'help' ? 'HELP' : interaction.kind === 'phone' ? 'ANSWER' : 'USE',
               Icon: Hand,
               bgClass: 'border-emerald-300 bg-emerald-500/90 text-slate-950 hover:bg-emerald-400'
             };

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NIGHT_CONSTANTS, SHIFT_BOT_MAP, type ArenaBlueprint, type ChatMessage, type EvidenceItemView, type MeetingView, type PlayerPublicState, type PunishmentKind } from '@ns13/shared';
-import { Bell, CheckCircle2, Megaphone, SkipForward } from 'lucide-react';
+import { Bell, CheckCircle2, DoorClosed, Megaphone, SkipForward } from 'lucide-react';
 import { sound } from '../audio/SoundEngine';
 import { useSettings } from '../settings/settings';
 import { BotAvatar } from './BotAvatar';
 import { ChatPanel } from './ChatPanel';
 import { EjectionCutscene } from './EjectionCutscene';
 import { MeetingEvidence } from './MeetingEvidence';
+import { CallLog } from './OfferHud';
 import { PunishmentPicker } from './PunishmentPicker';
 import { PunishmentReveal } from './PunishmentReveal';
 
@@ -64,6 +65,11 @@ export function MeetingModal({
   const choosesPunishment =
     view.altPunishments && view.seats.filter(s => s.alive).length >= NIGHT_CONSTANTS.PUNISH_MIN_LIVING;
 
+  const elevator = view.offer;
+  const lastElevator = view.kind === 'last_elevator';
+  const mustStay = elevator?.mustStay ?? 0;
+  const elevatorTitle = lastElevator ? 'The last elevator' : 'Elevator stop';
+
   const handleVote = (targetId: string, punishment?: PunishmentKind) => {
     if (targetId !== 'skip' && choosesPunishment && !punishment) {
       setPendingTargetId(targetId);
@@ -75,7 +81,7 @@ export function MeetingModal({
   };
 
   // Dramatic 1.6s Among Us–style Meeting / Body Reported Splash Banner
-  if (splashMeetingId === view.id && view.stage === 'discussion') {
+  if (splashMeetingId === view.id && view.stage === 'discussion' && !elevator) {
     const isReport = view.kind === 'report';
     const callerSeat = view.seats.find(s => s.playerId === view.callerId);
     return (
@@ -116,6 +122,27 @@ export function MeetingModal({
     );
   }
 
+  if (elevator && !elevator.attending && localAlive && view.stage !== 'reveal') {
+    return (
+      <div className="ns13-ui fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/92 p-4 backdrop-blur-md">
+        <div className="w-full max-w-md rounded-2xl border border-night-border bg-night-panel p-6 text-center shadow-2xl" role="status">
+          <DoorClosed className="mx-auto h-12 w-12 text-amber-300" />
+          <h2 className="mt-3 text-lg font-bold text-white">
+            {lastElevator ? 'You missed the last elevator' : 'You missed the elevator'}
+          </h2>
+          <p className="mt-1.5 text-sm text-slate-300">
+            {lastElevator
+              ? 'It is too full, and the people in it are choosing who stays behind.'
+              : `${elevator.attendeeIds.length} people are talking without you. They can vote for you.`}
+          </p>
+          <p className="mt-3 font-mono text-xs text-slate-400">
+            {view.stage === 'discussion' ? 'Talking' : 'Voting'}: {Math.ceil(view.stageRemainingSec)}s
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="ns13-ui fixed inset-0 z-40 flex items-center justify-center bg-[#050810]/90 p-3 backdrop-blur-md">
       <div className="flex h-full max-h-[760px] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-night-border bg-night-panel shadow-2xl">
@@ -132,17 +159,31 @@ export function MeetingModal({
                 <BotAvatar botId={view.reportedVictimBotId} size={42} dead />
               ) : (
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-300">
-                  <Bell className="h-5 w-5" />
+                  {elevator ? <DoorClosed className="h-5 w-5" /> : <Bell className="h-5 w-5" />}
                 </div>
               )}
               <div>
                 <h2 className="font-mono text-sm font-black tracking-wider text-white uppercase">
                   {view.kind === 'report'
                     ? `DOWNED BOT REPORTED: ${view.reportedVictimName ?? 'UNKNOWN'}`
-                    : 'EMERGENCY FLOOR 13 MEETING'}
+                    : elevator
+                      ? elevatorTitle
+                      : 'EMERGENCY FLOOR 13 MEETING'}
                 </h2>
                 <p className="font-mono text-[11px] text-slate-400">
-                  Called by <span className="font-bold text-cyan-300">{view.callerName}</span>
+                  {elevator ? (
+                    lastElevator ? (
+                      <b className="text-rose-300">
+                        {elevator.seats} seats. {mustStay} of you must stay behind.
+                      </b>
+                    ) : (
+                      `${elevator.seats} seats at 6 AM so far`
+                    )
+                  ) : (
+                    <>
+                      Called by <span className="font-bold text-cyan-300">{view.callerName}</span>
+                    </>
+                  )}
                   {view.anonymousVoting ? ' · Anonymous Ballots' : ''}
                 </p>
               </div>
@@ -200,6 +241,8 @@ export function MeetingModal({
                 {view.seats.map(seat => {
                   const isMe = seat.playerId === localPlayerId;
                   const votedForThis = view.myVote === seat.playerId;
+                  const absent = Boolean(elevator && seat.alive && !elevator.attendeeIds.includes(seat.playerId));
+                  const marks = elevator?.marks.find(m => m.playerId === seat.playerId)?.count ?? 0;
                   return (
                     <div
                       key={seat.playerId}
@@ -230,6 +273,8 @@ export function MeetingModal({
                           <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px]">
                             {!seat.alive ? (
                               <span className="text-rose-400">OFFLINE</span>
+                            ) : absent ? (
+                              <span className="text-amber-300">NOT HERE</span>
                             ) : seat.hasVoted ? (
                               <span className="inline-flex items-center gap-0.5 text-emerald-300">
                                 <CheckCircle2 className="h-3 w-3" />
@@ -241,10 +286,15 @@ export function MeetingModal({
                               </span>
                             )}
                           </div>
+                          {marks > 0 && (
+                            <div className="text-[10px] font-bold text-rose-300">
+                              {marks} against at 6 AM
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      {view.stage === 'voting' && seat.alive && (
+                      {view.stage === 'voting' && seat.alive && !(lastElevator && absent) && (
                         <button
                           type="button"
                           disabled={!view.canVote}
@@ -264,6 +314,8 @@ export function MeetingModal({
                 })}
               </div>
 
+              {elevator && <CallLog entries={elevator.callLog} />}
+
               <MeetingEvidence
                 presented={view.evidence}
                 carried={carriedEvidence}
@@ -282,12 +334,16 @@ export function MeetingModal({
                       ? `Discussion in progress — voting unlocks in ${Math.ceil(view.stageRemainingSec)}s.`
                       : view.myVote
                         ? 'Your ballot is locked in. Waiting for remaining crew...'
+                        : elevator
+                          ? lastElevator
+                            ? 'Name someone to leave behind. Those with the most votes stay.'
+                            : 'Name someone, or skip. They start the 6 AM vote with one vote against them.'
                         : choosesPunishment
                           ? 'Vote for a Shift-Bot and choose the punishment, or Skip Vote.'
                           : 'Select a Shift-Bot to eject, or Skip Vote.'}
                 </span>
 
-                <button
+                {!lastElevator && <button
                   type="button"
                   disabled={!view.canVote}
                   onClick={() => handleVote('skip')}
@@ -299,7 +355,7 @@ export function MeetingModal({
                 >
                   <SkipForward className="h-3.5 w-3.5" />
                   {view.myVote === 'skip' ? 'SKIPPED' : 'SKIP VOTE'}
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -308,7 +364,7 @@ export function MeetingModal({
               <ChatPanel
                 messages={chatLog}
                 localAlive={localAlive}
-                canSend={true}
+                canSend={!elevator || elevator.attending || !localAlive}
                 showQuickCallouts={localAlive}
                 currentRoomName={currentRoomName}
                 arena={arena}

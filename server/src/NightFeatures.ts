@@ -14,6 +14,7 @@ import * as ghosts from './GhostEngine.js';
 import * as pairs from './PairEngine.js';
 import * as radio from './RadioEngine.js';
 import * as manager from './NightManagerEngine.js';
+import * as offer from './OfferEngine.js';
 import * as punish from './PunishmentEngine.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
 
@@ -44,6 +45,7 @@ export function createNightState(): NightState {
 
 /** Runs once when a match starts, after roles, tasks and spawns are set. */
 export function startNight(room: ManagedRoom): void {
+  room.offer = room.settings.gameMode === 'offer' ? offer.createOfferState(room) : null;
   if (room.settings.nightManager) manager.startManager(room);
   if (room.settings.evidence) evidence.startEvidence(room);
   if (room.settings.secretGoals) goals.startGoals(room);
@@ -51,6 +53,8 @@ export function startNight(room: ManagedRoom): void {
 
 /** Playing phase only, before bots and movement. */
 export function tickNight(room: ManagedRoom, dtSec: number): void {
+  offer.tickOffer(room, dtSec);
+  if (room.phase !== 'playing') return;
   if (room.settings.nightManager) manager.tickManager(room, dtSec);
   if (room.settings.evidence) evidence.tickEvidence(room, dtSec);
   ghosts.tickGhosts(room, dtSec);
@@ -78,6 +82,7 @@ export function onMeetingEnd(room: ManagedRoom): void {
   ghosts.onMeetingEnd(room);
   if (room.settings.secretGoals) goals.onMeetingEnd(room);
   if (room.settings.nightManager) manager.onMeetingEnd(room);
+  offer.onMeetingEnd(room);
 }
 
 export function onPlayerDown(room: ManagedRoom, target: ServerPlayer, killerId: string): void {
@@ -87,6 +92,7 @@ export function onPlayerDown(room: ManagedRoom, target: ServerPlayer, killerId: 
 
 export function onTaskCompleted(room: ManagedRoom, player: ServerPlayer): void {
   if (!player.alive) ghosts.onGhostTask(room, player);
+  offer.onJobDone(room, player);
 }
 
 export function isSuspended(room: ManagedRoom, player: ServerPlayer): boolean {
@@ -120,6 +126,12 @@ export function handleNightAction(room: ManagedRoom, actor: ServerPlayer, action
       if (!room.settings.radio) return off('The radio');
       if (action.kind === 'radio_send') return radio.sendRadio(room, actor, action);
       return action.kind === 'radio_jam' ? radio.jamRadio(room, actor) : radio.tapRadio(room, actor);
+    case 'phone_answer':
+    case 'offer_reply':
+      if (!room.offer) return off('The Offer');
+      return action.kind === 'phone_answer'
+        ? offer.answerPhone(room, actor)
+        : offer.replyToOffer(room, actor, action.accept === true);
     case 'evidence_collect':
     case 'evidence_present':
     case 'evidence_forge':
@@ -155,6 +167,7 @@ export function buildNightPrivate(room: ManagedRoom, p: ServerPlayer): NightPriv
     pairJob: pairs.pairJobFor(room, p),
     pairOffer: pairs.pairOfferFor(room, p),
     radio: radio.radioFor(room, p),
+    offer: offer.offerViewFor(room, p),
     goal: room.settings.secretGoals ? goals.goalFor(room, p) : null,
     ghostEnergy: !p.alive && room.settings.ghostHaunts ? ghosts.energyOf(room, p) : null,
     ghostWaitSec: ghosts.waitOf(room, p)

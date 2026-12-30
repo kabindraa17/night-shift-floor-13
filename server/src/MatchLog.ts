@@ -1,11 +1,13 @@
 import type {
   MatchAward,
+  OfferRecap,
   MatchPlayerStats,
   MatchTimelineEntry,
   MatchTimelineKind,
   SecretGoalRecap
 } from '@ns13/shared';
 import { goalRecap } from './GoalEngine.js';
+import { offerRecap } from './OfferEngine.js';
 import { shiftTimeLabel } from './ShiftClock.js';
 import type { ManagedRoom, MatchLog, ServerPlayer } from './serverTypes.js';
 
@@ -143,7 +145,7 @@ export function computeAwards(candidates: readonly AwardCandidate[]): MatchAward
 export function buildMatchRecap(
   room: ManagedRoom,
   reason: string
-): { timeline: MatchTimelineEntry[]; playerStats: MatchPlayerStats[]; awards: MatchAward[]; goals: SecretGoalRecap[] } {
+): { timeline: MatchTimelineEntry[]; playerStats: MatchPlayerStats[]; awards: MatchAward[]; goals: SecretGoalRecap[]; offer: OfferRecap | null } {
   const candidates = [...room.players.values()].map(p => {
     const real = p.tasks.filter(t => !t.fake);
     const logged = statsFor(room, p.id);
@@ -161,6 +163,7 @@ export function buildMatchRecap(
   return {
     timeline: [...room.log.timeline, buildEntry(room, 'match_end', reason, {})],
     goals: room.settings.secretGoals ? goalRecap(room) : [],
+    offer: offerRecap(room),
     playerStats: candidates.map(c => c.stats),
     awards: computeAwards(candidates)
   };

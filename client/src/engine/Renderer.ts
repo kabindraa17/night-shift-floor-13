@@ -32,6 +32,7 @@ import { ventArrow } from './ventSteer';
 import { HAUNT_MS, drawEmoteBubble, drawHaunt } from './art/effects';
 import { drawCuffs } from './art/cuffs';
 import { drawEvidence } from './art/evidence';
+import { drawOffer } from './art/phones';
 import { NightManagerSprite, drawDreadEdge, drawLure } from './art/nightManager';
 import { drawKnock, whiteboardWords } from './art/whiteboards';
 import { THEME_PALETTES, rgba } from './art/palette';
@@ -711,6 +712,7 @@ export class GameRenderer {
     }
 
     drawEvidence(ctx, world.night.evidence, timeSec);
+    if (privateState?.night.offer) drawOffer(ctx, privateState.night.offer, timeSec);
 
     // Magnetic Lockdown Doors (red/amber hazard barriers)
     for (const door of world.lockdownWalls) {
