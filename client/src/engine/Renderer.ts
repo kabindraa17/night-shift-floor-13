@@ -33,7 +33,9 @@ import { HAUNT_MS, drawEmoteBubble, drawHaunt } from './art/effects';
 import { drawCuffs } from './art/cuffs';
 import { drawEvidence } from './art/evidence';
 import { drawOffer } from './art/phones';
+import { drawDarkroomProof } from './art/darkroom';
 import { NightManagerSprite, drawDreadEdge, drawLure } from './art/nightManager';
+import { drawTaskIcon } from './art/taskIcons';
 import { drawKnock, whiteboardWords } from './art/whiteboards';
 import { THEME_PALETTES, rgba } from './art/palette';
 import { drawProp } from './art/props';
@@ -127,7 +129,7 @@ function drawTaskStation(
   ctx.ellipse(0, 12, 18, 8, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Pulsing golden Among Us–style interaction highlight if this is the local player's next task
+  // Pulsing golden ring if this is the local player's next task
   if (isNextForLocal) {
     const pulse = 22 + Math.sin(timeSec * 6.5) * 4;
     ctx.fillStyle = 'rgba(250, 204, 21, 0.16)';
@@ -151,50 +153,7 @@ function drawTaskStation(
   ctx.fill();
   ctx.stroke();
 
-  // Task-specific mini icon screen
-  const t = node.taskType;
-  if (t === 'patch_wall_cables') {
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(-10, -8, 20, 14);
-    ctx.strokeStyle = '#06B6D4';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-8, -4);
-    ctx.lineTo(8, -4);
-    ctx.stroke();
-    ctx.strokeStyle = '#F59E0B';
-    ctx.beginPath();
-    ctx.moveTo(-8, 0);
-    ctx.lineTo(8, 0);
-    ctx.stroke();
-    ctx.strokeStyle = '#F43F5E';
-    ctx.beginPath();
-    ctx.moveTo(-8, 4);
-    ctx.lineTo(8, 4);
-    ctx.stroke();
-  } else if (t === 'clinic_scan') {
-    ctx.fillStyle = '#083344';
-    ctx.beginPath();
-    ctx.arc(0, -1, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#22D3EE';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(0, -1, 5 + Math.sin(timeSec * 4) * 1.2, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (t === 'fuse_align' || t === 'server_ping') {
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(-10, -8, 20, 14);
-    for (let i = 0; i < 3; i++) {
-      ctx.fillStyle = i === 1 ? '#F59E0B' : '#10B981';
-      ctx.fillRect(-7 + i * 5.5, -5, 3.5, 8);
-    }
-  } else {
-    ctx.fillStyle = isNextForLocal ? '#FEF08A' : '#38BDF8';
-    ctx.fillRect(-9, -7, 18, 9);
-    ctx.fillStyle = '#475569';
-    ctx.fillRect(-7, 4, 14, 3);
-  }
+  drawTaskIcon(ctx, node.taskType, isNextForLocal);
 
   ctx.restore();
 }
@@ -552,33 +511,31 @@ export class GameRenderer {
 
     // Visual Task Proofs (under darkness mask)
     for (const vp of world.visualProofs) {
-      if (vp.kind === 'fuse') {
-        const rm = arena.rooms.find(r => r.id === vp.roomId);
-        if (rm) {
-          const glow = 0.6 + 0.35 * Math.sin(timeSec * 10);
-          ctx.save();
-          ctx.fillStyle = `rgba(245, 158, 11, ${glow.toFixed(2)})`;
-          ctx.shadowColor = '#F59E0B';
-          ctx.shadowBlur = 20;
-          ctx.fillRect(rm.x + 18, rm.y + 8, rm.width - 36, 9);
-          ctx.restore();
-        }
-      } else {
-        const node = arena.taskNodes.find(n => n.id === vp.nodeId);
-        if (node) {
-          const pulse = 22 + Math.sin(timeSec * 8) * 6;
-          ctx.save();
-          ctx.strokeStyle = vp.kind === 'scan' ? '#22D3EE' : '#10B981';
-          ctx.fillStyle = vp.kind === 'scan' ? 'rgba(34, 211, 238, 0.24)' : 'rgba(16, 185, 129, 0.24)';
-          ctx.lineWidth = 3.2;
-          ctx.shadowColor = vp.kind === 'scan' ? '#22D3EE' : '#10B981';
-          ctx.shadowBlur = 18;
-          ctx.beginPath();
-          ctx.arc(node.x, node.y, pulse, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.restore();
-        }
+      const room = arena.rooms.find(r => r.id === vp.roomId);
+      const node = arena.taskNodes.find(n => n.id === vp.nodeId);
+      if (vp.kind === 'fuse' && room) {
+        const glow = 0.6 + 0.35 * Math.sin(timeSec * 10);
+        ctx.save();
+        ctx.fillStyle = `rgba(245, 158, 11, ${glow.toFixed(2)})`;
+        ctx.shadowColor = '#F59E0B';
+        ctx.shadowBlur = 20;
+        ctx.fillRect(room.x + 18, room.y + 8, room.width - 36, 9);
+        ctx.restore();
+      } else if (vp.kind === 'darkroom' && room && node) {
+        drawDarkroomProof(ctx, room, node, timeSec);
+      } else if (vp.kind === 'server' && node) {
+        const pulse = 22 + Math.sin(timeSec * 8) * 6;
+        ctx.save();
+        ctx.strokeStyle = '#10B981';
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+        ctx.lineWidth = 3.2;
+        ctx.shadowColor = '#10B981';
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
       }
     }
 

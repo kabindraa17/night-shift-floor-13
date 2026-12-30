@@ -334,10 +334,11 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                 </section>
               ))}
               <p className="text-xs text-slate-400">
-                {MAP_CATALOG.filter(m => getPlayableArena(m.id).taskNodes.some(t => t.taskType === 'clinic_scan'))
+                {MAP_CATALOG.filter(m => getPlayableArena(m.id).taskNodes.some(t => t.taskType === 'develop_photo'))
                   .map(m => m.name.split(' — ')[0])
                   .join(', ')}{' '}
-                also have a Wellness Bio-Scan, which proves you are crew to anyone watching.
+                also have {TASK_DEFS.develop_photo.name}. A red lamp then lights the room, which proves you are crew to anyone
+                watching.
               </p>
             </div>
           )}

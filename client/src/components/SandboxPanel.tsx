@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState, type MouseEvent } from 'react';
 import {
-  CORE_TASK_TYPES,
+  ALL_TASK_TYPES,
   MAP_CATALOG,
   ROLE_SPECS,
   SHIFT_CLOCK_CONSTANTS,
@@ -61,8 +61,6 @@ const PROTAGONIST_ROLES: readonly RoleId[] = [
 const ANTAGONIST_ROLES: readonly RoleId[] = ['saboteur', 'mimic', 'cleaner'];
 
 const NEUTRAL_ROLES: readonly RoleId[] = ['scapegoat', 'whistleblower', 'rogue_agent'];
-
-const ALL_TASK_TYPES: readonly TaskType[] = [...CORE_TASK_TYPES, 'clinic_scan'];
 
 export function SandboxPanel({
   arena,
@@ -381,7 +379,7 @@ export function SandboxPanel({
                             : def.visualProof
                               ? 'Visual proof'
                               : 'Single step'
-                          : 'Large maps only (Floor 13 / Penthouse 14)'}
+                          : 'Not on this map'}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">

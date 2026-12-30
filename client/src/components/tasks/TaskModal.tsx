@@ -3,10 +3,14 @@ import { TASK_DEFS, type ActionAck, type AssignedTaskView } from '@ns13/shared';
 import { X } from 'lucide-react';
 import { keyLabel, moveKeysLabel } from '../../settings/bindings';
 import { useSettings } from '../../settings/settings';
+import { Darkroom } from './Darkroom';
 import { DragToTarget } from './DragToTarget';
+import { NightLog } from './NightLog';
 import { OrderedTap } from './OrderedTap';
 import { PatternPad } from './PatternPad';
+import { QuietPipes } from './QuietPipes';
 import { TimingHoldBar } from './TimingHoldBar';
+import { TripSwitches } from './TripSwitches';
 import { TwoStageProgress } from './TwoStageProgress';
 import { WaveTuner } from './WaveTuner';
 
@@ -98,7 +102,7 @@ export function TaskModal({ task, nodeId, onComplete, onCancel, onFail }: TaskMo
       className="fixed inset-0 z-30 flex items-center justify-center bg-[#04070F]/75 p-4 backdrop-blur-sm"
     >
       <div
-        className="relative w-full max-w-md overflow-hidden rounded-2xl border-4 border-slate-700 bg-gradient-to-b from-[#161F31] to-[#0E1524] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
+        className="relative max-h-full w-full max-w-md overflow-x-hidden overflow-y-auto rounded-2xl border-4 border-slate-700 bg-gradient-to-b from-[#161F31] to-[#0E1524] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
       >
         {/* Corner metallic housing rivets */}
         <span className="pointer-events-none absolute top-2.5 left-2.5 h-2 w-2 rounded-full bg-slate-600" />
@@ -136,7 +140,6 @@ export function TaskModal({ task, nodeId, onComplete, onCancel, onFail }: TaskMo
             <DragToTarget
               key={gameKey}
               variant={def.variant}
-              taskType={task.taskType}
               onComplete={() => handlePrimitiveDone()}
               onFail={onFail}
             />
@@ -165,6 +168,12 @@ export function TaskModal({ task, nodeId, onComplete, onCancel, onFail }: TaskMo
           {def.primitive === 'pattern' && <PatternPad key={gameKey} onComplete={() => handlePrimitiveDone()} onFail={onFail} />}
           {def.primitive === 'ordered_tap' && <OrderedTap key={gameKey} onComplete={() => handlePrimitiveDone()} onFail={onFail} />}
           {def.primitive === 'tune' && <WaveTuner key={gameKey} onComplete={() => handlePrimitiveDone()} />}
+          {def.primitive === 'night_log' && <NightLog key={gameKey} onComplete={() => handlePrimitiveDone()} onFail={onFail} />}
+          {def.primitive === 'switches' && (
+            <TripSwitches key={gameKey} stepIndex={task.stepIndex} onComplete={() => handlePrimitiveDone()} />
+          )}
+          {def.primitive === 'pipes' && <QuietPipes key={gameKey} onComplete={() => handlePrimitiveDone()} onFail={onFail} />}
+          {def.primitive === 'darkroom' && <Darkroom key={gameKey} onComplete={() => handlePrimitiveDone()} onFail={onFail} />}
         </div>
 
         {error && (
