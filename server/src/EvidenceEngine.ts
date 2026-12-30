@@ -316,7 +316,7 @@ function stillDraft(
   return {
     kind: 'cctv_still',
     title: `Camera still: ${camera.name}`,
-    detail: `${count} Shift-Bot${count === 1 ? '' : 's'} near ${zoneName} at ${label}. ${count === 1 ? 'It' : 'One'} is ${color}.`,
+    detail: `${count} ${count === 1 ? 'person' : 'people'} near ${zoneName} at ${label}. ${count === 1 ? 'They wore' : 'One wore'} ${color}.`,
     pointsTo: [shown.playerId],
     roomId: camera.roomId
   };
@@ -392,7 +392,7 @@ function sceneDraft(room: ManagedRoom, kind: EvidenceKind, scene: Scene): Draft 
     return latest ? draftFromStill(room, latest, scene.victimId) : null;
   }
 
-  if (byManager) return castDraft(zone, scene.label, 'match no Shift-Bot', []);
+  if (byManager) return castDraft(zone, scene.label, 'match nobody on this shift', []);
   const killer = room.players.get(scene.killerId);
   if (!killer || killer.id === scene.victimId) return null;
   if (Math.hypot(killer.x - scene.x, killer.y - scene.y) > TRACK_RANGE) return null;

@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ShiftBotId } from '@ns13/shared';
-import { drawShiftBot } from '../engine/drawShiftBot';
-import type { RenderedPlayer } from '../engine/Interpolator';
+import { drawPortrait } from '../engine/art/people/portrait';
 
 interface BotAvatarProps {
   botId: ShiftBotId;
@@ -10,6 +9,7 @@ interface BotAvatarProps {
   className?: string;
 }
 
+/** Portrait of a character: face and shoulders when small, the whole person when there is room. */
 export function BotAvatar({ botId, size = 44, dead = false, className = '' }: BotAvatarProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -25,38 +25,7 @@ export function BotAvatar({ botId, size = 44, dead = false, className = '' }: Bo
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
 
-    const scale = size / 58;
-    ctx.save();
-    ctx.translate(size / 2, size * 0.6);
-    ctx.scale(scale, scale);
-
-    const synthetic: RenderedPlayer = {
-      id: botId,
-      name: botId,
-      botId,
-      isBot: false,
-      isHost: false,
-      connected: true,
-      alive: !dead,
-      x: 0,
-      y: 0,
-      vx: 0,
-      vy: 0,
-      aimAngle: 0.2,
-      watchingCctv: false,
-      workingTask: false,
-      disguisedAsBotId: null,
-      disguisedName: null,
-      inShaft: false,
-      shieldedForViewer: false,
-      allyForViewer: false,
-      spawnProtected: false,
-      emote: null,
-      isLocal: false
-    };
-
-    drawShiftBot(ctx, { player: synthetic, timeSec: 0, hideNamePill: true });
-    ctx.restore();
+    drawPortrait(ctx, botId, size, dead);
   }, [botId, size, dead]);
 
   return (

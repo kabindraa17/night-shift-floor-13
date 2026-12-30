@@ -115,7 +115,7 @@ export function ShiftSettings({ settings, isHost, effectivePlayers, onUpdateSett
             {settings.spawnMode === 'hybrid'
               ? 'Round 1 begins together at the hub; after meetings players return safely to their prior rooms (3s spawn shield).'
               : settings.spawnMode === 'scattered'
-                ? 'All Shift-Bots scatter across safe rooms with anti-1v1 trap protection (3s spawn shield).'
+                ? 'Everyone scatters across safe rooms with anti-1v1 trap protection (3s spawn shield).'
                 : 'Everyone starts together around the central bell ring every round (3s spawn shield).'}
           </p>
         </label>

@@ -25,7 +25,7 @@ const STYLE_LABELS: Record<KillAnimationStyle, string> = {
   blade_slash: 'ENERGY BLADE',
   wire_snare: 'GRAPPLE SNARE',
   shock_baton: 'OVERCHARGE ZAP',
-  visor_beam: 'PLASMA VISOR'
+  visor_beam: 'BLINDING FLASH'
 };
 
 function isFleeKey(code: string): boolean {
@@ -83,7 +83,7 @@ export function EliminatedCutscene({ data, onDismiss }: EliminatedCutsceneProps)
     : isStun
       ? 'NEUTRALIZED'
       : isMisfire
-        ? 'SUIT OVERLOAD'
+        ? 'BACKFIRED'
         : 'ELIMINATED';
 
   const subtitle = isKillerView

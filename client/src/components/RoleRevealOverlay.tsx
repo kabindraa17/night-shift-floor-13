@@ -108,7 +108,7 @@ export function RoleRevealOverlay({
 
         <p className="mt-2 max-w-xl text-sm font-medium text-slate-300">{theme.tagline}</p>
 
-        {/* Shift-Bot Spotlight Lineup */}
+        {/* Crew Spotlight Lineup */}
         <div className="mt-8 flex flex-wrap items-end justify-center gap-3 sm:gap-4">
           {lineup.map(p => {
             const isMe = p.id === localPlayerId;

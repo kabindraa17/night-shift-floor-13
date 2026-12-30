@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SHIFT_BOTS, type PlayerPublicState, type ShiftBotId } from '@ns13/shared';
+import { BotAvatar } from '../BotAvatar';
 
 interface PlayerCustomizerProps {
   players: PlayerPublicState[];
@@ -22,7 +23,7 @@ export function PlayerCustomizer({ players, localPlayer, onSelectBot, onUpdateNa
   return (
     <section className="space-y-2.5 border-t border-night-border pt-3">
       <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-slate-300">
-        Your Name &amp; Color
+        Your Name &amp; Character
       </h2>
 
       <form
@@ -63,13 +64,9 @@ export function PlayerCustomizer({ players, localPlayer, onSelectBot, onUpdateNa
               type="button"
               disabled={takenByHuman}
               onClick={() => onSelectBot(bot.id)}
-              title={
-                takenByHuman
-                  ? `${bot.colorName} (taken by another player)`
-                  : heldByBot
-                    ? `${bot.colorName} (swap with bot)`
-                    : bot.colorName
-              }
+              title={`${bot.colorName}, ${bot.job}${
+                takenByHuman ? ' (taken by another player)' : heldByBot ? ' (swap with bot)' : ''
+              }`}
               className={`flex flex-col items-center gap-1 rounded-lg border p-1 transition ${
                 isMine
                   ? 'border-cyan-400 bg-cyan-500/15'
@@ -78,10 +75,8 @@ export function PlayerCustomizer({ players, localPlayer, onSelectBot, onUpdateNa
                     : 'border-night-border bg-night-bg hover:border-slate-500'
               }`}
             >
-              <span
-                className="h-5 w-5 rounded-full border-2 border-[#0B0F19]"
-                style={{ backgroundColor: bot.chassisColor }}
-              />
+              <BotAvatar botId={bot.id} size={38} />
+              <span className="h-1 w-7 rounded-full" style={{ backgroundColor: bot.chassisColor }} />
               <span className="truncate text-[9.5px] font-semibold text-slate-300">
                 {bot.colorName}
               </span>

@@ -155,7 +155,7 @@ describe('real evidence is true', () => {
     throw new Error('no direction clue in 30 tries');
   });
 
-  it('counts only the Shift-Bots a camera could see, and nothing in a blackout', () => {
+  it('counts only the people a camera could see, and nothing in a blackout', () => {
     const g = game();
     const cam = g.room.arena.cctvCameras[0];
     for (const n of ['amy', 'cat', 'dan', 'eve', 'Hana']) g.put(n, 40, 40);
@@ -201,7 +201,7 @@ describe('real evidence is true', () => {
       expect(g.ev().floor.length).toBeGreaterThan(0);
       for (const { item } of g.ev().floor) {
         for (const id of item.pointsTo) expect(id).toBe(g.who('ben').id);
-        if (item.kind === 'footprint_cast') expect(item.detail).toContain('match no Shift-Bot');
+        if (item.kind === 'footprint_cast') expect(item.detail).toContain('match nobody on this shift');
       }
     }
   });
@@ -326,7 +326,7 @@ describe('forging and destroying', () => {
     expect(mine.detail).toContain(pointer);
     const wording = {
       badge_log: /^Last badges into .+: .+ \(\d+s\)\.$/,
-      cctv_still: /^\d Shift-Bots? near .+ at \d+s\. (It|One) is .+\.$/,
+      cctv_still: /^\d (person|people) near .+ at \d+s\. (They|One) wore .+\.$/,
       footprint_cast: /^Tracks found in .+ at \d+s match .+ or .+\.$/
     }[kind];
     expect(mine.detail).toMatch(wording);
