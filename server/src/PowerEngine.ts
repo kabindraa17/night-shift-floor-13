@@ -363,7 +363,7 @@ export function useQ(
         room,
         actor,
         'stun',
-        `Stun Shot misfired on innocent ${target.name}—suit shorted out!`,
+        `Stun Shot misfired on innocent ${target.name}, and the shock came back!`,
         'bad'
       );
     }
@@ -424,7 +424,7 @@ export function usePrimary(
         }
       }
       if (!bestBody) {
-        return { ok: false, error: 'Move closer to a downed Shift-Bot to run Forensics.' };
+        return { ok: false, error: 'Move closer to a body to run Forensics.' };
       }
 
       actor.primaryCooldownSec = POWER_CONSTANTS.FORENSICS_COOLDOWN_SEC;
@@ -446,7 +446,7 @@ export function usePrimary(
           ? `shaft used nearby ~${Math.round(Math.abs(closestShaftDelta))}s ${closestShaftDelta < 0 ? 'before' : 'after'}`
           : 'no shaft activity nearby';
       const traceNote =
-        bestBody.killerId === NIGHT_CONSTANTS.MANAGER_KILLER_ID ? ' · no Shift-Bot traces on the body' : '';
+        bestBody.killerId === NIGHT_CONSTANTS.MANAGER_KILLER_ID ? ' · no human traces on the body' : '';
 
       pushIntel(
         room,
@@ -464,7 +464,7 @@ export function usePrimary(
       }
       const target = pickLivingTarget(room, actor, POWER_CONSTANTS.SHIELD_RANGE, preferredTargetId);
       if (!target) {
-        return { ok: false, error: 'No living Shift-Bot within shield range.' };
+        return { ok: false, error: 'Nobody alive within shield range.' };
       }
       actor.primaryCharges = 0;
       actor.shieldTargetId = target.id;
@@ -492,7 +492,7 @@ export function usePrimary(
       }
       const target = pickLivingTarget(room, actor, POWER_CONSTANTS.MIMIC_RANGE, preferredTargetId);
       if (!target) {
-        return { ok: false, error: 'No living Shift-Bot within mimic range.' };
+        return { ok: false, error: 'Nobody alive within mimic range.' };
       }
       // A bubble that carried over the change of face would give the mimic away.
       clearEmote(actor);
@@ -522,7 +522,7 @@ export function usePrimary(
         }
       }
       if (bestIdx < 0) {
-        return { ok: false, error: 'No downed Shift-Bot within sweep range.' };
+        return { ok: false, error: 'No body within sweep range.' };
       }
 
       const [removed] = room.bodies.splice(bestIdx, 1);
@@ -571,7 +571,7 @@ export function usePrimary(
         c => !actor.leakTags.includes(c.id)
       );
       if (!target) {
-        return { ok: false, error: 'No untagged living Shift-Bot in range.' };
+        return { ok: false, error: 'Nobody untagged and alive in range.' };
       }
 
       actor.leakTags.push(target.id);
@@ -619,7 +619,7 @@ export function useSecondary(
 
   const target = pickLivingTarget(room, actor, POWER_CONSTANTS.AUDIT_RANGE, preferredTargetId);
   if (!target) {
-    return { ok: false, error: 'No living Shift-Bot within Audit range.' };
+    return { ok: false, error: 'Nobody alive within Audit range.' };
   }
 
   actor.secondaryCharges = Math.max(0, (actor.secondaryCharges ?? 1) - 1);

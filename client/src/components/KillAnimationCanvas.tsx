@@ -1,11 +1,8 @@
 import { useEffect, useRef } from 'react';
-import {
-  SHIFT_BOT_MAP,
-  type AccessoryKind,
-  type KillAnimationStyle,
-  type ShiftBotId
-} from '@ns13/shared';
+import type { KillAnimationStyle, ShiftBotId } from '@ns13/shared';
 import { sound } from '../audio/SoundEngine';
+import { drawActor, drawLostThings, handOffset, type Landing } from '../engine/art/people/actor';
+import type { Mood } from '../engine/art/people/types';
 
 interface KillAnimationCanvasProps {
   attackerBotId: ShiftBotId;
@@ -27,7 +24,18 @@ interface BurstParticle {
   color: string;
 }
 
-type VisorMood = 'calm' | 'menace' | 'shock' | 'pain' | 'dead';
+/** Raised level with the victim's eyes. */
+const TORCH_HAND = { forward: 11, up: 9 } as const;
+/** Where the victim stands when hit, and where their things land clear of them. */
+const LOST: Record<KillAnimationStyle | 'misfire', Landing & { x: number }> = {
+  blade_slash: { x: 475, torch: 40, hat: -138 },
+  wire_snare: { x: 500, torch: 90, hat: -34 },
+  shock_baton: { x: 470, torch: -66, hat: 142 },
+  visor_beam: { x: 505, torch: -84, hat: -12 },
+  misfire: { x: 360, torch: -112, hat: 104 }
+};
+/** Warm sparks. Red ones would look like blood. */
+const SPARK = '#FDE68A';
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -41,392 +49,6 @@ function easeOutCubic(t: number): number {
 function easeInOutQuad(t: number): number {
   const x = clamp01(t);
   return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
-}
-
-function drawCutsceneAccessory(ctx: CanvasRenderingContext2D, accessory: AccessoryKind, timeSec: number): void {
-  ctx.save();
-  ctx.strokeStyle = '#0B0F19';
-  ctx.lineWidth = 3.2;
-  ctx.lineJoin = 'round';
-  switch (accessory) {
-    case 'clipboard':
-      ctx.fillStyle = '#B45309';
-      ctx.beginPath();
-      ctx.roundRect(-14, -38, 28, 15, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#CBD5E1';
-      ctx.fillRect(-6, -42, 12, 6);
-      ctx.strokeRect(-6, -42, 12, 6);
-      break;
-    case 'headphones':
-      ctx.lineWidth = 6.5;
-      ctx.beginPath();
-      ctx.arc(0, -19, 24, Math.PI * 1.08, Math.PI * 1.92);
-      ctx.stroke();
-      ctx.strokeStyle = '#E2E8F0';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-      ctx.fillStyle = '#0891B2';
-      ctx.strokeStyle = '#0B0F19';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(-28, -20, 8, 17, 4);
-      ctx.roundRect(20, -20, 8, 17, 4);
-      ctx.fill();
-      ctx.stroke();
-      break;
-    case 'antenna':
-      ctx.beginPath();
-      ctx.moveTo(0, -26);
-      ctx.lineTo(0, -42);
-      ctx.stroke();
-      ctx.fillStyle = '#FBBF24';
-      ctx.beginPath();
-      ctx.arc(0, -45, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      break;
-    case 'security_cap':
-      ctx.fillStyle = '#1E3A8A';
-      ctx.beginPath();
-      ctx.roundRect(-20, -37, 40, 13, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(-23, -28, 46, 5);
-      ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.arc(0, -31, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    case 'beret':
-      ctx.save();
-      ctx.rotate(-0.18);
-      ctx.fillStyle = '#6D28D9';
-      ctx.beginPath();
-      ctx.ellipse(3, -33, 21, 9, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-      break;
-    case 'sprout':
-      ctx.beginPath();
-      ctx.moveTo(0, -26);
-      ctx.quadraticCurveTo(0, -37, 3, -41);
-      ctx.stroke();
-      ctx.fillStyle = '#34D399';
-      ctx.beginPath();
-      ctx.ellipse(-7, -38, 8, 4.2, -0.4, 0, Math.PI * 2);
-      ctx.ellipse(9, -39, 8, 4.2, 0.35, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      break;
-    case 'bow':
-      ctx.fillStyle = '#F472B6';
-      ctx.beginPath();
-      ctx.moveTo(0, -31);
-      ctx.lineTo(-14, -40);
-      ctx.lineTo(-14, -24);
-      ctx.closePath();
-      ctx.moveTo(0, -31);
-      ctx.lineTo(14, -40);
-      ctx.lineTo(14, -24);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-    case 'hardhat':
-      ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.arc(0, -26, 21, Math.PI, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillRect(-25, -28, 50, 5.5);
-      ctx.strokeRect(-25, -28, 50, 5.5);
-      break;
-    case 'bowtie':
-      ctx.fillStyle = '#F43F5E';
-      ctx.beginPath();
-      ctx.moveTo(0, 16);
-      ctx.lineTo(-9, 11);
-      ctx.lineTo(-9, 21);
-      ctx.closePath();
-      ctx.moveTo(0, 16);
-      ctx.lineTo(9, 11);
-      ctx.lineTo(9, 21);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      break;
-    case 'halo': {
-      const hover = Math.sin(timeSec * 6) * 2.2;
-      ctx.strokeStyle = '#5EEAD4';
-      ctx.shadowColor = '#14B8A6';
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.ellipse(0, -39 + hover, 17, 5.5, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      break;
-    }
-    case 'beanie':
-      ctx.fillStyle = '#C2410C';
-      ctx.beginPath();
-      ctx.arc(0, -26, 20, Math.PI, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FED7AA';
-      ctx.beginPath();
-      ctx.arc(0, -47, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      break;
-    case 'toque':
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.roundRect(-16, -37, 32, 13, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(-8, -39, 8.5, 0, Math.PI * 2);
-      ctx.arc(0, -42, 10, 0, Math.PI * 2);
-      ctx.arc(8, -39, 8.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      break;
-  }
-  ctx.restore();
-}
-
-function drawActorBot(
-  ctx: CanvasRenderingContext2D,
-  opts: {
-    botId: ShiftBotId;
-    x: number;
-    y: number;
-    scale?: number;
-    rotation?: number;
-    facing?: 1 | -1;
-    mood: VisorMood;
-    timeSec: number;
-    xray?: boolean;
-    whiteFlash?: number;
-    sweat?: boolean;
-    visorOpen?: number;
-  }
-): void {
-  const {
-    botId,
-    x,
-    y,
-    scale = 1,
-    rotation = 0,
-    facing = 1,
-    mood,
-    timeSec,
-    xray = false,
-    whiteFlash = 0,
-    sweat = false,
-    visorOpen = 0
-  } = opts;
-  const profile = SHIFT_BOT_MAP[botId];
-
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(rotation);
-  ctx.scale(scale, scale);
-
-  // Ground shadow (only when roughly upright)
-  if (Math.abs(rotation) < 0.7) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.beginPath();
-    ctx.ellipse(0, 32, 28, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Feet
-  ctx.fillStyle = xray ? '#0F172A' : '#1E293B';
-  ctx.strokeStyle = '#0B0F19';
-  ctx.lineWidth = 3.8;
-  ctx.beginPath();
-  ctx.roundRect(-17, 16, 13, 13, 5);
-  ctx.roundRect(4, 16, 13, 13, 5);
-  ctx.fill();
-  ctx.stroke();
-
-  // Backpack
-  const packX = facing > 0 ? -31 : 18;
-  ctx.fillStyle = xray ? '#1E293B' : profile.chassisColor;
-  ctx.strokeStyle = '#0B0F19';
-  ctx.lineWidth = 4.2;
-  ctx.beginPath();
-  ctx.roundRect(packX, -15, 13, 28, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  // Chassis
-  ctx.fillStyle = xray ? '#090D18' : profile.chassisColor;
-  ctx.strokeStyle = xray ? '#38BDF8' : '#0B0F19';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.roundRect(-23, -26, 46, 44, 14);
-  ctx.fill();
-
-  if (!xray) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(-23, -26, 46, 44, 14);
-    ctx.clip();
-    ctx.fillStyle = 'rgba(2, 6, 23, 0.24)';
-    ctx.fillRect(-25, 6, 50, 16);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
-    ctx.beginPath();
-    ctx.roundRect(-19, -22, 38, 9, 5);
-    ctx.fill();
-    ctx.restore();
-  } else {
-    // Glowing X-ray robotic skeleton ribs inside chassis!
-    ctx.strokeStyle = '#BAE6FD';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, -14);
-    ctx.lineTo(0, 12);
-    for (const ry of [-8, -1, 6]) {
-      ctx.moveTo(-11, ry);
-      ctx.lineTo(11, ry);
-    }
-    ctx.stroke();
-  }
-
-  ctx.strokeStyle = xray ? '#38BDF8' : '#0B0F19';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.roundRect(-23, -26, 46, 44, 14);
-  ctx.stroke();
-
-  // Visor Screen
-  const vx = facing * 4;
-  ctx.fillStyle = '#0B1220';
-  ctx.strokeStyle = '#060A12';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.roundRect(-16 + vx, -16, 32, 20, 7);
-  ctx.fill();
-  ctx.stroke();
-
-  if (visorOpen > 0.05) {
-    // Flip-up visor shutter exposing glowing plasma emitter core!
-    const glowR = 6 + visorOpen * 6;
-    ctx.fillStyle = '#F43F5E';
-    ctx.shadowColor = '#F43F5E';
-    ctx.shadowBlur = 18 * visorOpen;
-    ctx.beginPath();
-    ctx.arc(vx, -6, glowR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFF1F2';
-    ctx.beginPath();
-    ctx.arc(vx, -6, glowR * 0.48, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-  } else {
-    // Expressive cartoon visor moods
-    ctx.save();
-    ctx.translate(vx, -6);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (mood === 'calm') {
-      ctx.fillStyle = '#67E8F9';
-      ctx.beginPath();
-      ctx.arc(-6, 0, 2.8, 0, Math.PI * 2);
-      ctx.arc(6, 0, 2.8, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (mood === 'menace') {
-      ctx.strokeStyle = '#FB7185';
-      ctx.fillStyle = '#FB7185';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-10, -4);
-      ctx.lineTo(-2, -1);
-      ctx.moveTo(10, -4);
-      ctx.lineTo(2, -1);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(-5, 2, 2.4, 0, Math.PI * 2);
-      ctx.arc(5, 2, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (mood === 'shock') {
-      ctx.strokeStyle = '#FEF08A';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(-6.5, 0, 4.5, 0, Math.PI * 2);
-      ctx.arc(6.5, 0, 4.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#FEF08A';
-      ctx.beginPath();
-      ctx.arc(-6.5, 0, 1.6, 0, Math.PI * 2);
-      ctx.arc(6.5, 0, 1.6, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (mood === 'pain') {
-      ctx.strokeStyle = '#FDE047';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-10, -4);
-      ctx.lineTo(-3, 0);
-      ctx.lineTo(-10, 4);
-      ctx.moveTo(10, -4);
-      ctx.lineTo(3, 0);
-      ctx.lineTo(10, 4);
-      ctx.stroke();
-    } else {
-      // Cracked crimson X_X visor
-      ctx.strokeStyle = '#F43F5E';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-10, -4.5);
-      ctx.lineTo(-3, 3.5);
-      ctx.moveTo(-3, -4.5);
-      ctx.lineTo(-10, 3.5);
-      ctx.moveTo(3, -4.5);
-      ctx.lineTo(10, 3.5);
-      ctx.moveTo(10, -4.5);
-      ctx.lineTo(3, 3.5);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // Facing-aware top accessory
-  ctx.save();
-  if (facing < 0) ctx.scale(-1, 1);
-  drawCutsceneAccessory(ctx, profile.accessory, timeSec);
-  ctx.restore();
-
-  // Panic sweat drop
-  if (sweat) {
-    const sy = -30 + ((timeSec * 30) % 14);
-    ctx.fillStyle = '#38BDF8';
-    ctx.strokeStyle = '#0B0F19';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(facing * -26, sy, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // White hit-flash overlay
-  if (whiteFlash > 0.02) {
-    ctx.globalAlpha = clamp01(whiteFlash);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.roundRect(-25, -28, 50, 48, 15);
-    ctx.fill();
-  }
-
-  ctx.restore();
 }
 
 function drawJaggedBolt(
@@ -506,7 +128,7 @@ export function KillAnimationCanvas({
           vrot: (Math.random() - 0.5) * 14,
           size: i < 8 ? 11 : 4 + Math.random() * 5,
           kind: i < 8 ? 'paper' : i % 2 === 0 ? 'spark' : 'shard',
-          color: i < 8 ? '#F8FAFC' : i % 2 === 0 ? '#FFFFFF' : accent
+          color: i < 8 ? '#F8FAFC' : i % 2 === 0 ? '#FFFFFF' : SPARK
         });
       }
     };
@@ -600,25 +222,25 @@ export function KillAnimationCanvas({
       let attY = floorY;
       let attRot = 0;
       let attFacing: 1 | -1 = 1;
-      let attMood: VisorMood = 'menace';
-      let attVisorOpen = 0;
+      let attHand: { forward: number; up: number } | undefined;
+      /** How far the torch has charged up for the blinding flash. */
+      let glare = 0;
 
       let vicX = 485;
       let vicY = floorY;
       let vicRot = 0;
       let vicFacing: 1 | -1 = -1;
-      let vicMood: VisorMood = p < 0.2 ? 'calm' : p < 0.39 ? 'shock' : p < 0.62 ? 'pain' : 'dead';
-      let vicXray = false;
+      let vicMood: Mood = p < 0.2 ? 'calm' : p < 0.39 ? 'shock' : p < 0.62 ? 'pain' : 'out';
+      let vicShadow = false;
       let vicFlash = 0;
-      let vicSweat = p >= 0.18 && p < 0.42;
 
       if (isMisfire) {
-        // Night Guard self-overload misfire
+        // The Night Guard's own stun shot goes off in their hands
         vicX = W * 0.5;
         vicY = floorY;
         vicFacing = 1;
-        vicMood = p < 0.36 ? 'shock' : p < 0.65 ? 'pain' : 'dead';
-        vicXray = p >= 0.38 && p <= 0.64 && Math.floor(elapsedMs / 55) % 2 === 0;
+        vicMood = p < 0.36 ? 'shock' : p < 0.65 ? 'pain' : 'out';
+        vicShadow = p >= 0.38 && p <= 0.64 && Math.floor(elapsedMs / 55) % 2 === 0;
         vicFlash = p >= 0.38 && p <= 0.48 ? 1 - (p - 0.38) / 0.1 : 0;
         if (p >= 0.55) {
           const ft = easeOutCubic((p - 0.55) / 0.32);
@@ -630,7 +252,8 @@ export function KillAnimationCanvas({
           spawnBurst(vicX, vicY - 8);
         }
       } else if (killStyle === 'blade_slash') {
-        // 1) ENERGY BLADE SLASH: crouch -> blinding dash past victim -> diagonal crimson crescent -> split & topple!
+        // 1) Blade: crouch, dash past the victim, one bright arc, then they fold and fall
+        attHand = p < 0.35 ? { forward: 6, up: 9 } : { forward: 13, up: 6 };
         if (p < 0.35) {
           const wt = easeInOutQuad(p / 0.35);
           attX = 160 + wt * 80;
@@ -656,8 +279,9 @@ export function KillAnimationCanvas({
           vicRot = -ft * 1.5;
         }
       } else if (killStyle === 'wire_snare') {
-        // 2) GRAPPLE WIRE SNARE: chest latch snaps -> crimson cable whips across -> yanks & slams victim!
+        // 2) Snare: a cable whips across, pulls the victim off their feet and drops them
         attX = 190;
+        attHand = p < 0.56 ? { forward: 13 - (p < 0.38 ? 0 : 5), up: 7 } : { forward: 8, up: 3 };
         if (p < 0.36) {
           attRot = -0.1 * easeOutCubic(p / 0.36);
           vicX = 515;
@@ -679,7 +303,8 @@ export function KillAnimationCanvas({
           vicRot = -0.65 - st * 0.85;
         }
       } else if (killStyle === 'shock_baton') {
-        // 3) OVERCHARGE SHOCK BATON: attacker leaps overhead -> slams lightning baton -> X-ray jolt -> collapse!
+        // 3) Shock baton: leap, swing down, the lights jump between bright and black, then a collapse
+        attHand = { forward: 5 + 8 * clamp01((p - 0.28) / 0.1), up: 25 - 19 * clamp01((p - 0.28) / 0.1) };
         if (p < 0.38) {
           const lt = easeInOutQuad(p / 0.38);
           attX = 185 + lt * 185;
@@ -691,7 +316,7 @@ export function KillAnimationCanvas({
           attY = floorY;
           attRot = 0.18;
           vicX = 470 + Math.sin(nowMs * 0.2) * 5;
-          vicXray = Math.floor(elapsedMs / 50) % 2 === 0;
+          vicShadow = Math.floor(elapsedMs / 50) % 2 === 0;
           vicFlash = p <= 0.46 ? 1 - (p - 0.38) / 0.08 : 0;
           if (p >= 0.39 && !burstSpawned) {
             burstSpawned = true;
@@ -706,13 +331,14 @@ export function KillAnimationCanvas({
           vicRot = ft * 1.48;
         }
       } else {
-        // 4) LASER VISOR BEAM: visor flips open & charges plasma core -> massive screen-wide crimson laser!
+        // 4) Blinding flash (wire id visor_beam): the torch charges up and throws one huge beam
         attX = 180;
+        attHand = TORCH_HAND;
         if (p < 0.38) {
-          attVisorOpen = easeOutCubic(p / 0.35);
+          glare = easeOutCubic(p / 0.35);
           vicX = 505;
         } else if (p < 0.66) {
-          attVisorOpen = 1;
+          glare = 1;
           attX = 180 - 12 * (1 - (p - 0.38) / 0.28);
           const kt = easeOutCubic((p - 0.38) / 0.28);
           vicX = 505 + kt * 72;
@@ -724,7 +350,7 @@ export function KillAnimationCanvas({
             spawnBurst(505, floorY - 8);
           }
         } else {
-          attVisorOpen = Math.max(0, 1 - (p - 0.66) / 0.22);
+          glare = Math.max(0, 1 - (p - 0.66) / 0.22);
           const ft = easeOutCubic((p - 0.66) / 0.24);
           vicX = 577 + ft * 18;
           vicY = floorY + ft * 18;
@@ -732,37 +358,40 @@ export function KillAnimationCanvas({
         }
       }
 
-      // Draw Victim Shift-Bot
-      drawActorBot(ctx, {
+      drawActor(ctx, {
         botId: victimBotId,
         x: vicX,
         y: vicY,
-        scale: 1.28,
+        floorY,
         rotation: vicRot,
         facing: vicFacing,
         mood: vicMood,
-        timeSec,
-        xray: vicXray,
-        whiteFlash: vicFlash,
-        sweat: vicSweat
+        silhouette: vicShadow,
+        flash: vicFlash,
+        bareHead: p >= 0.39
       });
+      if (p >= 0.39) {
+        const drop = easeInOutQuad((p - 0.39) / 0.4);
+        const lost = LOST[isMisfire ? 'misfire' : killStyle];
+        drawLostThings(ctx, victimBotId, lost.x, floorY, lost, drop, timeSec);
+      }
 
-      // Draw Attacker Shift-Bot (unless self-misfire)
+      // Nobody else is there when a stun shot misfires
       if (!isMisfire) {
-        drawActorBot(ctx, {
+        drawActor(ctx, {
           botId: attackerBotId,
           x: attX,
           y: attY,
-          scale: 1.32,
+          floorY,
           rotation: attRot,
           facing: attFacing,
-          mood: attMood,
-          timeSec,
-          visorOpen: attVisorOpen
+          mood: 'menace',
+          hand: attHand,
+          held: killStyle === 'shock_baton' ? 'baton' : killStyle === 'visor_beam' ? 'torch' : 'nothing'
         });
       }
 
-      // Weapon & Energy Overlays per Style
+      // Light and weapons on top, one set per style
       if (isMisfire && p >= 0.36 && p <= 0.72) {
         for (let b = 0; b < 4; b++) {
           const ang = (b / 4) * Math.PI * 2 + timeSec * 8;
@@ -777,12 +406,13 @@ export function KillAnimationCanvas({
             timeSec + b
           );
         }
-      } else if (killStyle === 'blade_slash') {
-        // Energy blade gleam during windup
+      } else if (!isMisfire && killStyle === 'blade_slash' && attHand) {
+        // Blade catching the light before the dash
         if (p >= 0.14 && p < 0.42) {
           ctx.save();
-          ctx.translate(attX + 34, attY - 6);
-          ctx.rotate(-0.45);
+          const grip = handOffset(ctx, attackerBotId, attFacing, attHand);
+          ctx.translate(attX + grip.x, attY + grip.y);
+          ctx.rotate(-0.45 + attRot);
           ctx.fillStyle = '#F43F5E';
           ctx.shadowColor = '#F43F5E';
           ctx.shadowBlur = 18;
@@ -798,7 +428,7 @@ export function KillAnimationCanvas({
           ctx.fillRect(4, -2, 50, 3);
           ctx.restore();
         }
-        // Massive screen-wide diagonal crimson anime slash
+        // One wide arc of light across the stage
         if (p >= 0.36 && p <= 0.64) {
           const st = (p - 0.36) / 0.28;
           ctx.save();
@@ -817,7 +447,7 @@ export function KillAnimationCanvas({
           ctx.stroke();
           ctx.restore();
         }
-      } else if (killStyle === 'wire_snare' && p >= 0.22 && p <= 0.64) {
+      } else if (!isMisfire && killStyle === 'wire_snare' && p >= 0.22 && p <= 0.64) {
         const reach = p < 0.38 ? easeOutCubic((p - 0.22) / 0.16) : 1;
         const endX = attX + 26 + (vicX - 18 - (attX + 26)) * reach;
         const endY = attY - 6 + (vicY - 8 - (attY - 6)) * reach;
@@ -844,39 +474,51 @@ export function KillAnimationCanvas({
         ctx.arc(endX, endY, 6, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-      } else if (killStyle === 'shock_baton' && p >= 0.36 && p <= 0.68) {
+      } else if (!isMisfire && killStyle === 'shock_baton' && p >= 0.36 && p <= 0.68) {
         drawJaggedBolt(ctx, attX + 24, attY - 12, vicX - 6, vicY - 8, accent, 7, timeSec * 4);
         drawJaggedBolt(ctx, attX + 24, attY - 6, vicX + 6, vicY + 6, '#FFFFFF', 3.5, timeSec * 5 + 2);
         drawJaggedBolt(ctx, vicX - 24, vicY - 36, vicX + 26, vicY + 22, accent, 3.2, timeSec * 6 + 4);
-      } else if (killStyle === 'visor_beam') {
+      } else if (!isMisfire && killStyle === 'visor_beam') {
+        const lens = handOffset(ctx, attackerBotId, attFacing, TORCH_HAND, 7);
+        const lx = attX + lens.x;
+        const ly = attY + lens.y;
+        ctx.save();
+        // Halo that swells with the charge and fades again after the beam
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.3)';
+        for (const r of [34, 22, 12]) {
+          ctx.beginPath();
+          ctx.arc(lx, ly, r * glare, 0, Math.PI * 2);
+          ctx.fill();
+        }
         if (p < 0.38) {
-          // Charging plasma orb + inward rays
+          // Light gathering into the lens
           const ct = p / 0.38;
-          ctx.save();
-          ctx.strokeStyle = '#FDA4AF';
+          ctx.strokeStyle = '#FDE68A';
           ctx.lineWidth = 2.5;
+          const rOut = 58 * (1 - ct * 0.75);
           for (let i = 0; i < 8; i++) {
             const a = (i / 8) * Math.PI * 2 + timeSec * 5;
-            const rOut = 58 * (1 - ct * 0.75);
-            const rIn = 14;
             ctx.beginPath();
-            ctx.moveTo(attX + 8 + Math.cos(a) * rOut, attY - 8 + Math.sin(a) * rOut);
-            ctx.lineTo(attX + 8 + Math.cos(a) * rIn, attY - 8 + Math.sin(a) * rIn);
+            ctx.moveTo(lx + Math.cos(a) * rOut, ly + Math.sin(a) * rOut);
+            ctx.lineTo(lx + Math.cos(a) * 12, ly + Math.sin(a) * 12);
             ctx.stroke();
           }
-          ctx.restore();
         } else if (p <= 0.68) {
           const bt = (p - 0.38) / 0.3;
-          const beamH = (1 - bt * 0.55) * 44;
-          ctx.save();
-          ctx.fillStyle = '#F43F5E';
-          ctx.shadowColor = '#F43F5E';
-          ctx.shadowBlur = 28;
-          ctx.fillRect(attX + 12, attY - 8 - beamH / 2, W - attX, beamH);
-          ctx.fillStyle = '#FFF1F2';
-          ctx.fillRect(attX + 12, attY - 8 - beamH * 0.26, W - attX, beamH * 0.52);
-          ctx.restore();
+          ctx.globalAlpha = 1 - bt * 0.75;
+          for (const [color, open] of [['rgba(253, 230, 138, 0.45)', 120], ['rgba(254, 249, 195, 0.7)', 74], ['#FFFFFF', 34]] as const) {
+            const half = open * (1 - bt * 0.5);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.moveTo(lx, ly - 5);
+            ctx.lineTo(W + 20, ly - half);
+            ctx.lineTo(W + 20, ly + half);
+            ctx.lineTo(lx, ly + 5);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
+        ctx.restore();
       }
 
       // Physics spark, shard & office paper burst
@@ -904,6 +546,12 @@ export function KillAnimationCanvas({
           ctx.fill();
         }
         ctx.restore();
+      }
+
+      // The lights sag once it is over
+      if (p > 0.72) {
+        ctx.fillStyle = `rgba(3, 5, 12, ${(0.34 * clamp01((p - 0.72) / 0.28)).toFixed(3)})`;
+        ctx.fillRect(-20, -20, W + 40, H + 40);
       }
 
       // Impact white/accent freeze flash

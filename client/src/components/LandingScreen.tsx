@@ -176,10 +176,7 @@ export function LandingScreen({
                         : 'border-night-border bg-night-bg/80 hover:border-slate-600'
                     }`}
                   >
-                    <span
-                      className="h-7 w-7 rounded-full border-2 border-[#0B0F19] shadow-md"
-                      style={{ backgroundColor: bot.chassisColor }}
-                    />
+                    <BotAvatar botId={bot.id} size={38} />
                     <span className="truncate text-[10px] font-semibold text-slate-300">
                       {bot.colorName}
                     </span>

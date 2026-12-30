@@ -448,7 +448,7 @@ export function SandboxPanel({
             <div>
               <p className="mb-1.5 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider text-cyan-300">
                 <Bot className="h-3 w-3" />
-                Dummy Shift-Bots &amp; AI
+                Dummy Bots &amp; AI
               </p>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
