@@ -28,6 +28,7 @@ import type { InteractionTarget } from './interactions';
 import { LightingEngine } from './Lighting';
 import { keyFor } from '../settings/settings';
 import { StaticMapBaker } from './StaticMapBaker';
+import { ventArrow } from './ventSteer';
 import { HAUNT_MS, drawEmoteBubble, drawHaunt } from './art/effects';
 import { drawCuffs } from './art/cuffs';
 import { drawEvidence } from './art/evidence';
@@ -1218,7 +1219,7 @@ export class GameRenderer {
           ctx.fillStyle = 'rgba(8, 47, 73, 0.92)';
           ctx.strokeStyle = '#22D3EE';
           ctx.lineWidth = 1.5;
-          const lbl = `[${idx + 1}] ${destRoom}`;
+          const lbl = `${ventArrow(arena.shafts, curShaft.id, linkId)} [${idx + 1}] ${destRoom}`;
           ctx.font = '800 10.5px ui-monospace, SFMono-Regular, monospace';
           const tw = ctx.measureText(lbl).width + 14;
           ctx.beginPath();
