@@ -1,0 +1,227 @@
+/* Reduced motion is handled in index.css: loops stop and doors jump to where they end. */
+
+/* A tube that dips now and then. Never more than three dips a second, which can cause seizures. */
+@keyframes ns13-tube {
+  0%, 41%, 45%, 71%, 74%, 100% {
+    opacity: 1;
+  }
+  43% {
+    opacity: 0.55;
+  }
+  72.5% {
+    opacity: 0.72;
+  }
+}
+
+.ns13-tube {
+  animation: ns13-tube 7s linear infinite;
+}
+
+@keyframes ns13-shuffle {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.ns13-shuffle {
+  animation: ns13-shuffle 4.2s ease-in-out infinite;
+}
+
+@keyframes ns13-speak {
+  0% {
+    transform: translateY(6px) scale(0.92);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+.ns13-speak {
+  animation: ns13-speak 160ms ease-out;
+}
+
+/* The doors run shut, or stop at --ns13-gap when someone's seat keeps them open. */
+@keyframes ns13-shut-left {
+  from {
+    transform: translateX(-92%);
+  }
+  to {
+    transform: translateX(calc(-1 * var(--ns13-gap, 0%)));
+  }
+}
+
+@keyframes ns13-shut-right {
+  from {
+    transform: translateX(92%);
+  }
+  to {
+    transform: translateX(var(--ns13-gap, 0%));
+  }
+}
+
+.ns13-shut-left {
+  animation: ns13-shut-left 2.4s cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+
+.ns13-shut-right {
+  animation: ns13-shut-right 2.4s cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+
+.ns13-steel {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px),
+    linear-gradient(90deg, #1c232e, #39424f 45%, #2a323e 70%, #1a202a);
+}
+
+/*
+ * Layout. Upright phones and tablets stack everything and scroll. Wide screens, and phones on their side,
+ * put the car, the doors and the talk next to each other. Plain CSS because it is one question for all parts.
+ */
+.ns13-lift {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.ns13-lift-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.ns13-lift-floor {
+  display: flex;
+  flex-direction: column;
+}
+
+.ns13-lift-car {
+  position: relative;
+  height: 41dvh;
+  min-height: 330px;
+  max-height: 560px;
+}
+
+.ns13-lift-doors {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  max-height: 7.5rem;
+  overflow-y: auto;
+  border-top: 2px solid #000;
+}
+
+.ns13-lift-doors[data-empty='true'] {
+  display: none;
+}
+
+.ns13-lift-doors ul {
+  display: contents;
+}
+
+.ns13-lift-seam {
+  display: none;
+}
+
+.ns13-lift-side {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  border-top: 4px solid #000;
+}
+
+.ns13-lift-chat {
+  min-height: 16rem;
+  flex: 1;
+}
+
+@media (min-width: 1024px), (max-height: 500px) {
+  .ns13-lift {
+    flex-direction: row;
+    overflow: hidden;
+  }
+
+  .ns13-lift-main,
+  .ns13-lift-floor {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .ns13-lift-floor {
+    flex-direction: row;
+  }
+
+  .ns13-lift-car {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .ns13-lift-doors,
+  .ns13-lift-doors[data-empty='true'] {
+    display: flex;
+    width: 10rem;
+    max-height: none;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    border-top: 0;
+    border-left: 4px solid #000;
+  }
+
+  .ns13-lift-doors ul {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .ns13-lift-doors > p {
+    margin-top: auto;
+  }
+
+  .ns13-lift-seam {
+    display: block;
+  }
+
+  .ns13-lift-side {
+    width: 20rem;
+    flex: none;
+    min-height: 0;
+    border-top: 0;
+    border-left: 4px solid #000;
+  }
+
+  .ns13-lift-chat {
+    min-height: 0;
+  }
+}
+
+@media (max-height: 500px) {
+  .ns13-lift-doors,
+  .ns13-lift-doors[data-empty='true'] {
+    width: 7.5rem;
+    padding: 0.25rem;
+  }
+
+  .ns13-lift-side {
+    width: 18rem;
+    overflow-y: auto;
+  }
+
+  /* No room for a heading over the chat, and the message box must not be pushed out. */
+  .ns13-lift-chat {
+    min-height: 11.5rem;
+  }
+
+  .ns13-lift-chat > div > :first-child {
+    display: none;
+  }
+}

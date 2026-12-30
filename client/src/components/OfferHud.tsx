@@ -1,5 +1,5 @@
-import { OFFER_RULES, type CallLogEntry, type NightAction, type OfferView, type Vec2 } from '@ns13/shared';
-import { Armchair, Check, DoorOpen, Phone, PhoneCall, PhoneMissed, PhoneOff, X } from 'lucide-react';
+import { OFFER_RULES, type NightAction, type OfferView, type Vec2 } from '@ns13/shared';
+import { Armchair, Check, DoorOpen, Phone, PhoneCall, PhoneOff, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { sound } from '../audio/SoundEngine';
 
@@ -175,36 +175,5 @@ export function OfferHud({ offer, position, alive, onAction }: OfferHudProps) {
         </div>
       )}
     </>
-  );
-}
-
-/** What the phones did since the last stop. It never says who picked up. */
-export function CallLog({ entries }: { entries: readonly CallLogEntry[] }) {
-  return (
-    <section className="rounded-xl border border-rose-500/35 bg-rose-950/25 p-3">
-      <h3 className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-200">
-        <Phone className="h-3.5 w-3.5" />
-        Call log since the last stop
-      </h3>
-      {entries.length === 0 ? (
-        <p className="mt-1 text-xs text-slate-300">No phone rang.</p>
-      ) : (
-        <ul className="mt-1.5 grid gap-x-4 gap-y-1 text-xs text-slate-200 sm:grid-cols-2">
-          {entries.map((c, i) => (
-            <li key={i} className="flex items-center gap-1.5">
-              {c.answered ? (
-                <PhoneCall className="h-3.5 w-3.5 shrink-0 text-rose-300" />
-              ) : (
-                <PhoneMissed className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-              )}
-              <span className="shrink-0 font-mono text-slate-400">{c.clockLabel}</span>
-              <span className="truncate">
-                {c.roomName}: <b className={c.answered ? 'text-rose-200' : 'text-slate-400'}>{c.answered ? 'answered' : 'no answer'}</b>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

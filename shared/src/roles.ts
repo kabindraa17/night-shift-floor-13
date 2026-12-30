@@ -105,7 +105,7 @@ export const ROLE_SPECS: Record<RoleId, RoleSpec> = {
     name: 'Badge Mimic',
     faction: 'antagonist',
     minPlayers: 6,
-    summary: 'Antagonist who can copy a living player’s Shift-Bot appearance and name for 12s (F).',
+    summary: 'Antagonist who can copy a living player’s looks and name for 12s (F).',
     abilityKey: 'F',
     abilityCooldownSec: 45,
     maxCharges: null,

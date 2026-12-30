@@ -215,7 +215,7 @@ export function reportBody(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   }
 
   if (!bestBody) {
-    return { ok: false, error: 'No downed Shift-Bot within report range.' };
+    return { ok: false, error: 'No body within report range.' };
   }
 
   startMeeting(room, 'report', actor, bestBody);

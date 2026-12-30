@@ -197,7 +197,7 @@ export interface ShaftLogEntry {
 export interface ServerVisualProof {
   nodeId: string;
   roomId: string;
-  kind: 'fuse' | 'server' | 'scan';
+  kind: 'fuse' | 'server' | 'darkroom';
   untilSec: number;
 }
 

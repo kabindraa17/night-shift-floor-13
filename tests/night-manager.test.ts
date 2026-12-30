@@ -319,14 +319,14 @@ describe('getting caught', () => {
     ben.inShaftId = null;
     place(ben, g.room.bodies[0]);
     expect(g.rm.actionPrimary('Ben').ok).toBe(true);
-    expect(ben.intel[0].text).toContain('no Shift-Bot traces');
+    expect(ben.intel[0].text).toContain('no human traces');
     expect(ben.intel[0].text).not.toContain('Manager');
 
     g.rm.debugDownPlayer(g.code, g.byName('Cy').id);
     place(ben, g.byName('Cy'));
     ben.primaryCooldownSec = 0;
     g.rm.actionPrimary('Ben');
-    expect(ben.intel[0].text).not.toContain('no Shift-Bot traces');
+    expect(ben.intel[0].text).not.toContain('no human traces');
   });
 });
 

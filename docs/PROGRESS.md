@@ -68,3 +68,9 @@
 - [x] Bots that answer, take or refuse deals, board the elevator and vote.
 - [x] Seats and Night Manager timing tuned with bot matches at 6, 9 and 12 players on every map.
 - [ ] Playtest with at least 6 people. Bots cannot show whether the bluffing works.
+
+## Phase 11 — A Look of Its Own
+- [x] The robots are now 18 human night-shift workers with distinct outlines, on the map, in portraits, as bodies and in the cutscenes.
+- [x] Four tasks replaced with original ones in the same slots: Sign the Night Log, Reset the Trip Switches, Quiet the Pipes and Develop the Night Photo.
+- [x] Meetings in The Offer take place inside a cramped elevator, with speech bubbles and a vote by picking a person. Other modes keep the voting grid.
+- [x] The browser smoke test solves the new tasks and no longer fails when the Night Manager catches the test player.

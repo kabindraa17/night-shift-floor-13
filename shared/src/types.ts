@@ -112,21 +112,21 @@ export interface ShaftNode {
 }
 
 export type TaskType =
-  | 'keycard_swipe'
-  | 'patch_wall_cables'
+  | 'sign_night_log'
+  | 'trip_switches'
   | 'doc_shred'
   | 'espresso_cal'
   | 'printer_jam'
   | 'ac_thermostat'
   | 'sort_mail'
-  | 'clean_vent_filter'
+  | 'quiet_pipes'
   | 'align_radar'
   | 'data_backup'
   | 'reboot_code'
   | 'supply_delivery'
   | 'fuse_align'
   | 'server_ping'
-  | 'clinic_scan'
+  | 'develop_photo'
   | 'badge_pattern'
   | 'stock_vending'
   | 'tune_intercom';
@@ -247,34 +247,6 @@ export type RoleId =
   | 'whistleblower'
   | 'rogue_agent';
 
-export type VisorGlyph =
-  | 'checkmark'
-  | 'audiowave'
-  | 'glasses'
-  | 'shield'
-  | 'sparkle'
-  | 'smile'
-  | 'barchart'
-  | 'tools'
-  | 'scales'
-  | 'signal'
-  | 'gear'
-  | 'utensils';
-
-export type AccessoryKind =
-  | 'clipboard'
-  | 'headphones'
-  | 'antenna'
-  | 'security_cap'
-  | 'beret'
-  | 'sprout'
-  | 'bow'
-  | 'hardhat'
-  | 'bowtie'
-  | 'halo'
-  | 'beanie'
-  | 'toque';
-
 export type ShiftBotId =
   | 'elena'
   | 'marcus'
@@ -299,9 +271,10 @@ export interface ShiftBotProfile {
   id: ShiftBotId;
   name: string;
   colorName: string;
+  /** Main clothing color. Players call each other by it. */
   chassisColor: string;
-  visorGlyph: VisorGlyph;
-  accessory: AccessoryKind;
+  /** Their job on the night shift. The clothes that go with it are drawn by the client. */
+  job: string;
 }
 
 export type GameModeOption = 'vanilla' | 'power' | 'offer' | 'sandbox';
@@ -472,7 +445,7 @@ export interface Footprint {
 export interface VisualProofFx {
   nodeId: string;
   roomId: string;
-  kind: 'fuse' | 'server' | 'scan';
+  kind: 'fuse' | 'server' | 'darkroom';
   remainingSec: number;
 }
 

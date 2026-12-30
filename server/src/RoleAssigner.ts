@@ -1,5 +1,5 @@
 import {
-  CORE_TASK_TYPES,
+  ALL_TASK_TYPES,
   ROLE_SPECS,
   TASK_DEFS,
   canBePairTask,
@@ -140,8 +140,7 @@ export function assignTasks(
   r: RandomInt = cryptoRandomInt
 ): Map<string, AssignedTask[]> {
   const availableTypes: TaskType[] = [];
-  const allCandidates: TaskType[] = [...CORE_TASK_TYPES, 'clinic_scan'];
-  for (const t of allCandidates) {
+  for (const t of ALL_TASK_TYPES) {
     if (resolveNodeIdsForTask(arena, t)) {
       availableTypes.push(t);
     }

@@ -1253,7 +1253,7 @@ export class RoomManager {
       'info',
       isSandbox
         ? `Tester Sandbox active on ${room.arena.name} — bots frozen, win checks OFF.`
-        : `Shift started on ${room.arena.name} with ${room.players.size} Shift-Bots.`
+        : `Shift started on ${room.arena.name} with ${room.players.size} people.`
     );
     return { ok: true };
   }
@@ -1738,7 +1738,7 @@ export class RoomManager {
         this.broadcaster.emitNotice(
           room.code,
           'info',
-          player.alive ? '[Sandbox] Revived back to living Shift-Bot.' : '[Sandbox] Entered Ghost mode.'
+          player.alive ? '[Sandbox] Back to life.' : '[Sandbox] Entered Ghost mode.'
         );
         return { ok: true };
       }
