@@ -10,9 +10,12 @@ import { Send } from 'lucide-react';
 
 interface ChatPanelProps {
   messages: ChatMessage[];
+  title?: string;
   localAlive: boolean;
   canSend: boolean;
   showQuickCallouts?: boolean;
+  /** False when this vote cannot be skipped, so there is no point in calling for it. */
+  canSkip?: boolean;
   currentRoomName?: string;
   arena?: ArenaBlueprint;
   players?: PlayerPublicState[];
@@ -21,9 +24,11 @@ interface ChatPanelProps {
 
 export function ChatPanel({
   messages,
+  title = 'Meeting Comms',
   localAlive,
   canSend,
   showQuickCallouts = false,
+  canSkip = true,
   currentRoomName = 'Floor 13',
   arena,
   players = [],
@@ -32,14 +37,16 @@ export function ChatPanel({
   const [draft, setDraft] = useState('');
   const [sawPlayer, setSawPlayer] = useState(() => players[0]?.name ?? 'Someone');
   const [sawRoom, setSawRoom] = useState(() => arena?.rooms[0]?.name ?? currentRoomName);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const visibleMessages = localAlive
     ? messages.filter(m => m.channel === 'living')
     : messages;
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Only the log itself: scrollIntoView would also scroll the page around it, away from the scene.
+    const list = listRef.current;
+    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
   }, [visibleMessages.length]);
 
   useEffect(() => {
@@ -65,7 +72,7 @@ export function ChatPanel({
     <div className="flex h-full min-h-0 flex-col rounded-xl border border-night-border bg-night-bg/95">
       <div className="flex items-center justify-between border-b border-night-border px-3 py-2">
         <span className="font-mono text-[11px] font-extrabold uppercase tracking-wider text-slate-300">
-          {localAlive ? 'Meeting Comms' : 'Ghost Comms (Private)'}
+          {localAlive ? title : 'Ghost Comms (Private)'}
         </span>
         {!localAlive && (
           <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-cyan-300">
@@ -75,7 +82,7 @@ export function ChatPanel({
       </div>
 
       {/* Messages */}
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
+      <div ref={listRef} role="log" aria-label="Chat" className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2.5">
         {visibleMessages.length === 0 ? (
           <div className="py-6 text-center font-mono text-[11px] text-slate-500">
             No transmissions yet.
@@ -117,7 +124,6 @@ export function ChatPanel({
             );
           })
         )}
-        <div ref={bottomRef} />
       </div>
 
       {/* Quick-Callout Chips */}
@@ -138,13 +144,15 @@ export function ChatPanel({
             >
               I was in {currentRoomName}
             </button>
-            <button
-              type="button"
-              onClick={() => onSend('Skip!', true)}
-              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 font-mono text-[10.5px] font-bold text-amber-200 transition hover:bg-amber-500/20"
-            >
-              Skip!
-            </button>
+            {canSkip && (
+              <button
+                type="button"
+                onClick={() => onSend('Skip!', true)}
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 font-mono text-[10.5px] font-bold text-amber-200 transition hover:bg-amber-500/20"
+              >
+                Skip!
+              </button>
+            )}
           </div>
           {players.length > 0 && arena && arena.rooms.length > 0 && (
             <div className="flex flex-wrap items-center gap-1 text-[10.5px]">

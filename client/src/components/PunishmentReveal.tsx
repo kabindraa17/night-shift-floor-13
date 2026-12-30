@@ -1,5 +1,5 @@
 import type { MeetingResult, MeetingSeat } from '@ns13/shared';
-import { DoorClosed, Link2, Lock, TriangleAlert } from 'lucide-react';
+import { Link2, Lock } from 'lucide-react';
 import { BotAvatar } from './BotAvatar';
 import { VoteBreakdown } from './VoteBreakdown';
 
@@ -13,9 +13,7 @@ interface PunishmentRevealProps {
 /** Vote result for anything but an ejection. No role is shown. */
 export function PunishmentReveal({ result, seats, anonymousVoting, remainingSec }: PunishmentRevealProps) {
   const cuffed = result.reason === 'handcuffed';
-  const stays = result.reason === 'left_behind';
-  const marked = result.reason === 'marked';
-  const Icon = cuffed ? Link2 : stays ? DoorClosed : marked ? TriangleAlert : Lock;
+  const Icon = cuffed ? Link2 : Lock;
   const people = result.punishedNames.map(name => ({ name, seat: seats.find(s => s.name === name) }));
 
   return (
@@ -42,14 +40,10 @@ export function PunishmentReveal({ result, seats, anonymousVoting, remainingSec 
         <p className="mt-1 font-mono text-xs text-slate-300">
           {cuffed
             ? 'They cannot walk apart.'
-            : stays
-              ? 'Everyone else is going home.'
-              : marked
-                ? 'Nothing else happens to them until then.'
-                : 'No abilities, but they can still work, report and vote.'}
+            : 'No abilities, but they can still work, report and vote.'}
         </p>
         <p className="mt-1 font-mono text-xs text-slate-400">
-          {stays ? 'The doors close' : 'Resuming shift'} in {Math.max(1, Math.ceil(remainingSec))}s...
+          Resuming shift in {Math.max(1, Math.ceil(remainingSec))}s...
         </p>
       </div>
 
