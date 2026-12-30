@@ -1,7 +1,7 @@
 import type { TaskTier, TaskType } from './types.js';
 
-export type TaskPrimitive = 'drag_to_target' | 'timing_hold' | 'two_stage' | 'pattern' | 'ordered_tap' | 'tune';
-export type VisualProofKind = 'fuse' | 'server' | 'scan';
+export type TaskPrimitive = 'drag_to_target' | 'timing_hold' | 'two_stage' | 'pattern' | 'ordered_tap' | 'tune' | 'night_log' | 'switches' | 'pipes' | 'darkroom';
+export type VisualProofKind = 'fuse' | 'server' | 'darkroom';
 
 export interface TaskDef {
   type: TaskType;
@@ -16,27 +16,27 @@ export interface TaskDef {
 }
 
 export const TASK_DEFS: Record<TaskType, TaskDef> = {
-  keycard_swipe: {
-    type: 'keycard_swipe',
-    name: 'Keycard Swipe',
+  sign_night_log: {
+    type: 'sign_night_log',
+    name: 'Sign the Night Log',
     tier: 'common',
-    primitive: 'drag_to_target',
-    variant: 'swipe',
+    primitive: 'night_log',
+    variant: 'clock',
     steps: 1,
     minStepSec: 1.0,
     visualProof: null,
-    stepLabels: ['Swipe badge steadily across reader']
+    stepLabels: ['Correct the wall clock and sign in']
   },
-  patch_wall_cables: {
-    type: 'patch_wall_cables',
-    name: 'Patch Wall Cables',
+  trip_switches: {
+    type: 'trip_switches',
+    name: 'Reset the Trip Switches',
     tier: 'common',
-    primitive: 'drag_to_target',
-    variant: 'wires',
+    primitive: 'switches',
+    variant: 'flip',
     steps: 3,
     minStepSec: 1.2,
     visualProof: null,
-    stepLabels: ['Patch junction box 1', 'Patch junction box 2', 'Patch junction box 3']
+    stepLabels: ['Reset switch panel 1', 'Reset switch panel 2', 'Reset switch panel 3']
   },
   doc_shred: {
     type: 'doc_shred',
@@ -93,16 +93,16 @@ export const TASK_DEFS: Record<TaskType, TaskDef> = {
     visualProof: null,
     stepLabels: ['Route envelopes to department bins']
   },
-  clean_vent_filter: {
-    type: 'clean_vent_filter',
-    name: 'Clean Vent Filter',
+  quiet_pipes: {
+    type: 'quiet_pipes',
+    name: 'Quiet the Pipes',
     tier: 'short',
-    primitive: 'drag_to_target',
-    variant: 'clear',
+    primitive: 'pipes',
+    variant: 'valve',
     steps: 1,
     minStepSec: 1.5,
     visualProof: null,
-    stepLabels: ['Drag debris clear of intake grate']
+    stepLabels: ['Find the rattling pipe and ease its valve shut']
   },
   align_radar: {
     type: 'align_radar',
@@ -170,16 +170,16 @@ export const TASK_DEFS: Record<TaskType, TaskDef> = {
     visualProof: 'server',
     stepLabels: ['Hold diagnostic ping to verify server racks']
   },
-  clinic_scan: {
-    type: 'clinic_scan',
-    name: 'Wellness Bio-Scan',
+  develop_photo: {
+    type: 'develop_photo',
+    name: 'Develop the Night Photo',
     tier: 'long',
-    primitive: 'timing_hold',
-    variant: 'hold',
+    primitive: 'darkroom',
+    variant: 'film',
     steps: 1,
     minStepSec: 3.5,
-    visualProof: 'scan',
-    stepLabels: ['Hold position for biometric scan ring']
+    visualProof: 'darkroom',
+    stepLabels: ['Time the three baths under the red lamp']
   },
   badge_pattern: {
     type: 'badge_pattern',
@@ -216,15 +216,16 @@ export const TASK_DEFS: Record<TaskType, TaskDef> = {
   }
 };
 
+/** Tasks every map must have. */
 export const CORE_TASK_TYPES: readonly TaskType[] = [
-  'keycard_swipe',
-  'patch_wall_cables',
+  'sign_night_log',
+  'trip_switches',
   'doc_shred',
   'espresso_cal',
   'printer_jam',
   'ac_thermostat',
   'sort_mail',
-  'clean_vent_filter',
+  'quiet_pipes',
   'align_radar',
   'data_backup',
   'reboot_code',
@@ -235,6 +236,9 @@ export const CORE_TASK_TYPES: readonly TaskType[] = [
   'stock_vending',
   'tune_intercom'
 ];
+
+/** Every task, including the ones only some maps have a console for. */
+export const ALL_TASK_TYPES: readonly TaskType[] = [...CORE_TASK_TYPES, 'develop_photo'];
 
 export function tierCountsFor(total: number): {
   commons: number;

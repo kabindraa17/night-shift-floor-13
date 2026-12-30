@@ -112,21 +112,21 @@ export interface ShaftNode {
 }
 
 export type TaskType =
-  | 'keycard_swipe'
-  | 'patch_wall_cables'
+  | 'sign_night_log'
+  | 'trip_switches'
   | 'doc_shred'
   | 'espresso_cal'
   | 'printer_jam'
   | 'ac_thermostat'
   | 'sort_mail'
-  | 'clean_vent_filter'
+  | 'quiet_pipes'
   | 'align_radar'
   | 'data_backup'
   | 'reboot_code'
   | 'supply_delivery'
   | 'fuse_align'
   | 'server_ping'
-  | 'clinic_scan'
+  | 'develop_photo'
   | 'badge_pattern'
   | 'stock_vending'
   | 'tune_intercom';
@@ -472,7 +472,7 @@ export interface Footprint {
 export interface VisualProofFx {
   nodeId: string;
   roomId: string;
-  kind: 'fuse' | 'server' | 'scan';
+  kind: 'fuse' | 'server' | 'darkroom';
   remainingSec: number;
 }
 

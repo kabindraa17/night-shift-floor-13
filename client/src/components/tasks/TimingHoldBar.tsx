@@ -133,7 +133,6 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete, onFai
   if (variant === 'hold') {
     const isShred = taskType === 'doc_shred';
     const isFuse = taskType === 'fuse_align';
-    const isScan = taskType === 'clinic_scan';
 
     return (
       <div className="space-y-4">
@@ -176,17 +175,6 @@ export function TimingHoldBar({ variant, taskType, minStepSec, onComplete, onFai
                   </div>
                 );
               })}
-            </div>
-          ) : isScan ? (
-            <div className="relative flex h-28 flex-col items-center justify-center">
-              <div className="h-16 w-16 rounded-2xl border-2 border-cyan-400/50 bg-cyan-500/10" />
-              <div
-                style={{ top: `${12 + holdPct * 0.72}%` }}
-                className="absolute right-8 left-8 h-1 rounded-full bg-cyan-300 shadow-[0_0_14px_#22D3EE]"
-              />
-              <span className="mt-2 font-mono text-[10px] font-bold text-cyan-300">
-                BIOMETRIC SIGNATURE: {Math.round(holdPct)}%
-              </span>
             </div>
           ) : (
             <div className="space-y-2 py-1">
