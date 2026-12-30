@@ -81,7 +81,7 @@ function GridMeeting({
     onVote(targetId, punishment);
   };
 
-  // Dramatic 1.6s Among Us–style Meeting / Body Reported Splash Banner
+  // A 1.6s banner that says why the meeting was called
   if (splashMeetingId === view.id && view.stage === 'discussion') {
     const isReport = view.kind === 'report';
     const callerSeat = view.seats.find(s => s.playerId === view.callerId);

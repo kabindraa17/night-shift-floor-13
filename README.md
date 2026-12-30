@@ -4,17 +4,17 @@ Real-time 6-to-12 player 2D top-down multiplayer social deduction game built as 
 
 ## Highlights
 
-- **12 Modular Shift-Bots** — High-readability rounded-cube office robot mascots with distinct chassis colors, glowing visor glyphs, and silhouette top accessories (`drawShiftBot.ts`).
+- **18 Night-Shift Workers** — A nurse, a plumber, a cook, a bellhop and more. Each has their own outline, clothes and tools, and is drawn in code (`client/src/engine/art/people/`).
 - **4 Hand-Shaped Maps (No Dead Ends)** — Irregular rooms joined by real corridors, each with its own floors, walls, furniture and exterior. A validator checks that every map is sealed, connected and walkable for bots.
   - **Basement B2 — Archive Vault** *(Small, 10 rooms, 4 CCTV)*: a ring corridor around the Dispatch Hub, record stacks, boilers and a glass holding cell. Best with 6–8.
   - **Skybridge 13 — Observation Deck** *(Small, 10 rooms, 4 CCTV)*: two towers joined by glass bridges, with an observatory off the north bridge. Best with 6–8.
   - **Floor 13 — Corporate Wing** *(Large, 14 rooms, 5 CCTV)*: a Boardroom core, a cubicle maze and a glass-walled executive corner. Best with 9–12.
   - **Penthouse 14 — Rooftop Lab** *(Large, 14 rooms, 5 CCTV)*: a fountain atrium, labs, a greenhouse and open-air decks. Best with 9–12.
 - **3 Factions & 11 Roles** — Vanilla Mode or partial-power Power Mode (`employee`, `detective`, `medic`, `security_lead`, `night_guard`, `saboteur`, `mimic`, `cleaner`, `scapegoat`, `whistleblower`, hidden `rogue_agent`).
-- **The Offer (prototype mode)** — Nobody starts as the killer. Phones ring, and whoever answers is offered a reserved elevator seat in exchange for a favor. At 6 AM there are fewer seats than people. Rules in [docs/THE_OFFER.md](docs/THE_OFFER.md).
+- **The Offer (prototype mode)** — Nobody starts as the killer. Phones ring, and whoever answers is offered a reserved elevator seat in exchange for a favor. At 6 AM there are fewer seats than people. Meetings happen crammed inside the elevator. Rules in [docs/THE_OFFER.md](docs/THE_OFFER.md).
 - **Shift Clock & The 13th Hour** — A 12 AM → 6 AM night (30s of play per hour by default). Lights fail room by room from 2 AM and flashlight batteries start to drain; at 3 AM the clock stops for a 60s blackout with no meetings, cameras or sabotages; at 6 AM the crew needs 75% of tasks done to win.
 - **4-Layer Raycast Vision & Anti-Camp CCTV** — Hybrid Flashlight (`130px` ring + `420px` 70° cone) or Classic 360°, `GLASS` light passthrough, and server-enforced CCTV timers (`10s`/`25s` desk, `6s`/`35s` portable).
-- **18 Tasks, 3 Sabotages & Full Meeting Loop** — 6 reusable task primitives, Power Outage / Server Meltdown / 10s Magnetic Lockdown, 12-seat `MeetingModal` with Quick-Callouts & Elevator Ejection cutscene, no-clip Ghost Mode + Ghost Chat, waypoint Bot AI, and procedural Web Audio SFX.
+- **18 Tasks, 3 Sabotages & Full Meeting Loop** — Mini-games made for this building, such as correcting the night log by a clock that runs wrong, easing a rattling valve shut without a bang, and developing a photo with someone in it, Power Outage / Server Meltdown / 10s Magnetic Lockdown, 12-seat `MeetingModal` with Quick-Callouts & Elevator Ejection cutscene, no-clip Ghost Mode + Ghost Chat, waypoint Bot AI, and procedural Web Audio SFX.
 - **The Night Manager** — Something roams the floor and hunts by noise and light. Sneak, stand still in the dark, or switch your flashlight off to stay safe. Killers can lure it to a victim, so a body does not always mean a murderer. The host picks Calm, Normal or Relentless.
 - **Moving Doors** — After each meeting the elevator arrives and some doorways change. Every map has 8 arrangements, all checked by the map validator.
 - **Physical Evidence** — Collect badge logs, CCTV stills and footprint casts, then present them in meetings. Antagonists can forge one and destroy two.
