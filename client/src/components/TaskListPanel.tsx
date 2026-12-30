@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ROLE_SPECS, type ArenaBlueprint, type PlayerPrivateState, type ShiftClockView } from '@ns13/shared';
 import { CheckCircle2, ChevronDown, ChevronUp, Circle, Users } from 'lucide-react';
+import { DebtCard, SeatMeter } from './OfferHud';
 import { SecretGoalLine } from './SecretGoal';
 import { ShiftClockHud } from './ShiftClockHud';
 
@@ -31,6 +32,7 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
     privateState.role !== 'rogue_agent';
   const sealedRoomName = arena.rooms.find(r => r.id === clock?.sealedRoomId)?.name ?? null;
 
+  const offer = privateState.night.offer;
   const clampedPct = Math.min(100, Math.max(0, taskBarPct));
 
   return (
@@ -40,10 +42,14 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
         taskBarPct={clampedPct}
         batteryPct={usesBattery ? privateState.batteryPct : null}
         sealedRoomName={sealedRoomName}
+        nextElevator={offer ? `${offer.elevator.nextStop}${offer.elevator.lastStop ? ', the last one' : ''}` : null}
       />
 
+      {offer && <SeatMeter offer={offer} />}
+      {offer && privateState.alive && <DebtCard offer={offer} />}
+
       {/* Iconic Among Us–style Segmented Total Tasks Bar */}
-      <div className="rounded-xl border-2 border-slate-700/90 bg-[#0B101D]/90 px-2.5 py-2 shadow-2xl backdrop-blur-sm">
+      {!offer && <div className="rounded-xl border-2 border-slate-700/90 bg-[#0B101D]/90 px-2.5 py-2 shadow-2xl backdrop-blur-sm">
         <div className="mb-1 flex items-center justify-between font-mono text-[10px] font-black tracking-wider text-slate-200 uppercase">
           <span>TOTAL TASKS COMPLETED</span>
           <span className="text-emerald-300">{Math.round(clampedPct)}%</span>
@@ -60,7 +66,7 @@ export function TaskListPanel({ arena, privateState, taskBarPct, clock }: TaskLi
             ))}
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Collapsible Role + Task Checklist */}
       <div className="overflow-hidden rounded-xl border border-slate-700/80 bg-[#0B101D]/84 shadow-xl backdrop-blur-sm">

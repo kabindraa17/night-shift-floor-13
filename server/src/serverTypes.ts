@@ -31,6 +31,7 @@ import type {
 } from '@ns13/shared';
 
 import type { NightState } from './NightFeatures.js';
+import type { OfferState } from './OfferEngine.js';
 import type { PunishmentKind } from '@ns13/shared';
 
 export interface AssignedTask {
@@ -53,6 +54,8 @@ export type BotGoal =
   | { kind: 'help'; ownerId: string }
   | { kind: 'repair'; nodeId: string }
   | { kind: 'report'; bodyId: string }
+  /** Somewhere The Offer needs the bot to stand. */
+  | { kind: 'spot'; x: number; y: number }
   | null;
 
 export interface BotMemoryEntry {
@@ -224,7 +227,10 @@ export interface MeetingClaim {
 export interface ServerMeeting {
   id: number;
   kind: MeetingKind;
-  callerId: string;
+  /** Null when the elevator called it. */
+  callerId: string | null;
+  /** Who can talk and vote, or null for every living player. */
+  attendees: Set<string> | null;
   reportedVictimId: string | null;
   reportedVictimName: string | null;
   reportedVictimBotId: ShiftBotId | null;
@@ -278,6 +284,10 @@ export interface ManagedRoom {
   phase: RoomPhase;
   hostId: string;
   settings: HostSettings;
+  /** The host's own choices, kept while a mode overrides some of them. */
+  lobbySettings: HostSettings | null;
+  /** Null unless the match is The Offer. */
+  offer: OfferState | null;
   /** Browsers the host has removed from this room. */
   removedClientIds: Set<string>;
   arena: ArenaBlueprint;

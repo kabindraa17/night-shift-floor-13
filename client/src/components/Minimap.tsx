@@ -63,6 +63,7 @@ export function Minimap({
   onToggle
 }: MinimapProps) {
   const mapKey = keyLabel(useSettings().bindings.map);
+  const offer = privateState?.night.offer;
   const remainingTasks =
     privateState?.tasks.filter(t => !t.completed && t.nextNodeId !== null) ?? [];
 
@@ -97,7 +98,7 @@ export function Minimap({
               {arena.name} — Tactical Floorplan
             </h3>
             <p className="font-mono text-[10.5px] text-slate-400">
-              Yellow ! = Your Tasks · Red ! = Active Emergency · Cyan Dot = Your Location · Press [{mapKey}] to close
+              Yellow ! = Your Tasks · {offer ? 'Amber = Elevator · Red = Ringing phone' : 'Red ! = Active Emergency'} · Cyan Dot = Your Location · Press [{mapKey}] to close
             </p>
             {floorChange && (
               <p className="font-mono text-[10.5px] text-amber-200">Green ring = New doorway · Red cross = Walled off</p>
@@ -206,8 +207,25 @@ export function Minimap({
             );
           })}
 
+          {/* The Offer: the elevator, and the phone that is ringing */}
+          {offer && (
+            <circle
+              cx={offer.elevator.x}
+              cy={offer.elevator.y}
+              r={offer.elevator.boardingSec !== null ? 60 : 34}
+              fill="#FBBF24"
+              stroke="#0B0F19"
+              strokeWidth={8}
+            />
+          )}
+          {offer?.phones
+            .filter(p => p.state === 'ringing')
+            .map(p => (
+              <circle key={p.id} cx={p.x} cy={p.y} r={42} fill="#E11D48" stroke="#FFE4E6" strokeWidth={10} />
+            ))}
+
           {/* Emergency Bell */}
-          {arena.bellPos && (
+          {arena.bellPos && !offer && (
             <g>
               <circle cx={arena.bellPos.x} cy={arena.bellPos.y} r={24} fill="#EF4444" stroke="#0B0F19" strokeWidth={6} />
             </g>

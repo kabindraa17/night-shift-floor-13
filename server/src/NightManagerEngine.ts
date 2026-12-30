@@ -1,9 +1,11 @@
 import {
   NIGHT_CONSTANTS,
+  OFFER_RULES,
   PLAYER_RADIUS,
   PLAYER_SPEED,
   hasLineOfSight,
   roleCanTakedown,
+  shiftHourAt,
   stepCircleMovement,
   type ActionAck,
   type ArenaBlueprint,
@@ -22,6 +24,7 @@ import { cryptoRandomInt } from './rng.js';
 import { buildShiftClockView, isThirteenthHour } from './ShiftClock.js';
 import { findRoomIdAt } from './SpawnResolver.js';
 import type { ManagedRoom, ServerPlayer } from './serverTypes.js';
+import { hasSafePassage } from './OfferEngine.js';
 import { couldSee } from './Visibility.js';
 
 interface ManagerProfile {
@@ -111,8 +114,16 @@ const RULES_BY_LEVEL: Readonly<Record<ManagerAggression, ManagerRules>> = {
   relentless: { ...MANAGER_RULES, ...MANAGER_PROFILES.relentless }
 };
 
+const LEVELS: readonly ManagerAggression[] = ['calm', 'normal', 'relentless'];
+
 export function managerRules(room: ManagedRoom): ManagerRules {
-  return RULES_BY_LEVEL[room.settings.managerAggression];
+  const chosen = room.settings.managerAggression;
+  if (!room.offer || !room.clock) return RULES_BY_LEVEL[chosen];
+  // The only killer in The Offer, so it gets worse as the night goes on.
+  const later = shiftHourAt(room.clock.sec, room.clock.hourSec) >= OFFER_RULES.MANAGER_WORSE_HOUR ? 1 : 0;
+  const rules = RULES_BY_LEVEL[LEVELS[Math.min(LEVELS.length - 1, LEVELS.indexOf(chosen) + later)]];
+  const fewer = Math.max(1, OFFER_RULES.MANAGER_TUNED_FOR / room.offer.startedWith);
+  return { ...rules, KILL_COOLDOWN_SEC: rules.KILL_COOLDOWN_SEC * fewer };
 }
 
 /** The most a player may move and still be silent. A half-pushed touch stick counts as sneaking. */
@@ -266,9 +277,9 @@ export function onMeetingEnd(room: ManagedRoom): void {
   m.killsThisRound = 0;
 }
 
-/** Out of its reach altogether: ghosts, vents, spawn protection and the locked-up. */
+/** Out of its reach altogether: ghosts, vents, spawn protection, the locked-up and those it owes safe passage. */
 function isExposed(room: ManagedRoom, p: ServerPlayer): boolean {
-  return p.alive && !p.inShaftId && p.spawnProtectionSec <= 0 && !isSuspended(room, p.id);
+  return p.alive && !p.inShaftId && p.spawnProtectionSec <= 0 && !isSuspended(room, p.id) && !hasSafePassage(room, p.id);
 }
 
 function isInDark(room: ManagedRoom, p: Vec2): boolean {
@@ -545,8 +556,7 @@ function ringLures(room: ManagedRoom, m: ManagerState): void {
   if (due.length === 0) return;
   m.lures = m.lures.filter(l => room.elapsedSec < l.ringAtSec);
   for (const l of due) {
-    if (m.active) m.noises.push({ x: l.x, y: l.y, radius: MANAGER_RULES.LURE_NOISE });
-    else m.call = { x: l.x, y: l.y, untilSec: room.elapsedSec + MANAGER_RULES.LURE_CALL_SEC };
+    callManagerTo(room, l);
     const playerIds = [...room.players.values()]
       .filter(p => distance(p, l) <= MANAGER_RULES.LURE_HEARD_RADIUS)
       .map(p => p.id);
@@ -661,10 +671,21 @@ export function taskFailed(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   return { ok: true };
 }
 
+export function managerNoise(room: ManagedRoom, at: Vec2, radius: number): void {
+  const m = room.night.manager;
+  if (m.active) m.noises.push({ x: at.x, y: at.y, radius: radius * managerRules(room).SENSES });
+}
+
 /** Talking on the radio carries about as far as walking. */
 export function radioNoise(room: ManagedRoom, actor: ServerPlayer): void {
+  managerNoise(room, actor, MANAGER_RULES.WALK_NOISE);
+}
+
+/** Draws it to a spot like a lure does, even while it is away. */
+export function callManagerTo(room: ManagedRoom, at: Vec2): void {
   const m = room.night.manager;
-  if (m.active) m.noises.push({ x: actor.x, y: actor.y, radius: MANAGER_RULES.WALK_NOISE * managerRules(room).SENSES });
+  if (m.active) m.noises.push({ x: at.x, y: at.y, radius: MANAGER_RULES.LURE_NOISE });
+  else m.call = { x: at.x, y: at.y, untilSec: room.elapsedSec + MANAGER_RULES.LURE_CALL_SEC };
 }
 
 export function lureCooldownFor(room: ManagedRoom, p: ServerPlayer): number | null {

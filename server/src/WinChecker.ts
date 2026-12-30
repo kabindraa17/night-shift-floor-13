@@ -1,5 +1,6 @@
 import { SHIFT_CLOCK_CONSTANTS, type MatchOutcome, type MatchWinner } from '@ns13/shared';
 import { buildMatchRecap } from './MatchLog.js';
+import { offerEnding } from './OfferEngine.js';
 import { hasShiftEnded, shiftTimeLabel } from './ShiftClock.js';
 import { computeTaskBar } from './TaskEngine.js';
 import type { ManagedRoom } from './serverTypes.js';
@@ -50,6 +51,11 @@ function buildOutcome(
  */
 export function evaluateWinCondition(room: ManagedRoom): MatchOutcome | null {
   if (room.phase !== 'playing') return null;
+  // The Offer has its own ending, and none of the ones below.
+  if (room.offer) {
+    const end = offerEnding(room);
+    return end && buildOutcome(room, end.winner, end.reason, end.winnerIds);
+  }
 
   const allPlayers = [...room.players.values()];
   const antagonistIds = allPlayers.filter(p => p.faction === 'antagonist').map(p => p.id);

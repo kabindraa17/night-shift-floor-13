@@ -16,6 +16,7 @@ import {
   TASK_DEFS,
   getPlayableArena,
   leakTagTargetFor,
+  offerSettings,
   resolveCirclePropCollisions,
   resolveCircleWallCollisions,
   roleCanTakedown,
@@ -51,6 +52,7 @@ import { createMatchLog, statsFor } from './MatchLog.js';
 import {
   buildMeetingView,
   callEmergency,
+  canSpeak,
   castVote,
   reportBody,
   sendChat,
@@ -386,6 +388,7 @@ export class RoomManager {
       for (const p of room.players.values()) {
         if (!p.socketId || p.isBot) continue;
         if (msg.channel === 'ghost' && p.alive) continue;
+        if (msg.channel === 'living' && p.alive && room.meeting && !canSpeak(room.meeting, p)) continue;
         this.broadcaster.emitChat(p.socketId, msg);
       }
     }
@@ -682,6 +685,8 @@ export class RoomManager {
       phase: 'lobby',
       hostId: playerId,
       settings: { ...DEFAULT_HOST_SETTINGS },
+      lobbySettings: null,
+      offer: null,
       removedClientIds: new Set(),
       arena: ELEVATOR_LOBBY_ARENA,
       powerOutage: false,
@@ -976,7 +981,7 @@ export class RoomManager {
 
     const s = room.settings;
     room.settings = {
-      gameMode: oneOf(patch.gameMode, ['vanilla', 'power', 'sandbox'], s.gameMode),
+      gameMode: oneOf(patch.gameMode, ['vanilla', 'power', 'offer', 'sandbox'], s.gameMode),
       visionStyle: oneOf(patch.visionStyle, ['hybrid_flashlight', 'classic_360'], s.visionStyle),
       spawnMode: oneOf(patch.spawnMode, ['classic_hub', 'scattered', 'hybrid'], s.spawnMode),
       mapId: oneOf(patch.mapId, MAP_CATALOG.map(m => m.id), s.mapId),
@@ -1137,6 +1142,10 @@ export class RoomManager {
       }
     }
 
+    if (room.settings.gameMode === 'offer') {
+      room.lobbySettings = room.settings;
+      room.settings = offerSettings(room.settings);
+    }
     const isSandbox = room.settings.gameMode === 'sandbox';
     room.arena = getPlayableArena(room.settings.mapId);
     room.phase = 'playing';
@@ -1179,6 +1188,8 @@ export class RoomManager {
           roleMap.set(p.id, 'employee');
         }
       }
+    } else if (room.settings.gameMode === 'offer') {
+      roleMap = new Map(playerIds.map(id => [id, 'employee']));
     } else {
       roleMap = assignRoles(playerIds, room.settings.gameMode);
     }
@@ -1255,6 +1266,9 @@ export class RoomManager {
 
     room.arena = ELEVATOR_LOBBY_ARENA;
     room.phase = 'lobby';
+    room.settings = room.lobbySettings ?? room.settings;
+    room.lobbySettings = null;
+    room.offer = null;
     room.elapsedSec = 0;
     room.clock = null;
     room.night = createNightState();

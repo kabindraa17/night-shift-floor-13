@@ -1,4 +1,5 @@
 import {
+  OFFER_HOURS,
   SHIFT_CLOCK_CONSTANTS,
   SHIFT_HOURS,
   computeRoomDoorways,
@@ -10,6 +11,7 @@ import {
   type ShiftClockView
 } from '@ns13/shared';
 import { logEvent } from './MatchLog.js';
+import { adjustDarkRooms } from './OfferEngine.js';
 import { cryptoRandomInt, shuffle } from './rng.js';
 import { clearSabotage } from './SabotageEngine.js';
 import { findRoomIdAt } from './SpawnResolver.js';
@@ -50,10 +52,8 @@ export function hasShiftEnded(room: ManagedRoom): boolean {
 
 function darkRoomIds(room: ManagedRoom, clock: ServerShiftClock): string[] {
   if (clock.thirteenthHourActive) return clock.failOrder;
-  return clock.failOrder.slice(
-    0,
-    failedRoomCount(clock.sec, clock.hourSec, room.arena.rooms.length)
-  );
+  const failed = failedRoomCount(clock.sec, clock.hourSec, room.arena.rooms.length);
+  return adjustDarkRooms(room, clock.failOrder.slice(0, failed));
 }
 
 function releaseDoors(room: ManagedRoom, clock: ServerShiftClock): void {
@@ -144,7 +144,7 @@ export function tickShiftClock(room: ManagedRoom, dtSec: number): void {
 function announceHour(room: ManagedRoom, hour: number): void {
   const spec = SHIFT_HOURS[hour];
   if (!spec) return;
-  room.outbox.notices.push({ kind: 'info', message: `🕒 ${spec.label} — ${spec.headline}` });
+  room.outbox.notices.push({ kind: 'info', message: `🕒 ${spec.label} — ${room.offer ? OFFER_HOURS[hour] : spec.headline}` });
 }
 
 /** Sandbox only: move the clock to the start of an hour and let it run. */

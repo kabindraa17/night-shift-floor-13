@@ -1,4 +1,4 @@
-import { SHIFT_CLOCK_CONSTANTS, SHIFT_HOURS, formatShiftTime, type ShiftClockView } from '@ns13/shared';
+import { OFFER_HOURS, SHIFT_CLOCK_CONSTANTS, SHIFT_HOURS, formatShiftTime, type ShiftClockView } from '@ns13/shared';
 import { BatteryLow, BatteryMedium, DoorClosed, MoonStar } from 'lucide-react';
 
 interface ShiftClockHudProps {
@@ -7,9 +7,11 @@ interface ShiftClockHudProps {
   /** Hidden for ghosts and for roles with night vision, whose sight does not use the battery. */
   batteryPct: number | null;
   sealedRoomName: string | null;
+  /** The next elevator in The Offer, or null in modes with a task quota. */
+  nextElevator: string | null;
 }
 
-export function ShiftClockHud({ clock, taskBarPct, batteryPct, sealedRoomName }: ShiftClockHudProps) {
+export function ShiftClockHud({ clock, taskBarPct, batteryPct, sealedRoomName, nextElevator }: ShiftClockHudProps) {
   if (!clock) return null;
 
   const event = clock.thirteenthHourSec > 0;
@@ -45,7 +47,7 @@ export function ShiftClockHud({ clock, taskBarPct, batteryPct, sealedRoomName }:
       </div>
 
       <p className={`mt-1 text-[10px] leading-snug ${event ? 'text-rose-200/90' : 'text-slate-400'}`}>
-        {event ? 'No meetings, no cameras. Doors slam at random.' : SHIFT_HOURS[clock.hour]?.headline}
+        {event ? 'No meetings, no cameras. Doors slam at random.' : nextElevator ? OFFER_HOURS[clock.hour] : SHIFT_HOURS[clock.hour]?.headline}
       </p>
 
       {event && sealedRoomName ? (
@@ -53,6 +55,8 @@ export function ShiftClockHud({ clock, taskBarPct, batteryPct, sealedRoomName }:
           <DoorClosed className="h-3 w-3" />
           {sealedRoomName} is sealed
         </p>
+      ) : nextElevator ? (
+        <p className="mt-1 text-[10px] font-bold text-amber-200">Next elevator: {nextElevator}</p>
       ) : (
         <p className={`mt-1 text-[10px] font-bold ${quotaMet ? 'text-emerald-300' : 'text-amber-200'}`}>
           6 AM quota: {Math.floor(taskBarPct)}/{SHIFT_CLOCK_CONSTANTS.QUOTA_PCT}%{quotaMet ? ' met' : ''}

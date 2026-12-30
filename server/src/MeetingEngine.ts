@@ -12,6 +12,7 @@ import {
   type PunishmentKind
 } from '@ns13/shared';
 import { onMeetingEnd, onMeetingStart, presentedEvidence } from './NightFeatures.js';
+import { offerMeetingView, resolveOfferVote } from './OfferEngine.js';
 import { isThreat, logEvent, markDead, statsFor } from './MatchLog.js';
 import {
   canPunishMildly,
@@ -44,15 +45,18 @@ function findRoomAt(room: ManagedRoom, x: number, y: number): { id: string; name
 export function startMeeting(
   room: ManagedRoom,
   kind: MeetingKind,
-  caller: ServerPlayer,
-  body: ServerBody | null
+  caller: ServerPlayer | null,
+  body: ServerBody | null,
+  attendees: readonly ServerPlayer[] | null = null
 ): void {
   room.phase = 'meeting';
   clearSabotage(room);
   onMeetingStart(room);
 
   const bodyRoom = body ? findRoomAt(room, body.x, body.y) : null;
-  if (body) {
+  if (!caller) {
+    logEvent(room, 'elevator', kind === 'last_elevator' ? 'The last elevator was too full.' : 'The elevator doors closed for a talk.');
+  } else if (body) {
     statsFor(room, caller.id).bodiesReported += 1;
     logEvent(room, 'body_found', `${caller.name} found ${body.victimName}${bodyRoom ? ` in ${bodyRoom.name}` : ''}.`, {
       actorId: caller.id,
@@ -128,7 +132,7 @@ export function startMeeting(
       p.brain.meetingDefenseDone = false;
 
       const discMax = Math.max(2.0, room.settings.discussionSec * 0.85);
-      const isCaller = p.id === caller.id;
+      const isCaller = p.id === caller?.id;
       const hasHardProof = p.brain.memory.some(
         m => m.kind === 'takedown' || m.kind === 'audit' || m.kind === 'shaft'
       );
@@ -160,7 +164,8 @@ export function startMeeting(
   const meeting: ServerMeeting = {
     id: ++room.nextMeetingId,
     kind,
-    callerId: caller.id,
+    callerId: caller?.id ?? null,
+    attendees: attendees && new Set(attendees.map(p => p.id)),
     reportedVictimId: body?.victimId ?? null,
     reportedVictimName: body?.victimName ?? null,
     reportedVictimBotId: body?.victimBotId ?? null,
@@ -178,6 +183,7 @@ export function startMeeting(
   };
   room.meeting = meeting;
 
+  if (!caller) return;
   room.outbox.notices.push({
     kind: 'warn',
     message:
@@ -189,6 +195,7 @@ export function startMeeting(
 
 export function reportBody(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
+  if (room.offer) return { ok: false, error: 'There is nobody to call. Wait for the elevator.' };
   if (isThirteenthHour(room)) return { ok: false, error: 'No meetings during The 13th Hour.' };
   if (!actor.alive) return { ok: false, error: 'Eliminated players cannot report bodies.' };
   if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
@@ -217,6 +224,7 @@ export function reportBody(room: ManagedRoom, actor: ServerPlayer): ActionAck {
 
 export function callEmergency(room: ManagedRoom, actor: ServerPlayer): ActionAck {
   if (room.phase !== 'playing') return { ok: false, error: 'Shift is not active.' };
+  if (room.offer) return { ok: false, error: 'There is nobody to call. Wait for the elevator.' };
   if (isThirteenthHour(room)) return { ok: false, error: 'No meetings during The 13th Hour.' };
   if (!actor.alive) return { ok: false, error: 'Eliminated players cannot call meetings.' };
   if (actor.watchingCctv) return { ok: false, error: 'Close CCTV first.' };
@@ -245,9 +253,28 @@ export function callEmergency(room: ManagedRoom, actor: ServerPlayer): ActionAck
   return { ok: true };
 }
 
+function showResult(m: ServerMeeting, result: MeetingResult): void {
+  m.result = result;
+  m.stage = 'reveal';
+  m.stageDurationSec = MEETING_CONSTANTS.REVEAL_SEC;
+  m.stageRemainingSec = MEETING_CONSTANTS.REVEAL_SEC;
+  m.stageElapsedSec = 0;
+  m.dirty = true;
+}
+
+/** Whether this player is part of the talk. In The Offer, only those in the elevator are. */
+export function canSpeak(m: ServerMeeting, p: ServerPlayer): boolean {
+  return p.alive && (m.attendees?.has(p.id) ?? true);
+}
+
 export function finishVoting(room: ManagedRoom): void {
   const m = room.meeting;
   if (!m || m.stage === 'reveal') return;
+  const offerResult = resolveOfferVote(room);
+  if (offerResult) {
+    showResult(m, offerResult);
+    return;
+  }
 
   const votersByTarget = new Map<string, string[]>();
   for (const [voterId, targetId] of m.votes.entries()) {
@@ -388,12 +415,7 @@ export function finishVoting(room: ManagedRoom): void {
     logEvent(room, 'no_eject', result.reason === 'tie' ? 'The vote was a tie.' : 'Nobody was voted out.');
   }
 
-  m.result = result;
-  m.stage = 'reveal';
-  m.stageDurationSec = MEETING_CONSTANTS.REVEAL_SEC;
-  m.stageRemainingSec = MEETING_CONSTANTS.REVEAL_SEC;
-  m.stageElapsedSec = 0;
-  m.dirty = true;
+  showResult(m, result);
 }
 
 export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: string, punishment?: PunishmentKind): ActionAck {
@@ -407,10 +429,14 @@ export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: strin
   if (!actor.alive) {
     return { ok: false, error: 'Eliminated players cannot vote.' };
   }
+  if (!canSpeak(m, actor)) return { ok: false, error: 'You missed the elevator.' };
   if (m.votes.has(actor.id)) {
     return { ok: false, error: 'Vote already locked in.' };
   }
 
+  if (m.kind === 'last_elevator' && !m.attendees?.has(targetId)) {
+    return { ok: false, error: 'Name someone in the elevator.' };
+  }
   if (targetId !== 'skip') {
     const target = room.players.get(targetId);
     if (!target || !target.alive) {
@@ -428,7 +454,7 @@ export function castVote(room: ManagedRoom, actor: ServerPlayer, targetId: strin
   // Check if all living players have voted
   let allLivingVoted = true;
   for (const p of room.players.values()) {
-    if (p.alive && !m.votes.has(p.id)) {
+    if (canSpeak(m, p) && !m.votes.has(p.id)) {
       allLivingVoted = false;
       break;
     }
@@ -536,6 +562,9 @@ export function sendChat(
   if (actor.alive && room.phase !== 'meeting') {
     return { ok: false, error: 'Chat opens during meetings.' };
   }
+  if (actor.alive && room.meeting && !canSpeak(room.meeting, actor)) {
+    return { ok: false, error: 'You missed the elevator.' };
+  }
 
   const channel = actor.alive ? 'living' : 'ghost';
   actor.lastChatAtSec = room.realSec;
@@ -584,7 +613,7 @@ export function buildMeetingView(room: ManagedRoom, viewer: ServerPlayer): Meeti
   const m = room.meeting;
   if (!m) return null;
 
-  const caller = room.players.get(m.callerId);
+  const caller = m.callerId === null ? undefined : room.players.get(m.callerId);
   const seats: MeetingSeat[] = [];
   for (const p of room.players.values()) {
     seats.push({
@@ -601,7 +630,7 @@ export function buildMeetingView(room: ManagedRoom, viewer: ServerPlayer): Meeti
   return {
     id: m.id,
     kind: m.kind,
-    callerId: m.callerId,
+    callerId: m.callerId ?? '',
     callerName: caller?.name ?? 'Shift Worker',
     reportedVictimName: m.reportedVictimName,
     reportedVictimBotId: m.reportedVictimBotId,
@@ -610,11 +639,12 @@ export function buildMeetingView(room: ManagedRoom, viewer: ServerPlayer): Meeti
     stageDurationSec: m.stageDurationSec,
     seats,
     myVote: m.votes.get(viewer.id) ?? null,
-    canVote: m.stage === 'voting' && viewer.alive && !m.votes.has(viewer.id),
+    canVote: m.stage === 'voting' && canSpeak(m, viewer) && !m.votes.has(viewer.id),
     anonymousVoting: room.settings.anonymousVoting,
     altPunishments: room.settings.altPunishments,
     myPunishment: m.punishmentVotes.get(viewer.id) ?? null,
     evidence: presentedEvidence(room),
-    result: m.stage === 'reveal' ? m.result : null
+    result: m.stage === 'reveal' ? m.result : null,
+    offer: offerMeetingView(room, viewer)
   };
 }

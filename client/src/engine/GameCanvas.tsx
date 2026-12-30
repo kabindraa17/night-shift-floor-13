@@ -5,6 +5,7 @@ import {
   EMOTES,
   MEETING_CONSTANTS,
   NIGHT_CONSTANTS,
+  OFFER_RULES,
   PLAYER_SPEED,
   POWER_CONSTANTS,
   ROLE_SPECS,
@@ -60,6 +61,7 @@ import { TaskListPanel } from '../components/TaskListPanel';
 import { TaskCompletedToast, type TaskToastData } from '../components/tasks/TaskCompletedToast';
 import { GuidedShift } from '../components/GuidedShift';
 import { GUIDED_VOTE_TIP } from '../components/guidedSteps';
+import { OfferHud } from '../components/OfferHud';
 import { PairJobPanel } from '../components/PairJobPanel';
 import { RadioFeed, RadioPanel } from '../components/RadioPanel';
 import { TaskModal } from '../components/tasks/TaskModal';
@@ -473,6 +475,8 @@ export function GameCanvas({
       void cur.actions.taskStart(inter.nodeId);
     } else if (inter.kind === 'evidence' && inter.nodeId) {
       cur.actions.night({ kind: 'evidence_collect', id: inter.nodeId });
+    } else if (inter.kind === 'phone') {
+      cur.actions.night({ kind: 'phone_answer' });
     } else if (inter.kind === 'help') {
       cur.actions.night({ kind: 'pair_help' });
     } else if (inter.kind === 'emergency') {
@@ -590,6 +594,11 @@ export function GameCanvas({
       // Number keys: CCTV cameras (1-4) OR Shaft links (1-3)
       if (!e.repeat) {
         const idx = isDigitCode(e.code);
+        const call = cur.privateState?.night.offer?.call;
+        if (call && idx >= 0 && idx <= 1) {
+          if (idx === 1 || call.terms) cur.actions.night({ kind: 'offer_reply', accept: idx === 0 });
+          return;
+        }
         if (idx >= 0) {
           if (cur.cctvState.active && cur.arena.cctvCameras[idx]) {
             cur.onSwitchCctvCamera(cur.arena.cctvCameras[idx].id);
@@ -633,6 +642,8 @@ export function GameCanvas({
           void cur.actions.taskStart(inter.nodeId);
         } else if (inter.kind === 'evidence' && inter.nodeId) {
           cur.actions.night({ kind: 'evidence_collect', id: inter.nodeId });
+        } else if (inter.kind === 'phone') {
+          cur.actions.night({ kind: 'phone_answer' });
         } else if (inter.kind === 'help') {
           cur.actions.night({ kind: 'pair_help' });
         } else if (inter.kind === 'emergency') {
@@ -881,6 +892,7 @@ export function GameCanvas({
 
         if (cur.phase === 'playing' && local.alive && !cur.privateState?.inShaftId && !cur.cctvState.active) {
           const canRep =
+            !cur.privateState?.night.offer &&
             worldRef.current.sabotage.kind !== 'meltdown' &&
             !worldRef.current.clock?.thirteenthHourSec &&
             worldRef.current.bodies.some(
@@ -1254,6 +1266,7 @@ export function GameCanvas({
       // 3) Tap/Click directly on a Downed Body -> Report (or walk & report)
       if (
         local.alive &&
+        !priv?.night.offer &&
         worldRef.current.sabotage.kind !== 'meltdown' &&
         !worldRef.current.clock?.thirteenthHourSec
       ) {
@@ -1275,6 +1288,17 @@ export function GameCanvas({
             return;
           }
         }
+      }
+
+      // Tap/Click on a ringing phone -> answer it, or walk over to it
+      const phone = local.alive
+        ? priv?.night.offer?.phones.find(p => p.state === 'ringing' && Math.hypot(p.x - worldPt.x, p.y - worldPt.y) <= 36)
+        : undefined;
+      if (phone) {
+        const near = Math.hypot(phone.x - local.x, phone.y - local.y) <= OFFER_RULES.PHONE_RADIUS;
+        tapMoveRef.current = near ? null : { x: phone.x, y: phone.y, startedAtMs: now };
+        if (near) cur.actions.night({ kind: 'phone_answer' });
+        return;
       }
 
       // Tap/Click on evidence -> pick it up (or walk & pick it up)
@@ -1339,6 +1363,7 @@ export function GameCanvas({
 
         if (
           cur.arena.bellPos &&
+          !priv?.night.offer &&
           Math.hypot(cur.arena.bellPos.x - worldPt.x, cur.arena.bellPos.y - worldPt.y) <= 36
         ) {
           const dist = Math.hypot(cur.arena.bellPos.x - local.x, cur.arena.bellPos.y - local.y);
@@ -1467,6 +1492,10 @@ export function GameCanvas({
           />
 
           <ElevatorNotice change={floorNews.banner} />
+
+          {privateState?.night.offer && !cctvState.active && (
+            <OfferHud offer={privateState.night.offer} position={minimapPos} alive={localAlive} onAction={actions.night} />
+          )}
 
           <SabotageBanner arena={arena} sabotage={hudState.sabotage} />
           <PunishmentBadge night={localAlive ? (privateState?.night ?? null) : null} />
@@ -1667,6 +1696,7 @@ export function GameCanvas({
         players={roomPlayers}
         localPlayerId={localPlayerId}
         visible={phase === 'playing' && roleRevealOpen}
+        theOffer={gameMode === 'offer'}
         onDismiss={onDismissRoleReveal}
       />
 
@@ -1694,7 +1724,9 @@ export function GameCanvas({
           {moveKeysLabel(bindings)} or Tap: Move · {keyLabel(bindings.emote)}: Emote
           {phase === 'playing' &&
             (localAlive
-              ? ` · Tap Target / ${keyLabel(bindings.takedown)}: Kill · Tap Object / ${keyLabel(bindings.interact)}: Interact · ${keyLabel(bindings.report)}: Report · ${[bindings.primary, bindings.secondary, bindings.shaft].map(keyLabel).join('/')}: Powers · ${keyLabel(bindings.sabotage)}: Sabotage · ${keyLabel(bindings.map)}: Map`
+              ? gameMode === 'offer'
+                ? ` · Tap Object / ${keyLabel(bindings.interact)}: Interact · ${keyLabel(bindings.sneak)}: Sneak · ${keyLabel(bindings.light)}: Light · ${keyLabel(bindings.map)}: Map`
+                : ` · Tap Target / ${keyLabel(bindings.takedown)}: Kill · Tap Object / ${keyLabel(bindings.interact)}: Interact · ${keyLabel(bindings.report)}: Report · ${[bindings.primary, bindings.secondary, bindings.shaft].map(keyLabel).join('/')}: Powers · ${keyLabel(bindings.sabotage)}: Sabotage · ${keyLabel(bindings.map)}: Map`
               : ` · ${keyLabel(bindings.interact)}: Tasks · ${[bindings.haunt, bindings.knock, bindings.write].map(keyLabel).join('/')}: Haunt · ${keyLabel(bindings.spectate)}: Spectate · ${keyLabel(bindings.map)}: Map`)}
         </div>
       )}

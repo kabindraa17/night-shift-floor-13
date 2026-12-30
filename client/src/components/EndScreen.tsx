@@ -2,6 +2,7 @@ import { ROLE_SPECS, type Faction, type MatchOutcome } from '@ns13/shared';
 import { ArrowLeft, Clock, ClipboardCheck, LogOut, Skull, Trophy, Users } from 'lucide-react';
 import { useState } from 'react';
 import { BotAvatar } from './BotAvatar';
+import { OfferRecapList } from './OfferRecapList';
 import { AwardList, MatchTimeline, PlayerStatTable, SecretGoalList, formatDuration } from './MatchRecap';
 
 interface EndScreenProps {
@@ -17,7 +18,9 @@ const WINNER_LABELS: Record<MatchOutcome['winner'], { title: string; color: stri
   antagonists: { title: 'ANTAGONISTS WIN', color: 'text-rose-300' },
   scapegoat: { title: 'SCAPEGOAT SOLO WIN', color: 'text-amber-300' },
   whistleblower: { title: 'WHISTLEBLOWER SOLO WIN', color: 'text-amber-300' },
-  rogue_agent: { title: 'ROGUE AGENT SOLO WIN', color: 'text-violet-300' }
+  rogue_agent: { title: 'ROGUE AGENT SOLO WIN', color: 'text-violet-300' },
+  survivors: { title: 'THE ELEVATOR HAS LEFT', color: 'text-emerald-300' },
+  night_manager: { title: 'NOBODY CLOCKED OUT', color: 'text-rose-300' }
 };
 
 type RecapTab = 'roles' | 'timeline' | 'stats';
@@ -61,7 +64,7 @@ export function EndScreen({
             }`}
           >
             <Trophy className="h-3.5 w-3.5" />
-            {localWon ? 'VICTORY' : 'DEFEAT'}
+            {outcome.offer ? (localWon ? 'YOU GOT OUT' : 'YOU STAYED') : localWon ? 'VICTORY' : 'DEFEAT'}
           </div>
           <h2 className={`font-mono text-2xl font-black tracking-wider ${meta.color}`}>
             {meta.title}
@@ -106,7 +109,7 @@ export function EndScreen({
           <div className="rounded-xl border border-night-border bg-night-bg/85 p-2.5 text-center">
             <div className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400 uppercase">
               <Skull className="h-3 w-3 text-rose-400" />
-              Takedowns
+              {outcome.offer ? 'Caught' : 'Takedowns'}
             </div>
             <div className="mt-0.5 font-mono text-sm font-black text-rose-300">
               {outcome.stats.takedowns}
@@ -116,7 +119,7 @@ export function EndScreen({
 
         {outcome.stats.ejectedNames.length > 0 && (
           <div className="mt-2.5 rounded-xl border border-night-border bg-night-bg/60 px-3 py-1.5 text-center font-mono text-[11px] text-slate-300">
-            Ejected: <span className="font-bold text-rose-200">{outcome.stats.ejectedNames.join(', ')}</span>
+            {outcome.offer ? 'Voted off' : 'Ejected'}: <span className="font-bold text-rose-200">{outcome.stats.ejectedNames.join(', ')}</span>
           </div>
         )}
 
@@ -134,7 +137,7 @@ export function EndScreen({
                   : 'border-night-border bg-night-bg/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
               }`}
             >
-              {t.label}
+              {outcome.offer && t.id === 'roles' ? 'Deals' : t.label}
             </button>
           ))}
         </div>
@@ -144,8 +147,9 @@ export function EndScreen({
           {tab === 'stats' && <PlayerStatTable outcome={outcome} localPlayerId={localPlayerId} />}
           {tab === 'roles' && (
             <>
+              <OfferRecapList outcome={outcome} />
               <div className="space-y-3">
-                {groups.map(group => {
+                {!outcome.offer && groups.map(group => {
                   const members = outcome.roleReveal.filter(
                     entry => ROLE_SPECS[entry.role].faction === group.faction
                   );

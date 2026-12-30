@@ -1,4 +1,5 @@
 import type { SecretGoalView } from './goals.js';
+import type { OfferView } from './offer.js';
 import type { PairJobView, PairOfferView } from './pairs.js';
 import type { RadioPhrase, RadioView } from './radio.js';
 import type { ShiftBotId, Vec2 } from './types.js';
@@ -133,6 +134,8 @@ export interface NightPrivateState {
   pairOffer: PairOfferView | null;
   /** Null when the radio is off. */
   radio: RadioView | null;
+  /** Null outside The Offer. */
+  offer: OfferView | null;
   /** Null while alive. */
   ghostEnergy: number | null;
   /** Seconds until this ghost may haunt in any way again. Zero while alive. */
@@ -148,6 +151,8 @@ export type NightAction =
   | { kind: 'radio_send'; phrase: RadioPhrase; roomId: string; toId: string | null; personId: string | null }
   | { kind: 'radio_jam' }
   | { kind: 'radio_tap' }
+  | { kind: 'phone_answer' }
+  | { kind: 'offer_reply'; accept: boolean }
   | { kind: 'evidence_collect'; id: string }
   | { kind: 'evidence_present'; id: string }
   /** targetId is who the forged item points at. */

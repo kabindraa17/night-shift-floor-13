@@ -61,3 +61,10 @@
 - [x] Walkie-talkies: six set phrases, public or private, with jamming, listening in, radio noise and bots that call for help and answer.
 - [x] A guided first shift on the title screen, run on a quiet sandbox floor.
 - [x] Players no longer overlap furniture that stands close to a wall.
+
+## Phase 10 — The Offer (prototype)
+- [x] A separate mode where nobody starts as the killer: ringing phones, three deals, reserved seats, elevator stops at 2 and 4 AM, and a last vote when the 6 AM elevator is too full. Rules in [THE_OFFER.md](THE_OFFER.md).
+- [x] The host's own settings return after the match, and the other modes play as before.
+- [x] Bots that answer, take or refuse deals, board the elevator and vote.
+- [x] Seats and Night Manager timing tuned with bot matches at 6, 9 and 12 players on every map.
+- [ ] Playtest with at least 6 people. Bots cannot show whether the bluffing works.
